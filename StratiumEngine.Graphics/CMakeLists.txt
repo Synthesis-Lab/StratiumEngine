@@ -1,0 +1,64 @@
+find_program(STRATIUM_GLSLC_EXECUTABLE
+    NAMES glslc
+    HINTS "${STRATIUM_VULKAN_SDK_ROOT}/Bin"
+    REQUIRED
+)
+
+set(STRATIUM_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+set(STRATIUM_3D_VERTEX_SHADER "${STRATIUM_SHADER_OUTPUT_DIR}/mesh3d.vert.spv")
+set(STRATIUM_3D_FRAGMENT_SHADER "${STRATIUM_SHADER_OUTPUT_DIR}/mesh3d.frag.spv")
+
+add_custom_command(
+    OUTPUT "${STRATIUM_3D_VERTEX_SHADER}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${STRATIUM_SHADER_OUTPUT_DIR}"
+    COMMAND "${STRATIUM_GLSLC_EXECUTABLE}"
+        --target-env=vulkan1.0
+        -fshader-stage=vert
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh3d.vert"
+        -o "${STRATIUM_3D_VERTEX_SHADER}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh3d.vert"
+    VERBATIM
+)
+
+add_custom_command(
+    OUTPUT "${STRATIUM_3D_FRAGMENT_SHADER}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${STRATIUM_SHADER_OUTPUT_DIR}"
+    COMMAND "${STRATIUM_GLSLC_EXECUTABLE}"
+        --target-env=vulkan1.0
+        -fshader-stage=frag
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh3d.frag"
+        -o "${STRATIUM_3D_FRAGMENT_SHADER}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh3d.frag"
+    VERBATIM
+)
+
+add_custom_target(StratiumEngine.Graphics.Shaders
+    DEPENDS
+        "${STRATIUM_3D_VERTEX_SHADER}"
+        "${STRATIUM_3D_FRAGMENT_SHADER}"
+)
+
+add_library(StratiumEngine.Graphics STATIC
+    src/Renderer.cpp
+    include/StratiumEngine/Graphics/Renderer.hpp
+)
+add_dependencies(StratiumEngine.Graphics StratiumEngine.Graphics.Shaders)
+
+target_include_directories(StratiumEngine.Graphics PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_compile_features(StratiumEngine.Graphics PUBLIC cxx_std_20)
+target_compile_definitions(StratiumEngine.Graphics PUBLIC
+    ${STRATIUM_PLATFORM_DEFINITION}
+    $<$<CONFIG:Debug>:STRATIUM_DEBUG>
+)
+target_compile_definitions(StratiumEngine.Graphics PRIVATE
+    STRATIUM_3D_VERTEX_SHADER_PATH="${STRATIUM_3D_VERTEX_SHADER}"
+    STRATIUM_3D_FRAGMENT_SHADER_PATH="${STRATIUM_3D_FRAGMENT_SHADER}"
+)
+
+target_link_libraries(StratiumEngine.Graphics PUBLIC
+    SDL3::SDL3
+    glm::glm
+)

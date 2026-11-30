@@ -1,30 +1,28 @@
-﻿# StratiumEngine.Core için CMake projesi
-
-# Kaynak ve başlık dosyalarını otomatik ekle
-file(GLOB_RECURSE CORE_SOURCES "src/*.cpp")
-file(GLOB_RECURSE CORE_HEADERS "include/*.h" "include/*.hpp")
-
 add_library(StratiumEngine.Core STATIC
-    ${CORE_SOURCES}
-    ${CORE_HEADERS}
+    src/Engine.cpp
+    src/Logging/Logger.cpp
+    include/StratiumEngine/Core/Config.hpp
+    include/StratiumEngine/Core/Core.hpp
+    include/StratiumEngine/Core/Engine.hpp
+    include/StratiumEngine/Core/Types.hpp
+    include/StratiumEngine/Logging/Logging.hpp
 )
 
-# Public include dizini
 target_include_directories(StratiumEngine.Core PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/StratiumEngine
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
-set_target_properties(StratiumEngine.Core PROPERTIES
-    CXX_STANDARD 23
-    CXX_STANDARD_REQUIRED YES
+target_compile_features(StratiumEngine.Core PUBLIC cxx_std_20)
+target_compile_definitions(StratiumEngine.Core PUBLIC
+    ${STRATIUM_PLATFORM_DEFINITION}
+    $<$<CONFIG:Debug>:STRATIUM_DEBUG>
 )
 
-# Platformlara özel makrolar
-if(WIN32)
-    target_compile_definitions(StratiumEngine.Core PUBLIC STRATIUM_PLATFORM_WINDOWS)
-elseif(UNIX AND NOT APPLE)
-    target_compile_definitions(StratiumEngine.Core PUBLIC STRATIUM_PLATFORM_LINUX)
-endif()
-
-# Gerekirse bağımlılıklar ve tanımlar ekleyin
+target_link_libraries(StratiumEngine.Core PUBLIC
+    StratiumEngine.Audio
+    StratiumEngine.Graphics
+    StratiumEngine.Input
+    StratiumEngine.Physics
+    SDL3::SDL3
+    glm::glm
+)

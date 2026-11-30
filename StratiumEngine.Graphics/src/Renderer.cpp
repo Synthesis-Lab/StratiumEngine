@@ -1,0 +1,647 @@
+#include "StratiumEngine/Graphics/Renderer.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <cstddef>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <vector>
+
+#ifndef STRATIUM_3D_VERTEX_SHADER_PATH
+#define STRATIUM_3D_VERTEX_SHADER_PATH "shaders/mesh3d.vert.spv"
+#endif
+
+#ifndef STRATIUM_3D_FRAGMENT_SHADER_PATH
+#define STRATIUM_3D_FRAGMENT_SHADER_PATH "shaders/mesh3d.frag.spv"
+#endif
+
+namespace Stratium::Graphics {
+
+    struct Renderer::Impl {
+        struct Mesh {
+            SDL_GPUBuffer* vertex_buffer = nullptr;
+            Uint32 vertex_count = 0;
+        };
+
+        SDL_Window* window = nullptr;
+        SDL_GPUDevice* device = nullptr;
+        SDL_GPUCommandBuffer* command_buffer = nullptr;
+        SDL_GPURenderPass* render_pass = nullptr;
+        SDL_GPUTexture* swapchain_texture = nullptr;
+        SDL_GPUTexture* depth_texture = nullptr;
+        SDL_GPUGraphicsPipeline* pipeline_3d = nullptr;
+        std::vector<Mesh> meshes;
+        std::string last_error;
+        std::string gpu_driver_name;
+        glm::vec4 clear_color{0.08f, 0.10f, 0.14f, 1.0f};
+        Uint32 depth_width = 0;
+        Uint32 depth_height = 0;
+        Uint32 frame_width = 0;
+        Uint32 frame_height = 0;
+        bool sdl_video_initialized = false;
+        bool window_claimed = false;
+
+        bool ReadShader(const std::string& path, std::vector<Uint8>& code)
+        {
+            std::ifstream file(path, std::ios::binary | std::ios::ate);
+            if (!file) {
+                last_error = "Could not open shader file: " + path;
+                return false;
+            }
+
+            const std::streamsize size = file.tellg();
+            if (size <= 0) {
+                last_error = "Shader file is empty or unreadable: " + path;
+                return false;
+            }
+
+            code.resize(static_cast<size_t>(size));
+            file.seekg(0, std::ios::beg);
+            if (!file.read(reinterpret_cast<char*>(code.data()), size)) {
+                last_error = "Could not read shader file: " + path;
+                code.clear();
+                return false;
+            }
+            return true;
+        }
+
+        bool Create3DPipeline(const RendererConfig& config)
+        {
+            const std::string vertex_path = config.vertex_shader_path.empty()
+                ? STRATIUM_3D_VERTEX_SHADER_PATH
+                : config.vertex_shader_path;
+            const std::string fragment_path = config.fragment_shader_path.empty()
+                ? STRATIUM_3D_FRAGMENT_SHADER_PATH
+                : config.fragment_shader_path;
+
+            std::vector<Uint8> vertex_code;
+            std::vector<Uint8> fragment_code;
+            if (!ReadShader(vertex_path, vertex_code) ||
+                !ReadShader(fragment_path, fragment_code)) {
+                return false;
+            }
+
+            SDL_GPUShaderCreateInfo vertex_shader_info{};
+            vertex_shader_info.code_size = vertex_code.size();
+            vertex_shader_info.code = vertex_code.data();
+            vertex_shader_info.entrypoint = "main";
+            vertex_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+            vertex_shader_info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+            vertex_shader_info.num_uniform_buffers = 1;
+
+            SDL_GPUShader* vertex_shader = SDL_CreateGPUShader(device, &vertex_shader_info);
+            if (!vertex_shader) {
+                last_error = "Could not create 3D vertex shader: ";
+                last_error += SDL_GetError();
+                return false;
+            }
+
+            SDL_GPUShaderCreateInfo fragment_shader_info{};
+            fragment_shader_info.code_size = fragment_code.size();
+            fragment_shader_info.code = fragment_code.data();
+            fragment_shader_info.entrypoint = "main";
+            fragment_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+            fragment_shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+
+            SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device, &fragment_shader_info);
+            if (!fragment_shader) {
+                last_error = "Could not create 3D fragment shader: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUShader(device, vertex_shader);
+                return false;
+            }
+
+            const SDL_GPUVertexBufferDescription vertex_buffer_description{
+                0,
+                static_cast<Uint32>(sizeof(Vertex3D)),
+                SDL_GPU_VERTEXINPUTRATE_VERTEX,
+                0
+            };
+            const SDL_GPUVertexAttribute vertex_attributes[] = {
+                {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, position))},
+                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, color))}
+            };
+
+            SDL_GPUColorTargetDescription color_target_description{};
+            color_target_description.format =
+                SDL_GetGPUSwapchainTextureFormat(device, window);
+
+            SDL_GPUGraphicsPipelineCreateInfo pipeline_info{};
+            pipeline_info.vertex_shader = vertex_shader;
+            pipeline_info.fragment_shader = fragment_shader;
+            pipeline_info.vertex_input_state = {
+                &vertex_buffer_description,
+                1,
+                vertex_attributes,
+                2
+            };
+            pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pipeline_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            pipeline_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pipeline_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+            pipeline_info.rasterizer_state.enable_depth_clip = true;
+            pipeline_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pipeline_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+            pipeline_info.depth_stencil_state.enable_depth_test = true;
+            pipeline_info.depth_stencil_state.enable_depth_write = true;
+            pipeline_info.target_info.color_target_descriptions = &color_target_description;
+            pipeline_info.target_info.num_color_targets = 1;
+            pipeline_info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            pipeline_info.target_info.has_depth_stencil_target = true;
+
+            pipeline_3d = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+            SDL_ReleaseGPUShader(device, fragment_shader);
+            SDL_ReleaseGPUShader(device, vertex_shader);
+            if (!pipeline_3d) {
+                last_error = "Could not create the SDL_GPU 3D pipeline: ";
+                last_error += SDL_GetError();
+                return false;
+            }
+            return true;
+        }
+
+        bool EnsureDepthTexture(Uint32 width, Uint32 height)
+        {
+            if (depth_texture && depth_width == width && depth_height == height) {
+                return true;
+            }
+
+            if (depth_texture) {
+                SDL_ReleaseGPUTexture(device, depth_texture);
+                depth_texture = nullptr;
+            }
+
+            SDL_GPUTextureCreateInfo texture_info{};
+            texture_info.type = SDL_GPU_TEXTURETYPE_2D;
+            texture_info.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            texture_info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+            texture_info.width = width;
+            texture_info.height = height;
+            texture_info.layer_count_or_depth = 1;
+            texture_info.num_levels = 1;
+            texture_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            depth_texture = SDL_CreateGPUTexture(device, &texture_info);
+            if (!depth_texture) {
+                last_error = "Could not create the 3D depth texture: ";
+                last_error += SDL_GetError();
+                return false;
+            }
+            depth_width = width;
+            depth_height = height;
+            return true;
+        }
+
+        void ReleaseMeshes()
+        {
+            for (Mesh& mesh : meshes) {
+                if (mesh.vertex_buffer) {
+                    SDL_ReleaseGPUBuffer(device, mesh.vertex_buffer);
+                    mesh.vertex_buffer = nullptr;
+                }
+            }
+            meshes.clear();
+        }
+
+        void Cleanup()
+        {
+            if (render_pass) {
+                SDL_EndGPURenderPass(render_pass);
+                render_pass = nullptr;
+            }
+
+            if (command_buffer) {
+                if (swapchain_texture) {
+                    SDL_SubmitGPUCommandBuffer(command_buffer);
+                } else {
+                    SDL_CancelGPUCommandBuffer(command_buffer);
+                }
+                command_buffer = nullptr;
+            }
+
+            if (device && window && window_claimed) {
+                SDL_ReleaseWindowFromGPUDevice(device, window);
+                window_claimed = false;
+            }
+
+            if (device) {
+                ReleaseMeshes();
+                if (pipeline_3d) {
+                    SDL_ReleaseGPUGraphicsPipeline(device, pipeline_3d);
+                    pipeline_3d = nullptr;
+                }
+                if (depth_texture) {
+                    SDL_ReleaseGPUTexture(device, depth_texture);
+                    depth_texture = nullptr;
+                }
+                SDL_DestroyGPUDevice(device);
+                device = nullptr;
+            }
+
+            if (window) {
+                SDL_DestroyWindow(window);
+                window = nullptr;
+            }
+
+            if (sdl_video_initialized) {
+                SDL_QuitSubSystem(SDL_INIT_VIDEO);
+                sdl_video_initialized = false;
+            }
+
+            swapchain_texture = nullptr;
+            depth_width = 0;
+            depth_height = 0;
+            frame_width = 0;
+            frame_height = 0;
+            gpu_driver_name.clear();
+        }
+
+        bool Fail(const char* operation)
+        {
+            last_error = operation;
+            const char* sdl_error = SDL_GetError();
+            if (sdl_error && *sdl_error) {
+                last_error += ": ";
+                last_error += sdl_error;
+            }
+            Cleanup();
+            return false;
+        }
+    };
+
+    Renderer::Renderer()
+        : m_impl(std::make_unique<Impl>())
+    {
+    }
+
+    Renderer::~Renderer()
+    {
+        Shutdown();
+    }
+
+    bool Renderer::Initialize(const RendererConfig& config)
+    {
+        Shutdown();
+
+        if (config.window_width <= 0 || config.window_height <= 0) {
+            m_impl->last_error = "Window dimensions must be greater than zero.";
+            return false;
+        }
+
+        m_impl->clear_color = config.clear_color;
+
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+            return m_impl->Fail("SDL video initialization failed");
+        }
+        m_impl->sdl_video_initialized = true;
+
+        m_impl->window = SDL_CreateWindow(
+            config.window_title.c_str(),
+            config.window_width,
+            config.window_height,
+            SDL_WINDOW_RESIZABLE
+        );
+        if (!m_impl->window) {
+            return m_impl->Fail("SDL window creation failed");
+        }
+
+        m_impl->device = SDL_CreateGPUDevice(
+            SDL_GPU_SHADERFORMAT_SPIRV,
+            config.enable_debug,
+            "vulkan"
+        );
+        if (!m_impl->device) {
+            return m_impl->Fail("SDL_GPU Vulkan device creation failed");
+        }
+
+        const char* driver_name = SDL_GetGPUDeviceDriver(m_impl->device);
+        if (!driver_name || std::string{driver_name} != "vulkan") {
+            m_impl->last_error = "SDL_GPU did not create the requested Vulkan device.";
+            m_impl->Cleanup();
+            return false;
+        }
+        m_impl->gpu_driver_name = driver_name;
+
+        if (!SDL_ClaimWindowForGPUDevice(m_impl->device, m_impl->window)) {
+            return m_impl->Fail("SDL_GPU could not claim the window");
+        }
+        m_impl->window_claimed = true;
+
+        if (!SDL_SetGPUSwapchainParameters(
+                m_impl->device,
+                m_impl->window,
+                SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                SDL_GPU_PRESENTMODE_VSYNC)) {
+            return m_impl->Fail("SDL_GPU swapchain configuration failed");
+        }
+
+        if (!m_impl->Create3DPipeline(config)) {
+            const std::string error = m_impl->last_error;
+            m_impl->Cleanup();
+            m_impl->last_error = error;
+            return false;
+        }
+
+        m_impl->last_error.clear();
+        return true;
+    }
+
+    FrameResult Renderer::BeginFrame()
+    {
+        if (!IsInitialized()) {
+            m_impl->last_error = "Renderer is not initialized.";
+            return FrameResult::Error;
+        }
+        if (m_impl->command_buffer) {
+            m_impl->last_error = "A frame is already in progress.";
+            return FrameResult::Error;
+        }
+
+        m_impl->last_error.clear();
+        m_impl->command_buffer = SDL_AcquireGPUCommandBuffer(m_impl->device);
+        if (!m_impl->command_buffer) {
+            m_impl->last_error = "GPU command buffer acquisition failed: ";
+            m_impl->last_error += SDL_GetError();
+            return FrameResult::Error;
+        }
+
+        Uint32 width = 0;
+        Uint32 height = 0;
+        if (!SDL_AcquireGPUSwapchainTexture(
+                m_impl->command_buffer,
+                m_impl->window,
+                &m_impl->swapchain_texture,
+                &width,
+                &height)) {
+            m_impl->last_error = "Swapchain texture acquisition failed: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_CancelGPUCommandBuffer(m_impl->command_buffer);
+            m_impl->command_buffer = nullptr;
+            m_impl->swapchain_texture = nullptr;
+            return FrameResult::Error;
+        }
+
+        if (!m_impl->swapchain_texture) {
+            SDL_CancelGPUCommandBuffer(m_impl->command_buffer);
+            m_impl->command_buffer = nullptr;
+            m_impl->swapchain_texture = nullptr;
+            return FrameResult::Skipped;
+        }
+        if (width == 0 || height == 0) {
+            m_impl->last_error = "SDL_GPU acquired a swapchain texture with invalid dimensions.";
+            SDL_SubmitGPUCommandBuffer(m_impl->command_buffer);
+            m_impl->command_buffer = nullptr;
+            m_impl->swapchain_texture = nullptr;
+            return FrameResult::Error;
+        }
+        m_impl->frame_width = width;
+        m_impl->frame_height = height;
+        if (!m_impl->EnsureDepthTexture(width, height)) {
+            SDL_SubmitGPUCommandBuffer(m_impl->command_buffer);
+            m_impl->command_buffer = nullptr;
+            m_impl->swapchain_texture = nullptr;
+            return FrameResult::Error;
+        }
+
+        SDL_GPUColorTargetInfo color_target{};
+        color_target.texture = m_impl->swapchain_texture;
+        color_target.clear_color = {
+            m_impl->clear_color.r,
+            m_impl->clear_color.g,
+            m_impl->clear_color.b,
+            m_impl->clear_color.a
+        };
+        color_target.load_op = SDL_GPU_LOADOP_CLEAR;
+        color_target.store_op = SDL_GPU_STOREOP_STORE;
+
+        SDL_GPUDepthStencilTargetInfo depth_target{};
+        depth_target.texture = m_impl->depth_texture;
+        depth_target.clear_depth = 1.0f;
+        depth_target.load_op = SDL_GPU_LOADOP_CLEAR;
+        depth_target.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        depth_target.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        depth_target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+
+        m_impl->render_pass = SDL_BeginGPURenderPass(
+            m_impl->command_buffer,
+            &color_target,
+            1,
+            &depth_target
+        );
+        if (!m_impl->render_pass) {
+            m_impl->last_error = "GPU render pass creation failed: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_SubmitGPUCommandBuffer(m_impl->command_buffer);
+            m_impl->command_buffer = nullptr;
+            m_impl->swapchain_texture = nullptr;
+            return FrameResult::Error;
+        }
+
+        m_impl->last_error.clear();
+        return FrameResult::Ready;
+    }
+
+    MeshHandle Renderer::CreateMesh(std::span<const Vertex3D> vertices)
+    {
+        if (!IsInitialized() || !m_impl->device || m_impl->command_buffer) {
+            m_impl->last_error = "Meshes can only be created outside a frame on an initialized renderer.";
+            return {};
+        }
+        if (vertices.size() < 3 || vertices.size() % 3 != 0) {
+            m_impl->last_error = "Triangle-list meshes require a multiple of three vertices.";
+            return {};
+        }
+        if (vertices.size() > std::numeric_limits<Uint32>::max() / sizeof(Vertex3D) ||
+            m_impl->meshes.size() >= 0xFFFFFFFFu) {
+            m_impl->last_error = "Mesh data exceeds SDL_GPU's supported buffer size.";
+            return {};
+        }
+
+        const Uint32 byte_size = static_cast<Uint32>(vertices.size_bytes());
+        SDL_GPUBufferCreateInfo buffer_info{};
+        buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+        buffer_info.size = byte_size;
+        SDL_GPUBuffer* vertex_buffer = SDL_CreateGPUBuffer(m_impl->device, &buffer_info);
+        if (!vertex_buffer) {
+            m_impl->last_error = "Could not create mesh vertex buffer: ";
+            m_impl->last_error += SDL_GetError();
+            return {};
+        }
+
+        SDL_GPUTransferBufferCreateInfo transfer_info{};
+        transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        transfer_info.size = byte_size;
+        SDL_GPUTransferBuffer* transfer_buffer =
+            SDL_CreateGPUTransferBuffer(m_impl->device, &transfer_info);
+        if (!transfer_buffer) {
+            m_impl->last_error = "Could not create mesh upload buffer: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
+            return {};
+        }
+
+        void* mapped_data = SDL_MapGPUTransferBuffer(m_impl->device, transfer_buffer, false);
+        if (!mapped_data) {
+            m_impl->last_error = "Could not map mesh upload buffer: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
+            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
+            return {};
+        }
+        std::memcpy(mapped_data, vertices.data(), byte_size);
+        SDL_UnmapGPUTransferBuffer(m_impl->device, transfer_buffer);
+
+        SDL_GPUCommandBuffer* command_buffer =
+            SDL_AcquireGPUCommandBuffer(m_impl->device);
+        if (!command_buffer) {
+            m_impl->last_error = "Could not acquire command buffer for mesh upload: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
+            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
+            return {};
+        }
+
+        SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+        if (!copy_pass) {
+            m_impl->last_error = "Could not begin mesh upload copy pass: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_CancelGPUCommandBuffer(command_buffer);
+            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
+            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
+            return {};
+        }
+
+        const SDL_GPUTransferBufferLocation source{transfer_buffer, 0};
+        const SDL_GPUBufferRegion destination{vertex_buffer, 0, byte_size};
+        SDL_UploadToGPUBuffer(copy_pass, &source, &destination, false);
+        SDL_EndGPUCopyPass(copy_pass);
+        if (!SDL_SubmitGPUCommandBuffer(command_buffer)) {
+            m_impl->last_error = "Could not submit mesh upload: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
+            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
+            return {};
+        }
+        SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
+
+        const auto mesh_index = static_cast<std::uint32_t>(m_impl->meshes.size());
+        m_impl->meshes.push_back({
+            vertex_buffer,
+            static_cast<Uint32>(vertices.size())
+        });
+        m_impl->last_error.clear();
+        return {mesh_index};
+    }
+
+    bool Renderer::DestroyMesh(MeshHandle mesh)
+    {
+        if (!m_impl || m_impl->command_buffer || !mesh ||
+            mesh.index >= m_impl->meshes.size() ||
+            !m_impl->meshes[mesh.index].vertex_buffer) {
+            if (m_impl) {
+                m_impl->last_error = "Invalid mesh handle or mesh destruction during a frame.";
+            }
+            return false;
+        }
+
+        SDL_ReleaseGPUBuffer(m_impl->device, m_impl->meshes[mesh.index].vertex_buffer);
+        m_impl->meshes[mesh.index] = {};
+        m_impl->last_error.clear();
+        return true;
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh,
+        const glm::mat4& model_view_projection)
+    {
+        if (!m_impl->render_pass || !m_impl->command_buffer) {
+            m_impl->last_error = "DrawMesh must be called between BeginFrame and EndFrame.";
+            return false;
+        }
+        if (!mesh || mesh.index >= m_impl->meshes.size() ||
+            !m_impl->meshes[mesh.index].vertex_buffer) {
+            m_impl->last_error = "DrawMesh received an invalid mesh handle.";
+            return false;
+        }
+
+        const Impl::Mesh& mesh_data = m_impl->meshes[mesh.index];
+        const SDL_GPUBufferBinding vertex_binding{mesh_data.vertex_buffer, 0};
+        SDL_BindGPUGraphicsPipeline(m_impl->render_pass, m_impl->pipeline_3d);
+        SDL_PushGPUVertexUniformData(
+            m_impl->command_buffer,
+            0,
+            &model_view_projection,
+            static_cast<Uint32>(sizeof(model_view_projection))
+        );
+        const SDL_GPUViewport viewport{
+            0.0f,
+            0.0f,
+            static_cast<float>(m_impl->frame_width),
+            static_cast<float>(m_impl->frame_height),
+            0.0f,
+            1.0f
+        };
+        SDL_SetGPUViewport(m_impl->render_pass, &viewport);
+        SDL_BindGPUVertexBuffers(m_impl->render_pass, 0, &vertex_binding, 1);
+        SDL_DrawGPUPrimitives(m_impl->render_pass, mesh_data.vertex_count, 1, 0, 0);
+        return true;
+    }
+
+    bool Renderer::EndFrame()
+    {
+        if (!m_impl->command_buffer || !m_impl->render_pass) {
+            m_impl->last_error = "No frame is currently in progress.";
+            return false;
+        }
+
+        SDL_EndGPURenderPass(m_impl->render_pass);
+        m_impl->render_pass = nullptr;
+
+        SDL_GPUCommandBuffer* command_buffer = m_impl->command_buffer;
+        m_impl->command_buffer = nullptr;
+        m_impl->swapchain_texture = nullptr;
+
+        if (!SDL_SubmitGPUCommandBuffer(command_buffer)) {
+            m_impl->last_error = "GPU command buffer submission failed: ";
+            m_impl->last_error += SDL_GetError();
+            return false;
+        }
+
+        m_impl->last_error.clear();
+        return true;
+    }
+
+    void Renderer::Shutdown()
+    {
+        if (m_impl) {
+            m_impl->Cleanup();
+            m_impl->last_error.clear();
+        }
+    }
+
+    bool Renderer::IsInitialized() const
+    {
+        return m_impl && m_impl->window && m_impl->device;
+    }
+
+    std::uint32_t Renderer::GetWindowID() const
+    {
+        return IsInitialized() ? SDL_GetWindowID(m_impl->window) : 0;
+    }
+
+    const std::string& Renderer::GetLastError() const
+    {
+        return m_impl->last_error;
+    }
+
+    const std::string& Renderer::GetGPUDriverName() const
+    {
+        return m_impl->gpu_driver_name;
+    }
+
+    void Renderer::SetClearColor(const glm::vec4& color)
+    {
+        m_impl->clear_color = color;
+    }
+
+} // namespace Stratium::Graphics

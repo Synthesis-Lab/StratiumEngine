@@ -25,28 +25,28 @@ namespace Stratium {
 } // namespace Stratium
 
 // ============================================================================
-// Logging Macros - Loglama Makroları (C++23 std::format kullanıyor)
+// Logging Macros - Loglama Makroları (C++20 std::format kullanıyor)
 // ============================================================================
 
 #ifdef STRATIUM_DEBUG
-    #define STRATIUM_LOG_INFO(format, ...) \
-        std::cout << "[INFO] " << std::format(format, ##__VA_ARGS__) << std::endl
+    #define STRATIUM_LOG_INFO(fmt, ...) \
+        std::cout << "[INFO] " << std::format(fmt __VA_OPT__(,) __VA_ARGS__) << std::endl
 
-    #define STRATIUM_LOG_WARN(format, ...) \
-        std::cerr << "[WARN] " << std::format(format, ##__VA_ARGS__) << std::endl
+    #define STRATIUM_LOG_WARN(fmt, ...) \
+        std::cerr << "[WARN] " << std::format(fmt __VA_OPT__(,) __VA_ARGS__) << std::endl
 
-    #define STRATIUM_LOG_ERROR(format, ...) \
-        std::cerr << "[ERROR] " << std::format(format, ##__VA_ARGS__) << std::endl
+    #define STRATIUM_LOG_ERROR(fmt, ...) \
+        std::cerr << "[ERROR] " << std::format(fmt __VA_OPT__(,) __VA_ARGS__) << std::endl
 
-    #define STRATIUM_LOG_DEBUG(format, ...) \
-        std::cout << "[DEBUG] " << std::format(format, ##__VA_ARGS__) << std::endl
+    #define STRATIUM_LOG_DEBUG(fmt, ...) \
+        std::cout << "[DEBUG] " << std::format(fmt __VA_OPT__(,) __VA_ARGS__) << std::endl
 
-    #define STRATIUM_LOG_TRACE(format, ...) \
-        std::cout << "[TRACE] " << std::format(format, ##__VA_ARGS__) << std::endl
+    #define STRATIUM_LOG_TRACE(fmt, ...) \
+        std::cout << "[TRACE] " << std::format(fmt __VA_OPT__(,) __VA_ARGS__) << std::endl
 #else
-    #define STRATIUM_LOG_INFO(format, ...) ((void)0)
-    #define STRATIUM_LOG_WARN(format, ...) ((void)0)
-    #define STRATIUM_LOG_ERROR(format, ...) ((void)0)
-    #define STRATIUM_LOG_DEBUG(format, ...) ((void)0)
-    #define STRATIUM_LOG_TRACE(format, ...) ((void)0)
+    #define STRATIUM_LOG_INFO(fmt, ...) ((void)0)
+    #define STRATIUM_LOG_WARN(fmt, ...) ((void)0)
+    #define STRATIUM_LOG_ERROR(fmt, ...) ((void)0)
+    #define STRATIUM_LOG_DEBUG(fmt, ...) ((void)0)
+    #define STRATIUM_LOG_TRACE(fmt, ...) ((void)0)
 #endif
