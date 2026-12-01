@@ -1,0 +1,256 @@
+# Learning and user guide
+
+This guide introduces the engine's current API in small steps. In the examples, `engine` refers to an initialized `Stratium::Engine`. Windows is the initial development target. See [Building and testing](BUILDING.md) for setup instructions.
+
+## 1. Modules and architecture
+
+Engine modules are separate CMake targets under `modules/`:
+
+| Module | Responsibility |
+|---|---|
+| Core | Engine lifecycle, World coordination, and timing |
+| ECS | Generation-checked entities and sparse-set component pools |
+| Graphics | Initial SDL_GPU mesh rendering |
+| Input | SDL3 keyboard, mouse, and event queue |
+| Physics | 3D rigid-body simulation with Jolt Physics |
+| Audio | Sound loading and playback with miniaudio |
+| Assets | Root-restricted file loading and in-memory cache |
+| Scripting | LuaJIT or Lua 5.4 through sol2 |
+
+In the build tree, modules are available as `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets`, and `Stratium::Scripting`.
+
+## 2. Engine and World
+
+`Engine` provides a `World` instance. World manages entity lifecycle and Transform hierarchies. Use `World::GetRegistry()` for lower-level component insertion and queries.
+
+```cpp
+auto& world = engine.GetWorld();
+const auto entity = world.CreateEntity();
+world.AddTransform(entity).SetLocalPosition({1.0f, 2.0f, 3.0f});
+
+const auto parent = world.CreateEntity();
+world.AddTransform(parent).SetLocalPosition({5.0f, 0.0f, 0.0f});
+if (!world.SetParent(entity, parent) || !world.UpdateTransforms()) {
+    // Handle hierarchy errors.
+}
+
+const glm::mat4 world_matrix = world.TryGetTransform(entity)->GetWorldMatrix();
+```
+
+Entity handles use generation checks, so a deleted entity's old handle stays invalid even if its slot is reused. When a parent is deleted, its children become unparented and keep their local Transform values.
+
+## 3. ECS
+
+The ECS registry can also be used independently:
+
+```cpp
+#include "StratiumEngine/ECS/ECS.hpp"
+
+struct Position {
+    float x;
+    float y;
+    float z;
+};
+
+Stratium::ECS::Registry registry;
+const auto entity = registry.CreateEntity();
+registry.Emplace<Position>(entity, Position{1.0f, 2.0f, 3.0f});
+
+registry.Each<Position>([](Stratium::ECS::Entity, Position& position) {
+    position.x += 1.0f;
+});
+```
+
+Changing entity or component structure inside an `Each` callback is rejected with `std::logic_error`; existing component data may be modified. A deferred command buffer is not available yet.
+
+## 4. Engine loop and fixed timestep
+
+`Engine::Tick()` measures elapsed time using the SDL performance counter. Tests or external clocks can pass elapsed time explicitly. Tick runs fixed updates and Physics steps, then the variable update callback and Transform matrix updates.
+
+```cpp
+Stratium::EngineTimingConfig timing_config;
+timing_config.fixed_timestep = 1.0f / 60.0f;
+timing_config.max_frame_delta = 0.25f;
+timing_config.max_fixed_steps_per_frame = 8;
+
+if (!engine.Initialize({}, timing_config)) {
+    // Inspect engine.GetLastError().
+}
+
+Stratium::TickCallbacks callbacks;
+callbacks.fixed_update = [](Stratium::World& world, float fixed_delta) {
+    // Fixed-step game update.
+};
+callbacks.update = [](Stratium::World& world, float frame_delta) {
+    // Per-frame variable-step update.
+};
+
+Stratium::EngineTiming timing;
+if (!engine.Tick(callbacks, &timing)) {
+    // Inspect engine.GetLastError().
+}
+```
+
+Long frames are clamped by `max_frame_delta`, and the number of fixed steps is capped by `max_fixed_steps_per_frame`. `EngineTiming` reports dropped time and interpolation alpha. Do not separately call `StepPhysics()` when using `Tick()`. Alternatively, event handling, Physics, and frame begin/end can be controlled manually.
+
+## 5. Input
+
+Call `PollEvents()` at the beginning of each frame to process the SDL3 event queue and update transient input state:
+
+```cpp
+engine.PollEvents();
+if (engine.IsQuitRequested()) {
+    // Exit the game loop.
+}
+
+const auto& input = engine.GetInput();
+if (input.WasKeyPressed(SDL_SCANCODE_ESCAPE)) {
+    // Escape was pressed this frame.
+}
+if (input.IsMouseButtonDown(SDL_BUTTON_LEFT)) {
+    // The left mouse button is down.
+}
+```
+
+Held-key state persists between frames; `WasKeyPressed` and `WasKeyReleased` are true only during the relevant frame. Input also includes mouse movement, wheel, text, and modifier state.
+
+## 6. Graphics and the first 3D mesh
+
+`Engine::Initialize()` initializes the renderer. Mesh vertices contain position and color; `DrawMesh()` accepts a model-view-projection matrix:
+
+```cpp
+#include "StratiumEngine/Core/Core.hpp"
+
+Stratium::Engine engine;
+Stratium::Graphics::RendererConfig config;
+if (!engine.Initialize(config)) {
+    // Inspect engine.GetLastError().
+}
+
+const Stratium::Graphics::Vertex3D triangle[] = {
+    {{-0.7f, -0.6f, 0.5f}, {1.0f, 0.1f, 0.1f}},
+    {{ 0.7f, -0.6f, 0.5f}, {0.1f, 1.0f, 0.1f}},
+    {{ 0.0f,  0.7f, 0.5f}, {0.1f, 0.1f, 1.0f}},
+};
+auto mesh = engine.GetRenderer().CreateMesh(triangle);
+if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
+    engine.GetRenderer().DrawMesh(mesh, glm::mat4(1.0f));
+    engine.EndFrame();
+}
+engine.GetRenderer().DestroyMesh(mesh);
+engine.Shutdown();
+```
+
+When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` draws visible meshes automatically. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`. There is no camera component yet, so the World matrix is used as MVP with identity view/projection. Cameras, materials, indexed geometry, and a 2D pipeline are not implemented yet.
+
+If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
+
+## 7. Physics
+
+The Physics module uses Jolt Physics. This example creates a standalone dynamic box and steps the simulation manually:
+
+```cpp
+Stratium::Physics::BodySettings body_settings;
+body_settings.shape = Stratium::Physics::ShapeType::Box;
+body_settings.motion = Stratium::Physics::BodyMotion::Dynamic;
+body_settings.position = {0.0f, 4.0f, 0.0f};
+body_settings.half_extents = {0.5f, 0.5f, 0.5f};
+const auto body = engine.GetPhysics().CreateBody(body_settings);
+
+engine.StepPhysics(delta_seconds);
+if (const auto state = engine.GetPhysics().GetBodyState(body)) {
+    const glm::vec3 position = state->position;
+}
+```
+
+To attach a body to an entity, add a Transform and use the World API:
+
+```cpp
+const auto entity = engine.GetWorld().CreateEntity();
+engine.GetWorld().AddTransform(entity).SetLocalPosition({0.0f, 4.0f, 0.0f});
+
+Stratium::Physics::BodySettings body_settings;
+body_settings.motion = Stratium::Physics::BodyMotion::Dynamic;
+const auto* body = engine.GetWorld().AddRigidBody(entity, body_settings);
+if (!body) {
+    // Inspect the World/Engine error.
+}
+
+engine.StepPhysics(1.0f / 60.0f);
+const auto position = engine.GetWorld().TryGetTransform(entity)->GetLocalPosition();
+
+engine.GetWorld().DestroyEntity(entity); // The attached body is released too.
+```
+
+Physics updates the Transform position/rotation for dynamic bodies. For static and kinematic bodies, Transform is copied to Physics before each fixed step. Physics bodies must be root entities in the Transform hierarchy. Collider scale is not automatically derived from Transform scale. Use `World::RemoveRigidBody()`; directly removing the component through the registry will not clean up the Physics resource.
+
+## 8. Audio
+
+The Audio module uses miniaudio. Sounds are decoded into memory by default; set `streaming=true` to stream them:
+
+```cpp
+const auto sound = engine.GetAudio().LoadSound("assets/audio/confirmation.wav");
+if (sound) {
+    engine.GetAudio().SetVolume(sound, 0.8f);
+    engine.GetAudio().Play(sound);
+}
+```
+
+`AudioEngine` also supports stopping and unloading sounds and controlling master volume. `Engine::Initialize()` initializes the audio device, and `Engine::Shutdown()` cleans up sounds and the device.
+
+## 9. Assets
+
+`AssetManager` loads text or binary files under a configured asset root. Loading the same normalized path again returns the cached handle and acquires another reference:
+
+```cpp
+#include "StratiumEngine/Assets/AssetManager.hpp"
+
+Stratium::Assets::AssetManager assets;
+if (!assets.Initialize({"assets"})) {
+    // Inspect assets.GetLastError().
+}
+
+const auto script = assets.Load("scripts/startup.lua");
+if (!script) {
+    // The file is missing or the path escapes the root.
+}
+else if (const auto* data = assets.Get(script)) {
+    const std::string_view source = data->GetText();
+    const std::span<const std::byte> bytes = data->GetBytes();
+}
+
+if (script) {
+    assets.Unload(script);
+}
+assets.Shutdown();
+```
+
+Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. The Asset Manager is not owned by Engine; provide the root directory explicitly at application startup. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
+
+## 10. Lua scripting
+
+`ScriptEngine` runs the selected Lua runtime through sol2. The current World API exposed to Lua is limited to creating/destroying entities and reading/writing local Transform position:
+
+```cpp
+#include "StratiumEngine/Scripting/ScriptEngine.hpp"
+
+Stratium::Scripting::ScriptEngine scripts;
+if (!scripts.Initialize(engine.GetWorld())) {
+    // Inspect scripts.GetLastError().
+}
+
+if (!scripts.Execute(R"(
+    local entity = Stratium.create_entity()
+    Stratium.set_position(entity, 1.0, 2.0, 3.0)
+)", "startup")) {
+    // GetLastError() includes the Lua error and chunk name.
+}
+```
+
+`ExecuteFile(path)` runs a file provided by the host. By default, the base, math, string, and table libraries are opened; `io`, `os`, `debug`, `package`, `dofile`, and `loadfile` are not exposed. The coroutine library is optional through `ScriptConfig`. This restriction is not a security sandbox; only run trusted scripts. The bound `World` must outlive the `ScriptEngine`.
+
+`STRATIUM_LUA_BACKEND` accepts `AUTO`, `LUAJIT`, or `LUA54`. `AUTO` selects LuaJIT 2.1 when the required MinGW tools and POSIX shell are available, and Lua 5.4.8 otherwise. LuaJIT currently requires MinGW and `lua51.dll` beside the application. See [Building and testing](BUILDING.md).
+
+## Next steps
+
+Current limitations and planned work are tracked in the [roadmap](ROADMAP.md).
