@@ -15,7 +15,6 @@ Motorun mevcut temelinde Core/World ve ECS, SDL_GPU grafik, SDL3 girdi, Jolt Phy
 - [Öğrenme rehberi ve kullanım kılavuzu](Docs/USER_GUIDE.md)
 - [Yol haritası](Docs/ROADMAP.md)
 - [Katkı ve işbirliği rehberi](Docs/CONTRIBUTING.md)
-- [GitHub About metni](Docs/ABOUT.md)
 
 Lisans ayrıntıları için [LICENSE.txt](LICENSE.txt) dosyasına bakın.
 
@@ -32,6 +31,5 @@ The current foundation includes Core/World and ECS, SDL_GPU graphics, SDL3 input
 - [Learning and user guide](Docs/en/USER_GUIDE.md)
 - [Roadmap](Docs/en/ROADMAP.md)
 - [Contributing and collaboration guide](Docs/en/CONTRIBUTING.md)
-- [GitHub About text](Docs/ABOUT.md)
 
 See [LICENSE.txt](LICENSE.txt) for licensing details.

@@ -12,7 +12,6 @@ Bu klasör, motoru derlemek, öğrenmek ve geliştirmeye katkıda bulunmak için
 - [Öğrenme rehberi ve kullanım kılavuzu](USER_GUIDE.md): modüller, temel kavramlar ve API örnekleri.
 - [Yol haritası](ROADMAP.md): tamamlanan temel çalışmalar ve planlanan geliştirme alanları.
 - [Katkı ve işbirliği rehberi](CONTRIBUTING.md): proje standartları, gereksinimler ve katkı süreci.
-- [GitHub About metni](ABOUT.md): depo için önerilen kısa açıklama.
 
 Yeni bir katkı yapmadan önce [katkı rehberini](CONTRIBUTING.md), projeyi yerel olarak derlemek için [derleme kılavuzunu](BUILDING.md) inceleyin.
 
@@ -24,6 +23,5 @@ This directory contains guides for building the engine, learning its current API
 - [Learning and user guide](en/USER_GUIDE.md): modules, core concepts, and API examples.
 - [Roadmap](en/ROADMAP.md): completed foundations and planned work.
 - [Contributing and collaboration guide](en/CONTRIBUTING.md): project requirements, standards, and contribution workflow.
-- [GitHub About text](ABOUT.md): suggested short repository description.
 
 Read the [contribution guide](en/CONTRIBUTING.md) before submitting work, and the [build guide](en/BUILDING.md) to set up a local development environment.
