@@ -1,4 +1,4 @@
-# Stratium Engine Yol Haritası
+# Stratium Engine yol haritası
 
 Stratium Engine, C++20 ile geliştirilen, strateji ve gerçek zamanlı strateji oyunlarına odaklı modüler bir 3D oyun motorudur. Bu yol haritası projenin mevcut temelini ve sonraki geliştirme hedeflerini özetler. Sıralama geliştirme önceliğini gösterir; kapsam ve öncelikler ihtiyaçlara göre güncellenebilir.
 
