@@ -1,0 +1,405 @@
+#include "StratiumEngine/Core/World.hpp"
+
+#include "StratiumEngine/Physics/PhysicsWorld.hpp"
+
+#include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+namespace Stratium {
+
+    World::~World()
+    {
+        DetachPhysicsWorld();
+    }
+
+    ECS::Entity World::CreateEntity()
+    {
+        return m_registry.CreateEntity();
+    }
+
+    bool World::DestroyEntity(ECS::Entity entity)
+    {
+        if (!IsAlive(entity)) {
+            return false;
+        }
+        if (m_registry.IsIterating()) {
+            throw std::logic_error(
+                "Structural ECS changes are not allowed during component iteration.");
+        }
+
+        if (auto* rigid_body = m_registry.TryGet<RigidBody>(entity);
+            rigid_body && rigid_body->m_handle && m_physics) {
+            if (!m_physics->DestroyBody(rigid_body->m_handle)) {
+                m_last_error = m_physics->GetLastError();
+                return false;
+            }
+        }
+
+        m_registry.Each<Transform>([entity](ECS::Entity, Transform& transform) {
+            if (transform.m_parent == entity) {
+                transform.m_parent = {};
+                transform.m_dirty = true;
+            }
+        });
+        const bool destroyed = m_registry.DestroyEntity(entity);
+        if (destroyed) {
+            m_last_error.clear();
+        }
+        return destroyed;
+    }
+
+    bool World::IsAlive(ECS::Entity entity) const noexcept
+    {
+        return m_registry.IsAlive(entity);
+    }
+
+    std::size_t World::EntityCount() const noexcept
+    {
+        return m_registry.EntityCount();
+    }
+
+    Transform& World::AddTransform(ECS::Entity entity)
+    {
+        return m_registry.Emplace<Transform>(entity);
+    }
+
+    Transform* World::TryGetTransform(ECS::Entity entity) noexcept
+    {
+        return m_registry.TryGet<Transform>(entity);
+    }
+
+    const Transform* World::TryGetTransform(ECS::Entity entity) const noexcept
+    {
+        return m_registry.TryGet<Transform>(entity);
+    }
+
+    bool World::SetParent(ECS::Entity child, ECS::Entity parent)
+    {
+        auto* child_transform = TryGetTransform(child);
+        if (!child_transform) {
+            m_last_error = "Child entity must be alive and have a Transform.";
+            return false;
+        }
+        if (m_registry.Has<RigidBody>(child) && parent) {
+            m_last_error = "Physics bodies must be root entities in the transform hierarchy.";
+            return false;
+        }
+
+        if (parent) {
+            if (!IsAlive(parent)) {
+                m_last_error = "Parent entity is not alive.";
+                return false;
+            }
+
+            std::vector<ECS::Entity> ancestry;
+            auto current = parent;
+            while (current) {
+                if (current == child ||
+                    std::find(ancestry.begin(), ancestry.end(), current) != ancestry.end()) {
+                    m_last_error = "Transform hierarchy cannot contain cycles.";
+                    return false;
+                }
+                ancestry.push_back(current);
+
+                const auto* current_transform = TryGetTransform(current);
+                if (!current_transform) {
+                    m_last_error = "Parent hierarchy entities must have a Transform.";
+                    return false;
+                }
+                current = current_transform->m_parent;
+            }
+        } else {
+            parent = {};
+        }
+
+        child_transform->m_parent = parent;
+        child_transform->m_dirty = true;
+        m_last_error.clear();
+        return true;
+    }
+
+    bool World::UpdateTransforms()
+    {
+        bool success = true;
+        std::unordered_map<std::uint32_t, std::uint8_t> visit_states;
+        visit_states.reserve(EntityCount());
+        m_registry.Each<Transform>([this, &success, &visit_states](ECS::Entity entity, Transform&) {
+            if (!UpdateTransform(entity, visit_states)) {
+                success = false;
+            }
+        });
+        return success;
+    }
+
+    bool World::AttachPhysicsWorld(Physics::PhysicsWorld& physics)
+    {
+        if (!physics.IsInitialized()) {
+            m_last_error = "Cannot attach an uninitialized PhysicsWorld.";
+            return false;
+        }
+        if (m_physics == &physics) {
+            return true;
+        }
+        if (m_physics && !DetachPhysicsWorld()) {
+            return false;
+        }
+
+        m_physics = &physics;
+        bool success = true;
+        m_registry.Each<RigidBody>([this, &success](ECS::Entity entity, RigidBody& rigid_body) {
+            if (success && !CreatePhysicsBody(entity, rigid_body)) {
+                success = false;
+            }
+        });
+        if (!success) {
+            const auto attach_error = m_last_error;
+            DetachPhysicsWorld();
+            m_last_error = attach_error;
+            return false;
+        }
+        m_last_error.clear();
+        return true;
+    }
+
+    bool World::DetachPhysicsWorld()
+    {
+        if (!m_physics) {
+            return true;
+        }
+
+        bool success = true;
+        m_registry.Each<RigidBody>([this, &success](ECS::Entity, RigidBody& rigid_body) {
+            if (!rigid_body.m_handle) {
+                return;
+            }
+            if (!m_physics->DestroyBody(rigid_body.m_handle)) {
+                m_last_error = m_physics->GetLastError();
+                success = false;
+                return;
+            }
+            rigid_body.m_handle = {};
+        });
+        m_physics = nullptr;
+        if (success) {
+            m_last_error.clear();
+        }
+        return success;
+    }
+
+    RigidBody* World::AddRigidBody(ECS::Entity entity, const Physics::BodySettings& settings)
+    {
+        if (!m_physics || !m_physics->IsInitialized()) {
+            m_last_error = "World must be attached to an initialized PhysicsWorld.";
+            return nullptr;
+        }
+        if (!IsAlive(entity) || !TryGetTransform(entity)) {
+            m_last_error = "RigidBody entities must be alive and have a Transform.";
+            return nullptr;
+        }
+        if (m_registry.Has<RigidBody>(entity)) {
+            m_last_error = "Entity already has a RigidBody.";
+            return nullptr;
+        }
+        if (TryGetTransform(entity)->m_parent) {
+            m_last_error = "Physics bodies must be root entities in the transform hierarchy.";
+            return nullptr;
+        }
+
+        auto& rigid_body = m_registry.Emplace<RigidBody>(entity);
+        rigid_body.m_settings = settings;
+        if (!CreatePhysicsBody(entity, rigid_body)) {
+            m_registry.Remove<RigidBody>(entity);
+            return nullptr;
+        }
+        m_last_error.clear();
+        return &rigid_body;
+    }
+
+    bool World::RemoveRigidBody(ECS::Entity entity)
+    {
+        auto* rigid_body = m_registry.TryGet<RigidBody>(entity);
+        if (!rigid_body) {
+            m_last_error = "Entity does not have a RigidBody.";
+            return false;
+        }
+        if (m_registry.IsIterating()) {
+            throw std::logic_error(
+                "Structural ECS changes are not allowed during component iteration.");
+        }
+        if (rigid_body->m_handle && m_physics &&
+            !m_physics->DestroyBody(rigid_body->m_handle)) {
+            m_last_error = m_physics->GetLastError();
+            return false;
+        }
+        const bool removed = m_registry.Remove<RigidBody>(entity);
+        if (removed) {
+            m_last_error.clear();
+        }
+        return removed;
+    }
+
+    bool World::StepPhysics(float delta_seconds)
+    {
+        if (!m_physics || !m_physics->IsInitialized()) {
+            m_last_error = "World is not attached to an initialized PhysicsWorld.";
+            return false;
+        }
+        if (!std::isfinite(delta_seconds) || delta_seconds < 0.0f) {
+            m_last_error = "Physics delta time must be finite and non-negative.";
+            return false;
+        }
+        if (!SyncPhysicsTransforms(true)) {
+            return false;
+        }
+        if (!m_physics->Step(delta_seconds)) {
+            m_last_error = m_physics->GetLastError();
+            return false;
+        }
+        if (!SyncPhysicsTransforms(false)) {
+            return false;
+        }
+        if (!UpdateTransforms()) {
+            m_last_error = "World transform hierarchy could not be updated after physics.";
+            return false;
+        }
+
+        m_last_error.clear();
+        return true;
+    }
+
+    const std::string& World::GetLastError() const noexcept
+    {
+        return m_last_error;
+    }
+
+    bool World::CreatePhysicsBody(ECS::Entity entity, RigidBody& rigid_body)
+    {
+        auto* transform = TryGetTransform(entity);
+        if (!transform || transform->m_parent) {
+            m_last_error = "RigidBody entities must have a root Transform.";
+            return false;
+        }
+
+        auto settings = rigid_body.m_settings;
+        settings.position = transform->m_local_position;
+        const auto rotation_length_squared =
+            glm::dot(transform->m_local_rotation, transform->m_local_rotation);
+        if (!std::isfinite(rotation_length_squared) ||
+            rotation_length_squared <= std::numeric_limits<float>::epsilon()) {
+            m_last_error = "RigidBody Transform rotation quaternion must not be zero.";
+            return false;
+        }
+        settings.rotation = glm::normalize(transform->m_local_rotation);
+        rigid_body.m_handle = m_physics->CreateBody(settings);
+        if (!rigid_body.m_handle) {
+            m_last_error = m_physics->GetLastError();
+            return false;
+        }
+        return true;
+    }
+
+    bool World::SyncPhysicsTransforms(bool before_step)
+    {
+        bool success = true;
+        m_registry.Each<RigidBody, Transform>(
+            [this, before_step, &success](
+                ECS::Entity,
+                RigidBody& rigid_body,
+                Transform& transform) {
+                if (!success) {
+                    return;
+                }
+
+                if (before_step) {
+                    if (rigid_body.m_settings.motion == Physics::BodyMotion::Dynamic) {
+                        return;
+                    }
+                    if (!m_physics->SetPositionAndRotation(
+                            rigid_body.m_handle,
+                            transform.m_local_position,
+                            transform.m_local_rotation)) {
+                        m_last_error = m_physics->GetLastError();
+                        success = false;
+                    }
+                    return;
+                }
+
+                if (rigid_body.m_settings.motion != Physics::BodyMotion::Dynamic) {
+                    return;
+                }
+                const auto state = m_physics->GetBodyState(rigid_body.m_handle);
+                if (!state) {
+                    m_last_error = "Could not read the state of a World RigidBody.";
+                    success = false;
+                    return;
+                }
+                transform.m_local_position = state->position;
+                transform.m_local_rotation = state->rotation;
+                transform.m_dirty = true;
+            });
+        return success;
+    }
+
+    bool World::UpdateTransform(
+        ECS::Entity entity,
+        std::unordered_map<std::uint32_t, std::uint8_t>& visit_states)
+    {
+        auto* transform = TryGetTransform(entity);
+        if (!transform) {
+            return false;
+        }
+
+        const auto state = visit_states.find(entity.index);
+        if (state != visit_states.end()) {
+            if (state->second == 1) {
+                return false;
+            }
+            if (state->second == 2) {
+                return true;
+            }
+        }
+        visit_states[entity.index] = 1;
+
+        Transform* parent_transform = nullptr;
+        std::uint64_t parent_world_version = 0;
+        if (transform->m_parent) {
+            parent_transform = TryGetTransform(transform->m_parent);
+            if (!parent_transform || !UpdateTransform(transform->m_parent, visit_states)) {
+                visit_states[entity.index] = 0;
+                return false;
+            }
+            parent_world_version = parent_transform->m_world_version;
+        }
+
+        if (transform->m_dirty || transform->m_parent_world_version != parent_world_version) {
+            const auto local_matrix =
+                glm::translate(glm::mat4(1.0f), transform->m_local_position) *
+                glm::mat4_cast(transform->m_local_rotation) *
+                glm::scale(glm::mat4(1.0f), transform->m_local_scale);
+            transform->m_world_matrix = parent_transform
+                ? parent_transform->m_world_matrix * local_matrix
+                : local_matrix;
+            transform->m_parent_world_version = parent_world_version;
+            ++transform->m_world_version;
+            transform->m_dirty = false;
+        }
+        visit_states[entity.index] = 2;
+        return true;
+    }
+
+    ECS::Registry& World::GetRegistry() noexcept
+    {
+        return m_registry;
+    }
+
+    const ECS::Registry& World::GetRegistry() const noexcept
+    {
+        return m_registry;
+    }
+
+} // namespace Stratium

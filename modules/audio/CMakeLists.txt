@@ -1,0 +1,16 @@
+add_library(StratiumEngine.Audio STATIC
+    src/AudioEngine.cpp
+    include/StratiumEngine/Audio/AudioEngine.hpp
+)
+add_library(Stratium::Audio ALIAS StratiumEngine.Audio)
+
+target_include_directories(StratiumEngine.Audio
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_compile_features(StratiumEngine.Audio PUBLIC cxx_std_20)
+target_link_libraries(StratiumEngine.Audio PRIVATE miniaudio)
+
+if(WIN32 AND MINGW)
+    target_link_libraries(StratiumEngine.Audio PRIVATE ole32 uuid winmm avrt ksuser dsound)
+endif()

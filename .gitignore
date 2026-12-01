@@ -2,6 +2,7 @@
 # Build ve IDE dosyaları
 build/
 out/
+cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake

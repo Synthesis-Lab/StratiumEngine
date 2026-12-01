@@ -1,0 +1,55 @@
+#pragma once
+
+#include "StratiumEngine/Core/RigidBody.hpp"
+#include "StratiumEngine/Core/Transform.hpp"
+#include "StratiumEngine/ECS/Registry.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+
+namespace Stratium {
+
+    namespace Physics {
+        class PhysicsWorld;
+    }
+
+    class World {
+    public:
+        ~World();
+
+        ECS::Entity CreateEntity();
+        bool DestroyEntity(ECS::Entity entity);
+        bool IsAlive(ECS::Entity entity) const noexcept;
+        std::size_t EntityCount() const noexcept;
+
+        Transform& AddTransform(ECS::Entity entity);
+        Transform* TryGetTransform(ECS::Entity entity) noexcept;
+        const Transform* TryGetTransform(ECS::Entity entity) const noexcept;
+        bool SetParent(ECS::Entity child, ECS::Entity parent);
+        bool UpdateTransforms();
+
+        bool AttachPhysicsWorld(Physics::PhysicsWorld& physics);
+        bool DetachPhysicsWorld();
+        RigidBody* AddRigidBody(ECS::Entity entity, const Physics::BodySettings& settings);
+        bool RemoveRigidBody(ECS::Entity entity);
+        bool StepPhysics(float delta_seconds);
+        const std::string& GetLastError() const noexcept;
+
+        ECS::Registry& GetRegistry() noexcept;
+        const ECS::Registry& GetRegistry() const noexcept;
+
+    private:
+        bool UpdateTransform(
+            ECS::Entity entity,
+            std::unordered_map<std::uint32_t, std::uint8_t>& visit_states);
+        bool CreatePhysicsBody(ECS::Entity entity, RigidBody& rigid_body);
+        bool SyncPhysicsTransforms(bool before_step);
+
+        ECS::Registry m_registry;
+        Physics::PhysicsWorld* m_physics = nullptr;
+        std::string m_last_error;
+    };
+
+} // namespace Stratium

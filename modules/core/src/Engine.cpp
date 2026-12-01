@@ -1,0 +1,275 @@
+#include "StratiumEngine/Core/Engine.hpp"
+#include "StratiumEngine/Graphics/MeshRender.hpp"
+
+#include <SDL3/SDL.h>
+
+namespace Stratium {
+
+    bool Engine::Initialize(
+        const Graphics::RendererConfig& renderer_config,
+        const EngineTimingConfig& timing_config)
+    {
+        if (!m_clock.Configure(timing_config)) {
+            m_last_error = "Engine timing configuration contains invalid values.";
+            return false;
+        }
+
+        m_input.Reset();
+        m_quit_requested = false;
+        m_last_error.clear();
+        if (!m_audio.Initialize()) {
+            m_last_error = m_audio.GetLastError();
+            return false;
+        }
+        Physics::PhysicsConfig physics_config;
+        physics_config.fixed_timestep = timing_config.fixed_timestep;
+        if (!m_physics.Initialize(physics_config)) {
+            m_last_error = m_physics.GetLastError();
+            m_audio.Shutdown();
+            return false;
+        }
+        if (!m_renderer.Initialize(renderer_config)) {
+            m_last_error = m_renderer.GetLastError();
+            m_physics.Shutdown();
+            m_audio.Shutdown();
+            return false;
+        }
+        if (!m_world.AttachPhysicsWorld(m_physics)) {
+            m_last_error = m_world.GetLastError();
+            m_renderer.Shutdown();
+            m_physics.Shutdown();
+            m_audio.Shutdown();
+            return false;
+        }
+        m_clock.Reset();
+        m_last_counter = SDL_GetPerformanceCounter();
+        return true;
+    }
+
+    bool Engine::Tick(const TickCallbacks& callbacks, EngineTiming* timing)
+    {
+        if (!IsInitialized()) {
+            m_last_error = "Engine must be initialized before ticking.";
+            return false;
+        }
+
+        const auto counter = SDL_GetPerformanceCounter();
+        const auto frequency = SDL_GetPerformanceFrequency();
+        if (frequency == 0 || counter < m_last_counter) {
+            m_last_error = "Engine performance timer returned an invalid counter.";
+            return false;
+        }
+
+        const auto elapsed_ticks = counter - m_last_counter;
+        m_last_counter = counter;
+        const auto elapsed_seconds =
+            static_cast<double>(elapsed_ticks) / static_cast<double>(frequency);
+        return Tick(static_cast<float>(elapsed_seconds), callbacks, timing);
+    }
+
+    bool Engine::Tick(
+        float elapsed_seconds,
+        const TickCallbacks& callbacks,
+        EngineTiming* timing)
+    {
+        if (!IsInitialized()) {
+            m_last_error = "Engine must be initialized before ticking.";
+            return false;
+        }
+
+        EngineTiming current_timing;
+        if (!m_clock.Advance(elapsed_seconds, current_timing)) {
+            m_last_error = "Engine elapsed time must be finite and non-negative.";
+            return false;
+        }
+        if (timing) {
+            *timing = current_timing;
+        }
+
+        for (std::uint32_t step = 0; step < current_timing.fixed_steps; ++step) {
+            if (callbacks.fixed_update) {
+                callbacks.fixed_update(m_world, current_timing.fixed_timestep);
+            }
+            if (!StepPhysics(current_timing.fixed_timestep)) {
+                return false;
+            }
+        }
+
+        if (callbacks.update) {
+            callbacks.update(m_world, current_timing.frame_delta_seconds);
+        }
+        if (!m_world.UpdateTransforms()) {
+            m_last_error = "World transform hierarchy could not be updated.";
+            return false;
+        }
+
+        m_last_error.clear();
+        return true;
+    }
+
+    bool Engine::PollEvents()
+    {
+        if (!IsInitialized()) {
+            return false;
+        }
+
+        m_input.BeginFrame();
+        SDL_Event event{};
+        while (SDL_PollEvent(&event)) {
+            m_input.ProcessEvent(event);
+            if (event.type == SDL_EVENT_QUIT ||
+                (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+                 event.window.windowID == m_renderer.GetWindowID())) {
+                m_quit_requested = true;
+            }
+        }
+        return true;
+    }
+
+    Graphics::FrameResult Engine::BeginFrame()
+    {
+        const auto frame_result = m_renderer.BeginFrame();
+        if (frame_result != Graphics::FrameResult::Ready) {
+            return frame_result;
+        }
+        m_last_error.clear();
+
+        if (!m_world.UpdateTransforms()) {
+            m_last_error = "World transform hierarchy could not be updated.";
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+
+        bool draw_succeeded = true;
+        m_world.GetRegistry().Each<Transform, Graphics::MeshRender>(
+            [this, &draw_succeeded](
+                ECS::Entity,
+                Transform& transform,
+                Graphics::MeshRender& mesh_render) {
+                if (!draw_succeeded || !mesh_render.visible) {
+                    return;
+                }
+                if (!m_renderer.DrawMesh(mesh_render.mesh, transform.GetWorldMatrix())) {
+                    m_last_error = m_renderer.GetLastError();
+                    draw_succeeded = false;
+                }
+            });
+
+        if (!draw_succeeded) {
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+        return frame_result;
+    }
+
+    bool Engine::StepPhysics(float delta_seconds)
+    {
+        if (m_world.StepPhysics(delta_seconds)) {
+            m_last_error.clear();
+            return true;
+        }
+        m_last_error = m_world.GetLastError();
+        return false;
+    }
+
+    bool Engine::EndFrame()
+    {
+        return m_renderer.EndFrame();
+    }
+
+    void Engine::Shutdown()
+    {
+        const bool physics_detached = m_world.DetachPhysicsWorld();
+        if (!physics_detached) {
+            m_last_error = m_world.GetLastError();
+        }
+        m_physics.Shutdown();
+        m_renderer.Shutdown();
+        m_audio.Shutdown();
+        m_input.Reset();
+        m_clock.Reset();
+        m_last_counter = 0;
+        m_quit_requested = false;
+        if (physics_detached) {
+            m_last_error.clear();
+        }
+    }
+
+    bool Engine::IsInitialized() const
+    {
+        return m_renderer.IsInitialized() && m_physics.IsInitialized() && m_audio.IsInitialized();
+    }
+
+    bool Engine::IsQuitRequested() const
+    {
+        return m_quit_requested;
+    }
+
+    Graphics::Renderer& Engine::GetRenderer()
+    {
+        return m_renderer;
+    }
+
+    const Graphics::Renderer& Engine::GetRenderer() const
+    {
+        return m_renderer;
+    }
+
+    InputManager& Engine::GetInput()
+    {
+        return m_input;
+    }
+
+    const InputManager& Engine::GetInput() const
+    {
+        return m_input;
+    }
+
+    Audio::AudioEngine& Engine::GetAudio()
+    {
+        return m_audio;
+    }
+
+    const Audio::AudioEngine& Engine::GetAudio() const
+    {
+        return m_audio;
+    }
+
+    Physics::PhysicsWorld& Engine::GetPhysics()
+    {
+        return m_physics;
+    }
+
+    const Physics::PhysicsWorld& Engine::GetPhysics() const
+    {
+        return m_physics;
+    }
+
+    World& Engine::GetWorld()
+    {
+        return m_world;
+    }
+
+    const World& Engine::GetWorld() const
+    {
+        return m_world;
+    }
+
+    const std::string& Engine::GetLastError() const
+    {
+        if (!m_last_error.empty()) {
+            return m_last_error;
+        }
+        if (!m_renderer.GetLastError().empty()) {
+            return m_renderer.GetLastError();
+        }
+        if (!m_audio.GetLastError().empty()) {
+            return m_audio.GetLastError();
+        }
+        if (!m_world.GetLastError().empty()) {
+            return m_world.GetLastError();
+        }
+        return m_physics.GetLastError();
+    }
+
+} // namespace Stratium
