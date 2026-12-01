@@ -10,11 +10,11 @@ Motorun mevcut temelinde Core/World ve ECS, SDL_GPU grafik, SDL3 girdi, Jolt Phy
 
 ## Belgeler
 
-- [Tüm dokümantasyon / Documentation index](Docs/README.md)
-- [Derleme ve test](Docs/BUILDING.md)
-- [Öğrenme rehberi ve kullanım kılavuzu](Docs/USER_GUIDE.md)
-- [Yol haritası](Docs/ROADMAP.md)
-- [Katkı ve işbirliği rehberi](Docs/CONTRIBUTING.md)
+- [Tüm dokümantasyon / Documentation index](docs/README.md)
+- [Derleme ve test](docs/BUILDING.md)
+- [Öğrenme rehberi ve kullanım kılavuzu](docs/USER_GUIDE.md)
+- [Yol haritası](docs/ROADMAP.md)
+- [Katkı ve işbirliği rehberi](docs/CONTRIBUTING.md)
 
 Lisans ayrıntıları için [LICENSE.txt](LICENSE.txt) dosyasına bakın.
 
@@ -26,10 +26,10 @@ The current foundation includes Core/World and ECS, SDL_GPU graphics, SDL3 input
 
 ## Documentation
 
-- [Full documentation index](Docs/README.md)
-- [Building and testing](Docs/en/BUILDING.md)
-- [Learning and user guide](Docs/en/USER_GUIDE.md)
-- [Roadmap](Docs/en/ROADMAP.md)
-- [Contributing and collaboration guide](Docs/en/CONTRIBUTING.md)
+- [Full documentation index](docs/README.md)
+- [Building and testing](docs/en/BUILDING.md)
+- [Learning and user guide](docs/en/USER_GUIDE.md)
+- [Roadmap](docs/en/ROADMAP.md)
+- [Contributing and collaboration guide](docs/en/CONTRIBUTING.md)
 
 See [LICENSE.txt](LICENSE.txt) for licensing details.

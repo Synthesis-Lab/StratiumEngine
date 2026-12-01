@@ -33,7 +33,7 @@ Stratium Engine açık kaynaklıdır ve katkılara açıktır. Hata bildirimi, f
 
 ## Derleme ve doğrulama
 
-Önce `Docs/BUILDING.md` adımlarını izleyerek değişikliğinizi derleyin. Windows Debug testlerini çalıştırmak için:
+Önce `` adımlarını izleyerek değişikliğinizi derleyin. Windows Debug testlerini çalıştırmak için:
 
 ```powershell
 cmake --build --preset windows-debug
