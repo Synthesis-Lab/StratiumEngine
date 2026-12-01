@@ -9,6 +9,7 @@ Stratium Engine is a modular C++20 3D game engine focused on strategy and real-t
 - **Timing:** Fixed timestep, frame-delta clamping, fixed/update callbacks, and Physics stepping.
 - **Graphics:** Initial SDL_GPU 3D mesh drawing and synchronization of World `MeshRender` components.
 - **Physics:** Jolt integration and synchronization of static, dynamic, and kinematic bodies with Transforms.
+- **Initial 2D foundation:** An SDL_GPU Vulkan 2D mesh pipeline with color/alpha support and a fixed-step Box2D physics world.
 - **Audio and Input:** Audio playback with miniaudio; keyboard, mouse, and event processing with SDL3.
 - **Initial asset infrastructure:** Root-restricted file loading, in-memory cache, and generation-checked handles.
 - **Initial scripting infrastructure:** LuaJIT/Lua 5.4 runtime selection through sol2, basic World/Transform bindings, and restricted standard-library access.
@@ -31,7 +32,7 @@ These are initial usable building blocks, not a claim that the engine is a compl
 - Connect mesh data, materials, and textures to renderer resources.
 - Define ownership and cleanup rules for asset and renderer resources.
 - Evaluate frame interpolation and visibility/culling needs.
-- Later, add 2D drawing to the same SDL_GPU renderer.
+- Add 2D textures/sprites, batching, a camera, and ECS components on top of the initial pipeline.
 
 ### 3. Prepare Lua scripting for game development
 
@@ -63,7 +64,7 @@ These are initial usable building blocks, not a claim that the engine is a compl
 - Linux and macOS support; research Vulkan/MoltenVK for the macOS graphics path.
 - Mobile support if requirements and use cases justify it.
 
-Consoles, Web, DirectX, and Metal are outside the current target scope. The project intends to continue using Jolt rather than writing a custom physics engine; Box2D may be evaluated if 2D physics is needed.
+Consoles, Web, DirectX, and Metal are outside the current target scope. Jolt will be used for 3D physics and Box2D for 2D; writing custom physics engines is not planned.
 
 ## Roadmap notes
 

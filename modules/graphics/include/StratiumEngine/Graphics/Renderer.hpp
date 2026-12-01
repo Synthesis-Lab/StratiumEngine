@@ -26,6 +26,11 @@ namespace Stratium::Graphics {
         glm::vec3 color;
     };
 
+    struct Vertex2D {
+        glm::vec2 position;
+        glm::vec4 color;
+    };
+
     struct MeshHandle {
         std::uint32_t index = 0xFFFFFFFFu;
 
@@ -54,8 +59,10 @@ namespace Stratium::Graphics {
         bool Initialize(const RendererConfig& config = {});
         FrameResult BeginFrame();
         MeshHandle CreateMesh(std::span<const Vertex3D> vertices);
+        MeshHandle CreateMesh2D(std::span<const Vertex2D> vertices);
         bool DestroyMesh(MeshHandle mesh);
         bool DrawMesh(MeshHandle mesh, const glm::mat4& model_view_projection);
+        bool DrawMesh2D(MeshHandle mesh, const glm::mat4& projection);
         bool EndFrame();
         void Shutdown();
 

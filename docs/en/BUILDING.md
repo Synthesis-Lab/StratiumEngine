@@ -11,7 +11,7 @@ This guide covers the tools and commands needed to configure, build, and test St
 - Internet access on the first configure to fetch dependencies
 - For the LuaJIT backend: MinGW, `mingw32-make`, and POSIX shell utilities (for example, Git for Windows)
 
-SDL3, GLM, Jolt Physics, miniaudio, sol2, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
+SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
 
 The SDL_GPU renderer uses the Vulkan backend. The Vulkan SDK is not required to configure or build; if installed, `glslc` can recompile GLSL shaders. Without it, the precompiled SPIR-V shaders in the repository are used. A Vulkan-capable graphics driver is required at runtime.
 
@@ -63,6 +63,6 @@ MinGW test targets copy required runtime DLLs next to their executables, so the 
 
 ## Dependency versions
 
-Dependency versions are pinned in the root CMake configuration. The current setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, miniaudio `0.11.26`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision.
+Dependency versions are pinned in the root CMake configuration. The current setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, miniaudio `0.11.26`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision.
 
 CMake presets and supported configurations for Linux and macOS are not available yet.

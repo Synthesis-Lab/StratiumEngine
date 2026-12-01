@@ -10,9 +10,9 @@ Motor modülleri `modules/` altında bağımsız CMake hedefleri olarak düzenle
 |---|---|
 | Core | Engine yaşam döngüsü, World koordinasyonu ve zamanlama |
 | ECS | Generation-checked entity'ler ve sparse-set component havuzları |
-| Graphics | SDL_GPU tabanlı ilk 3D mesh çizimi |
+| Graphics | Vulkan üzerinden SDL_GPU ile 2D/3D mesh çizimi |
 | Input | SDL3 klavye, fare ve event kuyruğu |
-| Physics | Jolt Physics ile 3D rigid body simülasyonu |
+| Physics | Jolt ile 3D ve Box2D ile 2D rigid body simülasyonu |
 | Audio | miniaudio ile ses yükleme ve oynatma |
 | Assets | Kök dizin kısıtlı dosya yükleme ve bellek içi cache |
 | Scripting | sol2 üzerinden LuaJIT veya Lua 5.4 çalıştırma |
@@ -141,11 +141,37 @@ engine.GetRenderer().DestroyMesh(mesh);
 engine.Shutdown();
 ```
 
-`Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür mesh'i otomatik çizer. Component, renderer'a ait `MeshHandle`'ı sahiplenmez; entity silmek GPU kaynağını serbest bırakmaz. Mesh'i `Renderer::DestroyMesh()` ile frame dışında serbest bırakın. Henüz kamera bileşeni bulunmadığından World matrisi MVP olarak kullanılır ve view/projection identity'dir. Mevcut renderer'da kamera, materyal sistemi, indeksli geometri ve 2D pipeline henüz yoktur.
+`Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür mesh'i otomatik çizer. Component, renderer'a ait `MeshHandle`'ı sahiplenmez; entity silmek GPU kaynağını serbest bırakmaz. Mesh'i `Renderer::DestroyMesh()` ile frame dışında serbest bırakın. Henüz kamera bileşeni bulunmadığından World matrisi MVP olarak kullanılır ve view/projection identity'dir. Kamera, materyal sistemi ve indeksli geometri henüz yoktur.
+
+### 2D pipeline
+
+SDL_GPU renderer ayrıca Vulkan backend'inde çalışan, alfa karıştırmalı ve depth test kullanmayan 2D pipeline sunar. 2D mesh'leri `Vertex2D` verisiyle frame dışında oluşturun; renk RGBA'dır. Projection matrisini uygulama sağlar. Bu örnek piksel koordinatlarını sol-üst başlangıç noktasıyla kullanır:
+
+```cpp
+#include <glm/ext/matrix_clip_space.hpp>
+
+const Stratium::Graphics::Vertex2D triangle_2d[] = {
+    {{100.0f, 100.0f}, {1.0f, 0.1f, 0.1f, 1.0f}},
+    {{220.0f, 100.0f}, {0.1f, 1.0f, 0.1f, 1.0f}},
+    {{160.0f, 220.0f}, {0.1f, 0.1f, 1.0f, 0.7f}},
+};
+auto mesh_2d = engine.GetRenderer().CreateMesh2D(triangle_2d);
+const glm::mat4 projection = glm::ortho(
+    0.0f, static_cast<float>(window_width),
+    static_cast<float>(window_height), 0.0f);
+
+if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
+    engine.GetRenderer().DrawMesh2D(mesh_2d, projection);
+    engine.EndFrame();
+}
+engine.GetRenderer().DestroyMesh(mesh_2d);
+```
+
+Engine'in `BeginFrame()` çağrısı World'deki mevcut 3D `MeshRender` bileşenlerini önce çizer; frame içinde sonrasında yapılan 2D çizimler bunların üzerine gelir. Bu ilk sürümde texture/sprite, batch renderer, otomatik 2D kamera ve ECS sprite bileşeni henüz yoktur. 2D shader'lar da Vulkan SPIR-V olarak `glslc` ile derlenir veya depodaki precompiled dosyalardan alınır.
 
 Shader'lar için `glslc` kullanılabiliyorsa GLSL, build sırasında SPIR-V'e çevrilir; değilse repodaki önceden derlenmiş shader'lar kullanılır. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 
-## 7. Physics
+## 7. 3D Physics
 
 Physics modülü Jolt Physics kullanır. Aşağıdaki örnek bağımsız bir dinamik kutu gövdesi oluşturup simülasyonu manuel ilerletir:
 
@@ -184,7 +210,33 @@ engine.GetWorld().DestroyEntity(entity); // Bağlı body de serbest bırakılır
 
 Dynamic body'lerde Physics, Transform'un konum/dönüşünü günceller. Static ve Kinematic body'lerde Transform, sabit Physics adımından önce gövdeye aktarılır. Physics body'leri Transform hiyerarşisinde root olmalıdır. Collider scale'i Transform scale'inden otomatik uygulanmaz. `World::RemoveRigidBody()` kullanın; registry üzerinden doğrudan component kaldırmak Physics kaynağını temizlemez.
 
-## 8. Audio
+## 8. 2D Physics (Box2D)
+
+`Physics2DWorld`, Box2D tabanlı bağımsız 2D gövde dünyasıdır. `Engine` bunu otomatik başlatır ve `Tick()`/`StepPhysics()` sabit adımlarında Jolt ile birlikte ilerletir. 2D koordinatları metre, açıları radyan cinsindendir:
+
+```cpp
+Stratium::Physics::Body2DSettings floor_settings;
+floor_settings.shape = Stratium::Physics::Shape2DType::Box;
+floor_settings.motion = Stratium::Physics::Body2DMotion::Static;
+floor_settings.position = {0.0f, -1.0f};
+floor_settings.half_extents = {10.0f, 0.5f};
+const auto floor = engine.GetPhysics2D().CreateBody(floor_settings);
+
+Stratium::Physics::Body2DSettings ball_settings;
+ball_settings.shape = Stratium::Physics::Shape2DType::Circle;
+ball_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
+ball_settings.position = {0.0f, 3.0f};
+ball_settings.radius = 0.5f;
+const auto ball = engine.GetPhysics2D().CreateBody(ball_settings);
+
+if (const auto state = engine.GetPhysics2D().GetBodyState(ball)) {
+    const glm::vec2 position = state->position;
+}
+```
+
+Body handle'ları generation kontrollüdür. Box ve circle fixture'ları, statik/kinematik/dinamik body'ler, transform/velocity ayarı ve doğrusal impulse desteklenir. `Engine::Tick()` kullanıldığında simülasyon otomatik ilerler; manuel akışta `Engine::StepPhysics()` iki fizik dünyasını da ilerletir. 2D body'ler şu an Core `World` Transform/ECS bileşenlerine otomatik bağlanmaz; görsel entity senkronizasyonu sonraki adımdır.
+
+## 9. Audio
 
 Audio modülü miniaudio kullanır. Ses dosyaları varsayılan olarak belleğe decode edilir; `streaming=true` ile akış halinde yüklenebilir:
 
@@ -198,7 +250,7 @@ if (sound) {
 
 `AudioEngine` durdurma, ses kaldırma ve master volume kontrolünü de sağlar. `Engine::Initialize()` ses aygıtını başlatır ve `Engine::Shutdown()` sesleri ve aygıtı temizler.
 
-## 9. Assets
+## 10. Assets
 
 `AssetManager`, verilen asset root altından metin veya binary dosyaları yükler. Aynı normalize edilmiş yol tekrar yüklenirse cache'deki handle döner ve her yükleme bir referans edinir:
 
@@ -227,7 +279,7 @@ assets.Shutdown();
 
 Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedilir. Son referans `Unload()` ile bırakılınca içerik bellekten çıkar; slot tekrar kullanılınca generation değişir ve eski handle geçersiz kalır. Dosyalar şu an bütünüyle belleğe yüklenir. Asset Manager Engine tarafından otomatik sahiplenilmez; root dizinini uygulama başlangıcında açıkça verin. GPU/Audio importer'ları, streaming ve async yükleme henüz eklenmemiştir.
 
-## 10. Lua scripting
+## 11. Lua scripting
 
 `ScriptEngine`, sol2 ile seçilen Lua runtime'ını çalıştırır. Şu an Lua'ya açılan World API'si entity oluşturma/silme ve Transform local position okuma/yazma ile sınırlıdır:
 

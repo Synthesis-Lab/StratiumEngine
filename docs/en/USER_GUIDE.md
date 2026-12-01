@@ -10,9 +10,9 @@ Engine modules are separate CMake targets under `modules/`:
 |---|---|
 | Core | Engine lifecycle, World coordination, and timing |
 | ECS | Generation-checked entities and sparse-set component pools |
-| Graphics | Initial SDL_GPU mesh rendering |
+| Graphics | 2D/3D mesh rendering with SDL_GPU over Vulkan |
 | Input | SDL3 keyboard, mouse, and event queue |
-| Physics | 3D rigid-body simulation with Jolt Physics |
+| Physics | 3D rigid-body simulation with Jolt and 2D with Box2D |
 | Audio | Sound loading and playback with miniaudio |
 | Assets | Root-restricted file loading and in-memory cache |
 | Scripting | LuaJIT or Lua 5.4 through sol2 |
@@ -141,11 +141,37 @@ engine.GetRenderer().DestroyMesh(mesh);
 engine.Shutdown();
 ```
 
-When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` draws visible meshes automatically. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`. There is no camera component yet, so the World matrix is used as MVP with identity view/projection. Cameras, materials, indexed geometry, and a 2D pipeline are not implemented yet.
+When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` draws visible meshes automatically. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`. There is no camera component yet, so the World matrix is used as MVP with identity view/projection. Cameras, materials, and indexed geometry are not implemented yet.
+
+### 2D pipeline
+
+The SDL_GPU renderer also provides a 2D pipeline on the Vulkan backend, with alpha blending and depth testing disabled. Create 2D meshes from `Vertex2D` data outside a frame; vertex colors are RGBA. The application supplies the projection matrix. This example uses pixel coordinates with the origin at the top-left:
+
+```cpp
+#include <glm/ext/matrix_clip_space.hpp>
+
+const Stratium::Graphics::Vertex2D triangle_2d[] = {
+    {{100.0f, 100.0f}, {1.0f, 0.1f, 0.1f, 1.0f}},
+    {{220.0f, 100.0f}, {0.1f, 1.0f, 0.1f, 1.0f}},
+    {{160.0f, 220.0f}, {0.1f, 0.1f, 1.0f, 0.7f}},
+};
+auto mesh_2d = engine.GetRenderer().CreateMesh2D(triangle_2d);
+const glm::mat4 projection = glm::ortho(
+    0.0f, static_cast<float>(window_width),
+    static_cast<float>(window_height), 0.0f);
+
+if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
+    engine.GetRenderer().DrawMesh2D(mesh_2d, projection);
+    engine.EndFrame();
+}
+engine.GetRenderer().DestroyMesh(mesh_2d);
+```
+
+`Engine::BeginFrame()` draws existing 3D World `MeshRender` components first; subsequent 2D draws within the frame overlay them. Textures/sprites, batching, an automatic 2D camera, and an ECS sprite component are not implemented yet. 2D shaders are compiled to Vulkan SPIR-V with `glslc` or loaded from the checked-in precompiled files.
 
 If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
-## 7. Physics
+## 7. 3D Physics
 
 The Physics module uses Jolt Physics. This example creates a standalone dynamic box and steps the simulation manually:
 
@@ -184,7 +210,33 @@ engine.GetWorld().DestroyEntity(entity); // The attached body is released too.
 
 Physics updates the Transform position/rotation for dynamic bodies. For static and kinematic bodies, Transform is copied to Physics before each fixed step. Physics bodies must be root entities in the Transform hierarchy. Collider scale is not automatically derived from Transform scale. Use `World::RemoveRigidBody()`; directly removing the component through the registry will not clean up the Physics resource.
 
-## 8. Audio
+## 8. 2D Physics (Box2D)
+
+`Physics2DWorld` is a separate Box2D-backed 2D body world. `Engine` initializes it automatically and advances it alongside Jolt during fixed steps in `Tick()`/`StepPhysics()`. 2D coordinates are in meters and angles are in radians:
+
+```cpp
+Stratium::Physics::Body2DSettings floor_settings;
+floor_settings.shape = Stratium::Physics::Shape2DType::Box;
+floor_settings.motion = Stratium::Physics::Body2DMotion::Static;
+floor_settings.position = {0.0f, -1.0f};
+floor_settings.half_extents = {10.0f, 0.5f};
+const auto floor = engine.GetPhysics2D().CreateBody(floor_settings);
+
+Stratium::Physics::Body2DSettings ball_settings;
+ball_settings.shape = Stratium::Physics::Shape2DType::Circle;
+ball_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
+ball_settings.position = {0.0f, 3.0f};
+ball_settings.radius = 0.5f;
+const auto ball = engine.GetPhysics2D().CreateBody(ball_settings);
+
+if (const auto state = engine.GetPhysics2D().GetBodyState(ball)) {
+    const glm::vec2 position = state->position;
+}
+```
+
+Body handles are generation-checked. Box and circle fixtures, static/kinematic/dynamic bodies, transform/velocity updates, and linear impulses are supported. Simulation advances automatically with `Engine::Tick()`; in a manual loop, `Engine::StepPhysics()` advances both physics worlds. 2D bodies are not yet automatically connected to Core `World` Transform/ECS components; visual entity synchronization is future work.
+
+## 9. Audio
 
 The Audio module uses miniaudio. Sounds are decoded into memory by default; set `streaming=true` to stream them:
 
@@ -198,7 +250,7 @@ if (sound) {
 
 `AudioEngine` also supports stopping and unloading sounds and controlling master volume. `Engine::Initialize()` initializes the audio device, and `Engine::Shutdown()` cleans up sounds and the device.
 
-## 9. Assets
+## 10. Assets
 
 `AssetManager` loads text or binary files under a configured asset root. Loading the same normalized path again returns the cached handle and acquires another reference:
 
@@ -227,7 +279,7 @@ assets.Shutdown();
 
 Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. The Asset Manager is not owned by Engine; provide the root directory explicitly at application startup. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
 
-## 10. Lua scripting
+## 11. Lua scripting
 
 `ScriptEngine` runs the selected Lua runtime through sol2. The current World API exposed to Lua is limited to creating/destroying entities and reading/writing local Transform position:
 

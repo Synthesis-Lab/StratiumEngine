@@ -12,6 +12,8 @@ endif()
 set(STRATIUM_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(STRATIUM_3D_VERTEX_SHADER "${STRATIUM_SHADER_OUTPUT_DIR}/mesh3d.vert.spv")
 set(STRATIUM_3D_FRAGMENT_SHADER "${STRATIUM_SHADER_OUTPUT_DIR}/mesh3d.frag.spv")
+set(STRATIUM_2D_VERTEX_SHADER "${STRATIUM_SHADER_OUTPUT_DIR}/mesh2d.vert.spv")
+set(STRATIUM_2D_FRAGMENT_SHADER "${STRATIUM_SHADER_OUTPUT_DIR}/mesh2d.frag.spv")
 
 if(STRATIUM_RECOMPILE_SHADERS AND STRATIUM_GLSLC_EXECUTABLE)
     add_custom_command(
@@ -37,10 +39,41 @@ if(STRATIUM_RECOMPILE_SHADERS AND STRATIUM_GLSLC_EXECUTABLE)
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh3d.frag"
         VERBATIM
     )
+
+    add_custom_command(
+        OUTPUT "${STRATIUM_2D_VERTEX_SHADER}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${STRATIUM_SHADER_OUTPUT_DIR}"
+        COMMAND "${STRATIUM_GLSLC_EXECUTABLE}"
+            --target-env=vulkan1.0
+            -fshader-stage=vert
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh2d.vert"
+            -o "${STRATIUM_2D_VERTEX_SHADER}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh2d.vert"
+        VERBATIM
+    )
+
+    add_custom_command(
+        OUTPUT "${STRATIUM_2D_FRAGMENT_SHADER}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${STRATIUM_SHADER_OUTPUT_DIR}"
+        COMMAND "${STRATIUM_GLSLC_EXECUTABLE}"
+            --target-env=vulkan1.0
+            -fshader-stage=frag
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh2d.frag"
+            -o "${STRATIUM_2D_FRAGMENT_SHADER}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh2d.frag"
+        VERBATIM
+    )
 else()
     set(STRATIUM_PRECOMPILED_VERTEX_SHADER "${CMAKE_CURRENT_SOURCE_DIR}/shaders/precompiled/mesh3d.vert.spv")
     set(STRATIUM_PRECOMPILED_FRAGMENT_SHADER "${CMAKE_CURRENT_SOURCE_DIR}/shaders/precompiled/mesh3d.frag.spv")
+    set(STRATIUM_PRECOMPILED_2D_VERTEX_SHADER "${CMAKE_CURRENT_SOURCE_DIR}/shaders/precompiled/mesh2d.vert.spv")
+    set(STRATIUM_PRECOMPILED_2D_FRAGMENT_SHADER "${CMAKE_CURRENT_SOURCE_DIR}/shaders/precompiled/mesh2d.frag.spv")
     foreach(shader IN ITEMS "${STRATIUM_PRECOMPILED_VERTEX_SHADER}" "${STRATIUM_PRECOMPILED_FRAGMENT_SHADER}")
+        if(NOT EXISTS "${shader}")
+            message(FATAL_ERROR "Missing precompiled shader: ${shader}")
+        endif()
+    endforeach()
+    foreach(shader IN ITEMS "${STRATIUM_PRECOMPILED_2D_VERTEX_SHADER}" "${STRATIUM_PRECOMPILED_2D_FRAGMENT_SHADER}")
         if(NOT EXISTS "${shader}")
             message(FATAL_ERROR "Missing precompiled shader: ${shader}")
         endif()
@@ -64,18 +97,40 @@ else()
         DEPENDS "${STRATIUM_PRECOMPILED_FRAGMENT_SHADER}"
         VERBATIM
     )
+
+    add_custom_command(
+        OUTPUT "${STRATIUM_2D_VERTEX_SHADER}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${STRATIUM_SHADER_OUTPUT_DIR}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${STRATIUM_PRECOMPILED_2D_VERTEX_SHADER}" "${STRATIUM_2D_VERTEX_SHADER}"
+        DEPENDS "${STRATIUM_PRECOMPILED_2D_VERTEX_SHADER}"
+        VERBATIM
+    )
+
+    add_custom_command(
+        OUTPUT "${STRATIUM_2D_FRAGMENT_SHADER}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${STRATIUM_SHADER_OUTPUT_DIR}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${STRATIUM_PRECOMPILED_2D_FRAGMENT_SHADER}" "${STRATIUM_2D_FRAGMENT_SHADER}"
+        DEPENDS "${STRATIUM_PRECOMPILED_2D_FRAGMENT_SHADER}"
+        VERBATIM
+    )
 endif()
 
 add_custom_target(StratiumEngine.Graphics.Shaders
     DEPENDS
         "${STRATIUM_3D_VERTEX_SHADER}"
         "${STRATIUM_3D_FRAGMENT_SHADER}"
+        "${STRATIUM_2D_VERTEX_SHADER}"
+        "${STRATIUM_2D_FRAGMENT_SHADER}"
 )
 
 add_library(StratiumEngine.Graphics STATIC
     src/Renderer.cpp
     include/StratiumEngine/Graphics/Renderer.hpp
     include/StratiumEngine/Graphics/MeshRender.hpp
+    shaders/mesh2d.vert
+    shaders/mesh2d.frag
 )
 add_library(Stratium::Graphics ALIAS StratiumEngine.Graphics)
 add_dependencies(StratiumEngine.Graphics StratiumEngine.Graphics.Shaders)
@@ -92,6 +147,8 @@ target_compile_definitions(StratiumEngine.Graphics PUBLIC
 target_compile_definitions(StratiumEngine.Graphics PRIVATE
     STRATIUM_3D_VERTEX_SHADER_PATH="${STRATIUM_3D_VERTEX_SHADER}"
     STRATIUM_3D_FRAGMENT_SHADER_PATH="${STRATIUM_3D_FRAGMENT_SHADER}"
+    STRATIUM_2D_VERTEX_SHADER_PATH="${STRATIUM_2D_VERTEX_SHADER}"
+    STRATIUM_2D_FRAGMENT_SHADER_PATH="${STRATIUM_2D_FRAGMENT_SHADER}"
 )
 
 target_link_libraries(StratiumEngine.Graphics PUBLIC

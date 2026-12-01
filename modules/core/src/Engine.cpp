@@ -28,8 +28,17 @@ namespace Stratium {
             m_audio.Shutdown();
             return false;
         }
+        Physics::Physics2DConfig physics_2d_config;
+        physics_2d_config.fixed_timestep = timing_config.fixed_timestep;
+        if (!m_physics_2d.Initialize(physics_2d_config)) {
+            m_last_error = m_physics_2d.GetLastError();
+            m_physics.Shutdown();
+            m_audio.Shutdown();
+            return false;
+        }
         if (!m_renderer.Initialize(renderer_config)) {
             m_last_error = m_renderer.GetLastError();
+            m_physics_2d.Shutdown();
             m_physics.Shutdown();
             m_audio.Shutdown();
             return false;
@@ -37,6 +46,7 @@ namespace Stratium {
         if (!m_world.AttachPhysicsWorld(m_physics)) {
             m_last_error = m_world.GetLastError();
             m_renderer.Shutdown();
+            m_physics_2d.Shutdown();
             m_physics.Shutdown();
             m_audio.Shutdown();
             return false;
@@ -164,12 +174,16 @@ namespace Stratium {
 
     bool Engine::StepPhysics(float delta_seconds)
     {
-        if (m_world.StepPhysics(delta_seconds)) {
-            m_last_error.clear();
-            return true;
+        if (!m_world.StepPhysics(delta_seconds)) {
+            m_last_error = m_world.GetLastError();
+            return false;
         }
-        m_last_error = m_world.GetLastError();
-        return false;
+        if (!m_physics_2d.Step(delta_seconds)) {
+            m_last_error = m_physics_2d.GetLastError();
+            return false;
+        }
+        m_last_error.clear();
+        return true;
     }
 
     bool Engine::EndFrame()
@@ -183,6 +197,7 @@ namespace Stratium {
         if (!physics_detached) {
             m_last_error = m_world.GetLastError();
         }
+        m_physics_2d.Shutdown();
         m_physics.Shutdown();
         m_renderer.Shutdown();
         m_audio.Shutdown();
@@ -197,7 +212,8 @@ namespace Stratium {
 
     bool Engine::IsInitialized() const
     {
-        return m_renderer.IsInitialized() && m_physics.IsInitialized() && m_audio.IsInitialized();
+        return m_renderer.IsInitialized() && m_physics.IsInitialized() &&
+               m_physics_2d.IsInitialized() && m_audio.IsInitialized();
     }
 
     bool Engine::IsQuitRequested() const
@@ -243,6 +259,16 @@ namespace Stratium {
     const Physics::PhysicsWorld& Engine::GetPhysics() const
     {
         return m_physics;
+    }
+
+    Physics::Physics2DWorld& Engine::GetPhysics2D()
+    {
+        return m_physics_2d;
+    }
+
+    const Physics::Physics2DWorld& Engine::GetPhysics2D() const
+    {
+        return m_physics_2d;
     }
 
     World& Engine::GetWorld()

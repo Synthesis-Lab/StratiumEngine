@@ -11,7 +11,7 @@ Bu belge, Stratium Engine'i Windows üzerinde yapılandırmak, derlemek ve test 
 - İlk yapılandırmada FetchContent bağımlılıklarını indirmek için internet erişimi
 - LuaJIT backend'i seçildiğinde MinGW, `mingw32-make` ve POSIX shell araçları (ör. Git for Windows)
 
-SDL3, GLM, Jolt Physics, miniaudio, sol2 ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
+SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2 ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
 
 SDL_GPU renderer Vulkan backend'ini kullanır. Vulkan SDK yapılandırma ve derleme için zorunlu değildir; kuruluysa GLSL shader'larını `glslc` ile yeniden derleyebilir. SDK olmadan depodaki önceden derlenmiş SPIR-V shader'ları kullanılır. Çalışma zamanında Vulkan destekleyen grafik sürücüsü gerekir.
 
@@ -63,6 +63,6 @@ MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopya
 
 ## Bağımlılıkların sürümleri
 
-Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Güncel yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, miniaudio `0.11.26`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır.
+Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Güncel yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, miniaudio `0.11.26`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır.
 
 Linux ve macOS için CMake preset'leri veya desteklenen yapılandırmalar henüz sunulmamaktadır.

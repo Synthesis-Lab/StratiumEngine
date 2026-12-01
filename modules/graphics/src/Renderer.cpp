@@ -16,12 +16,21 @@
 #define STRATIUM_3D_FRAGMENT_SHADER_PATH "shaders/mesh3d.frag.spv"
 #endif
 
+#ifndef STRATIUM_2D_VERTEX_SHADER_PATH
+#define STRATIUM_2D_VERTEX_SHADER_PATH "shaders/mesh2d.vert.spv"
+#endif
+
+#ifndef STRATIUM_2D_FRAGMENT_SHADER_PATH
+#define STRATIUM_2D_FRAGMENT_SHADER_PATH "shaders/mesh2d.frag.spv"
+#endif
+
 namespace Stratium::Graphics {
 
     struct Renderer::Impl {
         struct Mesh {
             SDL_GPUBuffer* vertex_buffer = nullptr;
             Uint32 vertex_count = 0;
+            bool is_2d = false;
         };
 
         SDL_Window* window = nullptr;
@@ -31,6 +40,7 @@ namespace Stratium::Graphics {
         SDL_GPUTexture* swapchain_texture = nullptr;
         SDL_GPUTexture* depth_texture = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_3d = nullptr;
+        SDL_GPUGraphicsPipeline* pipeline_2d = nullptr;
         std::vector<Mesh> meshes;
         std::string last_error;
         std::string gpu_driver_name;
@@ -161,6 +171,186 @@ namespace Stratium::Graphics {
             return true;
         }
 
+        bool Create2DPipeline()
+        {
+            std::vector<Uint8> vertex_code;
+            std::vector<Uint8> fragment_code;
+            if (!ReadShader(STRATIUM_2D_VERTEX_SHADER_PATH, vertex_code) ||
+                !ReadShader(STRATIUM_2D_FRAGMENT_SHADER_PATH, fragment_code)) {
+                return false;
+            }
+
+            SDL_GPUShaderCreateInfo vertex_shader_info{};
+            vertex_shader_info.code_size = vertex_code.size();
+            vertex_shader_info.code = vertex_code.data();
+            vertex_shader_info.entrypoint = "main";
+            vertex_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+            vertex_shader_info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+            vertex_shader_info.num_uniform_buffers = 1;
+            SDL_GPUShader* vertex_shader = SDL_CreateGPUShader(device, &vertex_shader_info);
+            if (!vertex_shader) {
+                last_error = "Could not create 2D vertex shader: ";
+                last_error += SDL_GetError();
+                return false;
+            }
+
+            SDL_GPUShaderCreateInfo fragment_shader_info{};
+            fragment_shader_info.code_size = fragment_code.size();
+            fragment_shader_info.code = fragment_code.data();
+            fragment_shader_info.entrypoint = "main";
+            fragment_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+            fragment_shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+            SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device, &fragment_shader_info);
+            if (!fragment_shader) {
+                last_error = "Could not create 2D fragment shader: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUShader(device, vertex_shader);
+                return false;
+            }
+
+            const SDL_GPUVertexBufferDescription vertex_buffer_description{
+                0,
+                static_cast<Uint32>(sizeof(Vertex2D)),
+                SDL_GPU_VERTEXINPUTRATE_VERTEX,
+                0
+            };
+            const SDL_GPUVertexAttribute vertex_attributes[] = {
+                {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Vertex2D, position))},
+                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, static_cast<Uint32>(offsetof(Vertex2D, color))}
+            };
+
+            SDL_GPUColorTargetDescription color_target_description{};
+            color_target_description.format =
+                SDL_GetGPUSwapchainTextureFormat(device, window);
+            color_target_description.blend_state.enable_blend = true;
+            color_target_description.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            color_target_description.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            color_target_description.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            color_target_description.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color_target_description.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            color_target_description.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+
+            SDL_GPUGraphicsPipelineCreateInfo pipeline_info{};
+            pipeline_info.vertex_shader = vertex_shader;
+            pipeline_info.fragment_shader = fragment_shader;
+            pipeline_info.vertex_input_state = {
+                &vertex_buffer_description,
+                1,
+                vertex_attributes,
+                2
+            };
+            pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pipeline_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            pipeline_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pipeline_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+            pipeline_info.rasterizer_state.enable_depth_clip = true;
+            pipeline_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pipeline_info.depth_stencil_state.enable_depth_test = false;
+            pipeline_info.depth_stencil_state.enable_depth_write = false;
+            pipeline_info.target_info.color_target_descriptions = &color_target_description;
+            pipeline_info.target_info.num_color_targets = 1;
+            pipeline_info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            pipeline_info.target_info.has_depth_stencil_target = true;
+
+            pipeline_2d = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+            SDL_ReleaseGPUShader(device, fragment_shader);
+            SDL_ReleaseGPUShader(device, vertex_shader);
+            if (!pipeline_2d) {
+                last_error = "Could not create the SDL_GPU 2D pipeline: ";
+                last_error += SDL_GetError();
+                return false;
+            }
+            return true;
+        }
+
+        MeshHandle CreateMesh(
+            std::span<const std::byte> vertex_data,
+            Uint32 vertex_count,
+            bool is_2d)
+        {
+            if (!window || !device || command_buffer) {
+                last_error = "Meshes can only be created outside a frame on an initialized renderer.";
+                return {};
+            }
+            if (vertex_data.empty() ||
+                vertex_data.size() > std::numeric_limits<Uint32>::max() ||
+                meshes.size() >= 0xFFFFFFFFu) {
+                last_error = "Mesh data exceeds SDL_GPU's supported buffer size.";
+                return {};
+            }
+
+            const Uint32 byte_size = static_cast<Uint32>(vertex_data.size());
+            SDL_GPUBufferCreateInfo buffer_info{};
+            buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+            buffer_info.size = byte_size;
+            SDL_GPUBuffer* vertex_buffer = SDL_CreateGPUBuffer(device, &buffer_info);
+            if (!vertex_buffer) {
+                last_error = "Could not create mesh vertex buffer: ";
+                last_error += SDL_GetError();
+                return {};
+            }
+
+            SDL_GPUTransferBufferCreateInfo transfer_info{};
+            transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            transfer_info.size = byte_size;
+            SDL_GPUTransferBuffer* transfer_buffer =
+                SDL_CreateGPUTransferBuffer(device, &transfer_info);
+            if (!transfer_buffer) {
+                last_error = "Could not create mesh upload buffer: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUBuffer(device, vertex_buffer);
+                return {};
+            }
+
+            void* mapped_data = SDL_MapGPUTransferBuffer(device, transfer_buffer, false);
+            if (!mapped_data) {
+                last_error = "Could not map mesh upload buffer: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUBuffer(device, vertex_buffer);
+                return {};
+            }
+            std::memcpy(mapped_data, vertex_data.data(), byte_size);
+            SDL_UnmapGPUTransferBuffer(device, transfer_buffer);
+
+            SDL_GPUCommandBuffer* upload_command_buffer = SDL_AcquireGPUCommandBuffer(device);
+            if (!upload_command_buffer) {
+                last_error = "Could not acquire command buffer for mesh upload: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUBuffer(device, vertex_buffer);
+                return {};
+            }
+
+            SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_command_buffer);
+            if (!copy_pass) {
+                last_error = "Could not begin mesh upload copy pass: ";
+                last_error += SDL_GetError();
+                SDL_CancelGPUCommandBuffer(upload_command_buffer);
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUBuffer(device, vertex_buffer);
+                return {};
+            }
+
+            const SDL_GPUTransferBufferLocation source{transfer_buffer, 0};
+            const SDL_GPUBufferRegion destination{vertex_buffer, 0, byte_size};
+            SDL_UploadToGPUBuffer(copy_pass, &source, &destination, false);
+            SDL_EndGPUCopyPass(copy_pass);
+            if (!SDL_SubmitGPUCommandBuffer(upload_command_buffer)) {
+                last_error = "Could not submit mesh upload: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUBuffer(device, vertex_buffer);
+                return {};
+            }
+            SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+
+            const auto mesh_index = static_cast<std::uint32_t>(meshes.size());
+            meshes.push_back({vertex_buffer, vertex_count, is_2d});
+            last_error.clear();
+            return {mesh_index};
+        }
+
         bool EnsureDepthTexture(Uint32 width, Uint32 height)
         {
             if (depth_texture && depth_width == width && depth_height == height) {
@@ -229,6 +419,10 @@ namespace Stratium::Graphics {
                 if (pipeline_3d) {
                     SDL_ReleaseGPUGraphicsPipeline(device, pipeline_3d);
                     pipeline_3d = nullptr;
+                }
+                if (pipeline_2d) {
+                    SDL_ReleaseGPUGraphicsPipeline(device, pipeline_2d);
+                    pipeline_2d = nullptr;
                 }
                 if (depth_texture) {
                     SDL_ReleaseGPUTexture(device, depth_texture);
@@ -335,7 +529,7 @@ namespace Stratium::Graphics {
             return m_impl->Fail("SDL_GPU swapchain configuration failed");
         }
 
-        if (!m_impl->Create3DPipeline(config)) {
+        if (!m_impl->Create3DPipeline(config) || !m_impl->Create2DPipeline()) {
             const std::string error = m_impl->last_error;
             m_impl->Cleanup();
             m_impl->last_error = error;
@@ -443,94 +637,34 @@ namespace Stratium::Graphics {
 
     MeshHandle Renderer::CreateMesh(std::span<const Vertex3D> vertices)
     {
-        if (!IsInitialized() || !m_impl->device || m_impl->command_buffer) {
-            m_impl->last_error = "Meshes can only be created outside a frame on an initialized renderer.";
-            return {};
-        }
         if (vertices.size() < 3 || vertices.size() % 3 != 0) {
             m_impl->last_error = "Triangle-list meshes require a multiple of three vertices.";
             return {};
         }
-        if (vertices.size() > std::numeric_limits<Uint32>::max() / sizeof(Vertex3D) ||
-            m_impl->meshes.size() >= 0xFFFFFFFFu) {
+        if (vertices.size() > std::numeric_limits<Uint32>::max() / sizeof(Vertex3D)) {
             m_impl->last_error = "Mesh data exceeds SDL_GPU's supported buffer size.";
             return {};
         }
+        return m_impl->CreateMesh(
+            std::as_bytes(vertices),
+            static_cast<Uint32>(vertices.size()),
+            false);
+    }
 
-        const Uint32 byte_size = static_cast<Uint32>(vertices.size_bytes());
-        SDL_GPUBufferCreateInfo buffer_info{};
-        buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-        buffer_info.size = byte_size;
-        SDL_GPUBuffer* vertex_buffer = SDL_CreateGPUBuffer(m_impl->device, &buffer_info);
-        if (!vertex_buffer) {
-            m_impl->last_error = "Could not create mesh vertex buffer: ";
-            m_impl->last_error += SDL_GetError();
+    MeshHandle Renderer::CreateMesh2D(std::span<const Vertex2D> vertices)
+    {
+        if (vertices.size() < 3 || vertices.size() % 3 != 0) {
+            m_impl->last_error = "2D triangle-list meshes require a multiple of three vertices.";
             return {};
         }
-
-        SDL_GPUTransferBufferCreateInfo transfer_info{};
-        transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        transfer_info.size = byte_size;
-        SDL_GPUTransferBuffer* transfer_buffer =
-            SDL_CreateGPUTransferBuffer(m_impl->device, &transfer_info);
-        if (!transfer_buffer) {
-            m_impl->last_error = "Could not create mesh upload buffer: ";
-            m_impl->last_error += SDL_GetError();
-            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
+        if (vertices.size() > std::numeric_limits<Uint32>::max() / sizeof(Vertex2D)) {
+            m_impl->last_error = "2D mesh data exceeds SDL_GPU's supported buffer size.";
             return {};
         }
-
-        void* mapped_data = SDL_MapGPUTransferBuffer(m_impl->device, transfer_buffer, false);
-        if (!mapped_data) {
-            m_impl->last_error = "Could not map mesh upload buffer: ";
-            m_impl->last_error += SDL_GetError();
-            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
-            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
-            return {};
-        }
-        std::memcpy(mapped_data, vertices.data(), byte_size);
-        SDL_UnmapGPUTransferBuffer(m_impl->device, transfer_buffer);
-
-        SDL_GPUCommandBuffer* command_buffer =
-            SDL_AcquireGPUCommandBuffer(m_impl->device);
-        if (!command_buffer) {
-            m_impl->last_error = "Could not acquire command buffer for mesh upload: ";
-            m_impl->last_error += SDL_GetError();
-            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
-            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
-            return {};
-        }
-
-        SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(command_buffer);
-        if (!copy_pass) {
-            m_impl->last_error = "Could not begin mesh upload copy pass: ";
-            m_impl->last_error += SDL_GetError();
-            SDL_CancelGPUCommandBuffer(command_buffer);
-            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
-            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
-            return {};
-        }
-
-        const SDL_GPUTransferBufferLocation source{transfer_buffer, 0};
-        const SDL_GPUBufferRegion destination{vertex_buffer, 0, byte_size};
-        SDL_UploadToGPUBuffer(copy_pass, &source, &destination, false);
-        SDL_EndGPUCopyPass(copy_pass);
-        if (!SDL_SubmitGPUCommandBuffer(command_buffer)) {
-            m_impl->last_error = "Could not submit mesh upload: ";
-            m_impl->last_error += SDL_GetError();
-            SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
-            SDL_ReleaseGPUBuffer(m_impl->device, vertex_buffer);
-            return {};
-        }
-        SDL_ReleaseGPUTransferBuffer(m_impl->device, transfer_buffer);
-
-        const auto mesh_index = static_cast<std::uint32_t>(m_impl->meshes.size());
-        m_impl->meshes.push_back({
-            vertex_buffer,
-            static_cast<Uint32>(vertices.size())
-        });
-        m_impl->last_error.clear();
-        return {mesh_index};
+        return m_impl->CreateMesh(
+            std::as_bytes(vertices),
+            static_cast<Uint32>(vertices.size()),
+            true);
     }
 
     bool Renderer::DestroyMesh(MeshHandle mesh)
@@ -559,7 +693,8 @@ namespace Stratium::Graphics {
             return false;
         }
         if (!mesh || mesh.index >= m_impl->meshes.size() ||
-            !m_impl->meshes[mesh.index].vertex_buffer) {
+            !m_impl->meshes[mesh.index].vertex_buffer ||
+            m_impl->meshes[mesh.index].is_2d) {
             m_impl->last_error = "DrawMesh received an invalid mesh handle.";
             return false;
         }
@@ -572,6 +707,42 @@ namespace Stratium::Graphics {
             0,
             &model_view_projection,
             static_cast<Uint32>(sizeof(model_view_projection))
+        );
+        const SDL_GPUViewport viewport{
+            0.0f,
+            0.0f,
+            static_cast<float>(m_impl->frame_width),
+            static_cast<float>(m_impl->frame_height),
+            0.0f,
+            1.0f
+        };
+        SDL_SetGPUViewport(m_impl->render_pass, &viewport);
+        SDL_BindGPUVertexBuffers(m_impl->render_pass, 0, &vertex_binding, 1);
+        SDL_DrawGPUPrimitives(m_impl->render_pass, mesh_data.vertex_count, 1, 0, 0);
+        return true;
+    }
+
+    bool Renderer::DrawMesh2D(MeshHandle mesh, const glm::mat4& projection)
+    {
+        if (!m_impl->render_pass || !m_impl->command_buffer) {
+            m_impl->last_error = "DrawMesh2D must be called between BeginFrame and EndFrame.";
+            return false;
+        }
+        if (!mesh || mesh.index >= m_impl->meshes.size() ||
+            !m_impl->meshes[mesh.index].vertex_buffer ||
+            !m_impl->meshes[mesh.index].is_2d) {
+            m_impl->last_error = "DrawMesh2D received an invalid 2D mesh handle.";
+            return false;
+        }
+
+        const Impl::Mesh& mesh_data = m_impl->meshes[mesh.index];
+        const SDL_GPUBufferBinding vertex_binding{mesh_data.vertex_buffer, 0};
+        SDL_BindGPUGraphicsPipeline(m_impl->render_pass, m_impl->pipeline_2d);
+        SDL_PushGPUVertexUniformData(
+            m_impl->command_buffer,
+            0,
+            &projection,
+            static_cast<Uint32>(sizeof(projection))
         );
         const SDL_GPUViewport viewport{
             0.0f,

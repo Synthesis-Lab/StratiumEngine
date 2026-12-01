@@ -5,6 +5,7 @@
 #include "StratiumEngine/Audio/AudioEngine.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
 #include "StratiumEngine/Input/InputManager.hpp"
+#include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
 
 #include <functional>
@@ -43,6 +44,8 @@ namespace Stratium {
         const Audio::AudioEngine& GetAudio() const;
         Physics::PhysicsWorld& GetPhysics();
         const Physics::PhysicsWorld& GetPhysics() const;
+        Physics::Physics2DWorld& GetPhysics2D();
+        const Physics::Physics2DWorld& GetPhysics2D() const;
         World& GetWorld();
         const World& GetWorld() const;
         const std::string& GetLastError() const;
@@ -52,6 +55,7 @@ namespace Stratium {
         InputManager m_input;
         Audio::AudioEngine m_audio;
         Physics::PhysicsWorld m_physics;
+        Physics::Physics2DWorld m_physics_2d;
         World m_world;
         FixedStepClock m_clock;
         std::uint64_t m_last_counter = 0;
