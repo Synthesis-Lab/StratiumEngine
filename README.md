@@ -4,6 +4,8 @@ Stratium Engine, C++20 ile geliştirilen, strateji ve gerçek zamanlı strateji 
 
 İlk geliştirme aşamasında Windows hedeflenmektedir. Linux ve macOS desteği sonraki geliştirme aşamalarında ele alınacaktır. Core, Graphics renderer'ını başlatıp kare döngüsünü yönetir. SDL3 ve GLM, CMake tarafından sabitlenmiş Git sürümlerinden otomatik alınır; geliştiricilerin bu kütüphaneleri ayrıca kurması gerekmez.
 
+Geliştirme hedefleri ve mevcut ilerleme için [Yol Haritası](ROADMAP.md) dosyasına bakın.
+
 ## Mimari hedefler
 
 - **Core:** Yalnızca motor yaşam döngüsünü ve Input, Graphics, Physics, Audio modüllerinin koordinasyonunu içerir; strateji oyunu sistemleri ayrı modüllerde geliştirilir.
