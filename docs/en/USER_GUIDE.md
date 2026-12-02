@@ -173,6 +173,8 @@ engine.GetRenderer().DestroyMesh(mesh_2d);
 
 If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
+`StratiumEngine.2D.Renderer.Demo` demonstrates the basic 2D renderer without Box2D: colored triangles and rectangles, alpha blending, draw ordering, and Transform-based animation. It runs in a Vulkan window and accepts `--frames=120` for a bounded smoke run.
+
 ## 7. 3D Physics
 
 The Physics module uses Jolt Physics. This example creates a standalone dynamic box and steps the simulation manually:
@@ -211,6 +213,8 @@ engine.GetWorld().DestroyEntity(entity); // The attached body is released too.
 ```
 
 Physics updates the Transform position/rotation for dynamic bodies. For static and kinematic bodies, Transform is copied to Physics before each fixed step. Physics bodies must be root entities in the Transform hierarchy. Collider scale is not automatically derived from Transform scale. Use `World::RemoveRigidBody()`; directly removing the component through the registry will not clean up the Physics resource.
+
+The runnable 3D physics example is the `StratiumEngine.3D.Physics.Demo` target. It drops box and sphere rigid bodies onto a static floor using Jolt; World copies dynamic body positions and rotations to ECS Transforms, which the example uses to render the perspective scene. It verifies the Vulkan backend and, with `--frames=120`, checks that physics advanced and Transforms stayed synchronized.
 
 ## 8. 2D Physics (Box2D)
 

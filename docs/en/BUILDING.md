@@ -32,21 +32,25 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 For Release, replace `windows-debug` with `windows-release`.
 
-## Vulkan rendering demos
+## Vulkan demos
 
-The 2D physics and perspective 3D renderer examples are built by default. Both open real SDL_GPU Vulkan windows:
+The 2D renderer, 2D physics, perspective 3D renderer, and 3D physics examples are built by default. All open real SDL_GPU Vulkan windows:
 
 ```powershell
-& $cmake --build --preset windows-debug --target StratiumEngine.2D.Demo StratiumEngine.3D.Demo
+& $cmake --build --preset windows-debug --target StratiumEngine.2D.Renderer.Demo StratiumEngine.2D.Demo StratiumEngine.3D.Demo StratiumEngine.3D.Physics.Demo
+& .\out\build\windows-debug\examples\StratiumEngine.2D.Renderer.Demo.exe
 & .\out\build\windows-debug\examples\StratiumEngine.2D.Demo.exe
 & .\out\build\windows-debug\examples\StratiumEngine.3D.Demo.exe
+& .\out\build\windows-debug\examples\StratiumEngine.3D.Physics.Demo.exe
 ```
 
-The 2D example draws a Box2D-driven box; the 3D example draws a perspective rotating cube and an ECS `MeshRender` triangle. Pass a frame limit for an automated smoke run:
+The 2D renderer example demonstrates alpha-blended colored shapes, Transform matrices, and draw ordering. The 2D physics example draws a Box2D-driven box; the 3D renderer example draws a perspective rotating cube and an ECS `MeshRender` triangle. The 3D physics example simulates boxes and a sphere colliding with a static floor using Jolt, then renders their ECS Transforms. Pass a frame limit for an automated smoke run; the 3D physics example also verifies physics advancement and Transform synchronization:
 
 ```powershell
+& .\out\build\windows-debug\examples\StratiumEngine.2D.Renderer.Demo.exe --frames=120
 & .\out\build\windows-debug\examples\StratiumEngine.2D.Demo.exe --frames=120
 & .\out\build\windows-debug\examples\StratiumEngine.3D.Demo.exe --frames=120
+& .\out\build\windows-debug\examples\StratiumEngine.3D.Physics.Demo.exe --frames=120
 ```
 
 To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
@@ -63,9 +67,9 @@ To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure com
 
 `STRATIUM_RECOMPILE_SHADERS=OFF` disables shader compilation even if the Vulkan SDK is installed. The optional `STRATIUM_VULKAN_SDK_ROOT` or `VULKAN_SDK` variables can be used to locate `glslc`.
 
-## Running tests
+## Running QC tests
 
-After building, run CTest:
+After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, and Scripting:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -79,6 +83,8 @@ Alternatively, run CTest directly:
 ```
 
 MinGW test targets copy required runtime DLLs next to their executables, so the compiler's DLL directory does not need to be added to the system `PATH`.
+
+Audio tests cover device-independent input validation and initialization/volume error paths. Actual audio playback on a device requires a separate manual runtime check.
 
 ## Dependency versions
 

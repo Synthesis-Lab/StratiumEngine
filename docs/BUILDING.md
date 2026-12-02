@@ -32,21 +32,25 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 Release için `windows-debug` yerine `windows-release` kullanın.
 
-## Vulkan rendering demos
+## Vulkan demos
 
-Varsayılan olarak 2D fizik ve perspektifli 3D renderer örnekleri derlenir. Her ikisi de gerçek SDL_GPU Vulkan penceresi açar:
+Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik örnekleri derlenir. Hepsi gerçek SDL_GPU Vulkan penceresi açar:
 
 ```powershell
-& $cmake --build --preset windows-debug --target StratiumEngine.2D.Demo StratiumEngine.3D.Demo
+& $cmake --build --preset windows-debug --target StratiumEngine.2D.Renderer.Demo StratiumEngine.2D.Demo StratiumEngine.3D.Demo StratiumEngine.3D.Physics.Demo
+& .\out\build\windows-debug\examples\StratiumEngine.2D.Renderer.Demo.exe
 & .\out\build\windows-debug\examples\StratiumEngine.2D.Demo.exe
 & .\out\build\windows-debug\examples\StratiumEngine.3D.Demo.exe
+& .\out\build\windows-debug\examples\StratiumEngine.3D.Physics.Demo.exe
 ```
 
-2D örneği Box2D ile hareket eden bir kutuyu; 3D örneği perspektifli, dönen bir küpü ve ECS `MeshRender` üçgenini çizer. Otomatik smoke run için sınırlı frame sayısı verin:
+2D renderer örneği alfa karışımlı renkli şekilleri, Transform matrislerini ve çizim sırasını gösterir. 2D fizik örneği Box2D ile hareket eden bir kutuyu; 3D renderer örneği perspektifli, dönen bir küpü ve ECS `MeshRender` üçgenini çizer. 3D fizik örneği Jolt ile statik zeminde çarpışan kutuları ve bir küreyi simüle edip ECS Transform'larından render eder. Otomatik smoke run için sınırlı frame sayısı verin; 3D fizik örneği ayrıca simülasyon ilerlemesini ve Transform senkronizasyonunu doğrular:
 
 ```powershell
+& .\out\build\windows-debug\examples\StratiumEngine.2D.Renderer.Demo.exe --frames=120
 & .\out\build\windows-debug\examples\StratiumEngine.2D.Demo.exe --frames=120
 & .\out\build\windows-debug\examples\StratiumEngine.3D.Demo.exe --frames=120
+& .\out\build\windows-debug\examples\StratiumEngine.3D.Physics.Demo.exe --frames=120
 ```
 
 Örnekleri derlememek için CMake yapılandırmasına `-DSTRATIUM_BUILD_EXAMPLES=OFF` ekleyin.
@@ -63,9 +67,9 @@ Varsayılan olarak 2D fizik ve perspektifli 3D renderer örnekleri derlenir. Her
 
 `STRATIUM_RECOMPILE_SHADERS=OFF`, Vulkan SDK kurulu olsa bile shader derlemesini kapatır. İsteğe bağlı `STRATIUM_VULKAN_SDK_ROOT` veya `VULKAN_SDK` değişkenleri `glslc` aracını bulmak için kullanılabilir.
 
-## Testleri çalıştırma
+## QC testlerini çalıştırma
 
-Build tamamlandıktan sonra CTest'i çalıştırın:
+Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D ve Scripting modülleri için testler bulunur:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -77,6 +81,8 @@ Ya da build dizininde doğrudan:
 & "$env:LOCALAPPDATA\Programs\CLion\bin\cmake\win\x64\bin\ctest.exe" `
     --test-dir out\build\windows-debug --output-on-failure
 ```
+
+Audio testleri cihazdan bağımsız giriş doğrulaması ve başlatma/volume hata yollarını kontrol eder; gerçek aygıtta ses oynatma için ayrı bir manuel çalışma zamanı testi gerekir.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 

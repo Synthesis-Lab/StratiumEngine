@@ -14,3 +14,12 @@ target_link_libraries(StratiumEngine.Audio PRIVATE miniaudio)
 if(WIN32 AND MINGW)
     target_link_libraries(StratiumEngine.Audio PRIVATE ole32 uuid winmm avrt ksuser dsound)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(StratiumEngine.Audio.Tests
+        tests/AudioEngineTests.cpp
+    )
+    target_link_libraries(StratiumEngine.Audio.Tests PRIVATE Stratium::Audio)
+    stratium_copy_mingw_runtime(StratiumEngine.Audio.Tests)
+    add_test(NAME StratiumEngine.Audio.Tests COMMAND StratiumEngine.Audio.Tests)
+endif()

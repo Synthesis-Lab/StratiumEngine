@@ -22,6 +22,13 @@
 
 ---
 
+## Fizik demoları · Physics demos
+
+<p align="center">
+  <img src="assets/Stratium3DPhysics.gif" alt="Stratium Engine 3D physics demo" width="49%">
+  <img src="assets/Stratium2DPhysics.gif" alt="Stratium Engine 2D physics demo" width="49%">
+</p>
+
 ## Türkçe
 
 Stratium Engine, C++20 ile geliştirilen; strateji ve gerçek zamanlı strateji oyunlarına odaklanan açık kaynaklı, modüler bir 3D oyun motorudur. Proje MIT lisansı altında sunulur ve şu anda Windows üzerinde geliştirilmektedir.

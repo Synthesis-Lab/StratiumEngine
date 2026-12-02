@@ -173,6 +173,8 @@ Engine'in `BeginFrame()` çağrısı World'deki mevcut 3D `MeshRender` bileşenl
 
 Shader'lar için `glslc` kullanılabiliyorsa GLSL, build sırasında SPIR-V'e çevrilir; değilse repodaki önceden derlenmiş shader'lar kullanılır. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 
+`StratiumEngine.2D.Renderer.Demo`, Box2D kullanmadan temel 2D renderer'ı gösterir: renkli üçgen ve dikdörtgenler, alpha blending, çizim sırası ve Transform tabanlı animasyon. Vulkan penceresinde çalışır; sınırlı smoke test için `--frames=120` verilebilir.
+
 ## 7. 3D Physics
 
 Physics modülü Jolt Physics kullanır. Aşağıdaki örnek bağımsız bir dinamik kutu gövdesi oluşturup simülasyonu manuel ilerletir:
@@ -211,6 +213,8 @@ engine.GetWorld().DestroyEntity(entity); // Bağlı body de serbest bırakılır
 ```
 
 Dynamic body'lerde Physics, Transform'un konum/dönüşünü günceller. Static ve Kinematic body'lerde Transform, sabit Physics adımından önce gövdeye aktarılır. Physics body'leri Transform hiyerarşisinde root olmalıdır. Collider scale'i Transform scale'inden otomatik uygulanmaz. `World::RemoveRigidBody()` kullanın; registry üzerinden doğrudan component kaldırmak Physics kaynağını temizlemez.
+
+Çalışan 3D fizik örneği `StratiumEngine.3D.Physics.Demo` hedefidir. Jolt ile kutu ve küre rigid body'lerini statik zemine düşürür; World dinamik body konum/dönüşlerini ECS Transform'larına aktarır ve örnek aynı Transform'lardan perspektifli sahneyi çizer. Örnek Vulkan backend'ini doğrular; `--frames=120` seçeneğiyle sınırlı çalıştırıldığında Physics ilerlemesini ve Transform senkronizasyonunu kontrol eder.
 
 ## 8. 2D Physics (Box2D)
 
