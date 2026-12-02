@@ -143,6 +143,8 @@ engine.Shutdown();
 
 When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` draws visible meshes automatically. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`. There is no camera component yet, so the World matrix is used as MVP with identity view/projection. Cameras, materials, and indexed geometry are not implemented yet.
 
+The perspective 3D validation example is the `StratiumEngine.3D.Demo` target. It verifies the Vulkan backend, sets up camera matrices in the application, draws a rotating colored cube via `DrawMesh()`, and renders an ECS triangle through the automatic `MeshRender` path. See [Building and testing](BUILDING.md) for run commands.
+
 ### 2D pipeline
 
 The SDL_GPU renderer also provides a 2D pipeline on the Vulkan backend, with alpha blending and depth testing disabled. Create 2D meshes from `Vertex2D` data outside a frame; vertex colors are RGBA. The application supplies the projection matrix. This example uses pixel coordinates with the origin at the top-left:
@@ -158,7 +160,7 @@ const Stratium::Graphics::Vertex2D triangle_2d[] = {
 auto mesh_2d = engine.GetRenderer().CreateMesh2D(triangle_2d);
 const glm::mat4 projection = glm::ortho(
     0.0f, static_cast<float>(window_width),
-    static_cast<float>(window_height), 0.0f);
+    0.0f, static_cast<float>(window_height));
 
 if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
     engine.GetRenderer().DrawMesh2D(mesh_2d, projection);
@@ -212,29 +214,37 @@ Physics updates the Transform position/rotation for dynamic bodies. For static a
 
 ## 8. 2D Physics (Box2D)
 
-`Physics2DWorld` is a separate Box2D-backed 2D body world. `Engine` initializes it automatically and advances it alongside Jolt during fixed steps in `Tick()`/`StepPhysics()`. 2D coordinates are in meters and angles are in radians:
+`Physics2DWorld` is the Box2D-backed 2D body world. `Engine` initializes it automatically; bodies added through `World` are synchronized automatically during `Tick()`/`StepPhysics()`. 2D coordinates are in meters and angles are in radians:
 
 ```cpp
+auto& world = engine.GetWorld();
+const auto floor = world.CreateEntity();
+world.AddTransform(floor).SetLocalPosition({0.0f, -1.0f, 0.0f});
 Stratium::Physics::Body2DSettings floor_settings;
 floor_settings.shape = Stratium::Physics::Shape2DType::Box;
 floor_settings.motion = Stratium::Physics::Body2DMotion::Static;
-floor_settings.position = {0.0f, -1.0f};
 floor_settings.half_extents = {10.0f, 0.5f};
-const auto floor = engine.GetPhysics2D().CreateBody(floor_settings);
+if (!world.AddRigidBody2D(floor, floor_settings)) {
+    // Inspect world.GetLastError().
+}
 
+const auto ball = world.CreateEntity();
+world.AddTransform(ball).SetLocalPosition({0.0f, 3.0f, 0.0f});
 Stratium::Physics::Body2DSettings ball_settings;
 ball_settings.shape = Stratium::Physics::Shape2DType::Circle;
 ball_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
-ball_settings.position = {0.0f, 3.0f};
 ball_settings.radius = 0.5f;
-const auto ball = engine.GetPhysics2D().CreateBody(ball_settings);
-
-if (const auto state = engine.GetPhysics2D().GetBodyState(ball)) {
-    const glm::vec2 position = state->position;
+if (!world.AddRigidBody2D(ball, ball_settings)) {
+    // Inspect world.GetLastError().
 }
+
+engine.StepPhysics(1.0f / 60.0f);
+const glm::vec3 synchronized_position = world.TryGetTransform(ball)->GetLocalPosition();
 ```
 
-Body handles are generation-checked. Box and circle fixtures, static/kinematic/dynamic bodies, transform/velocity updates, and linear impulses are supported. Simulation advances automatically with `Engine::Tick()`; in a manual loop, `Engine::StepPhysics()` advances both physics worlds. 2D bodies are not yet automatically connected to Core `World` Transform/ECS components; visual entity synchronization is future work.
+`World::AddRigidBody2D()` creates a Box2D body from the Transform's XY position and Z-axis rotation. Dynamic body XY position/rotation are written back to the Transform after each physics step; its Z position is preserved. Static and kinematic body Transforms are copied to Box2D before stepping. Bodies use generation-checked handles, may only be attached to root entities, and cannot coexist with a 3D `RigidBody` on the same entity. Destroying the entity or calling `World::RemoveRigidBody2D()` releases the body. `engine.GetPhysics2D()` provides lower-level Box2D state and force operations.
+
+The runnable SDL_GPU/Vulkan window example is the `StratiumEngine.2D.Demo` target. Run it using the build guide; pass `--frames=120` to draw 120 frames and exit automatically.
 
 ## 9. Audio
 

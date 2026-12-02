@@ -32,6 +32,25 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 For Release, replace `windows-debug` with `windows-release`.
 
+## Vulkan rendering demos
+
+The 2D physics and perspective 3D renderer examples are built by default. Both open real SDL_GPU Vulkan windows:
+
+```powershell
+& $cmake --build --preset windows-debug --target StratiumEngine.2D.Demo StratiumEngine.3D.Demo
+& .\out\build\windows-debug\examples\StratiumEngine.2D.Demo.exe
+& .\out\build\windows-debug\examples\StratiumEngine.3D.Demo.exe
+```
+
+The 2D example draws a Box2D-driven box; the 3D example draws a perspective rotating cube and an ECS `MeshRender` triangle. Pass a frame limit for an automated smoke run:
+
+```powershell
+& .\out\build\windows-debug\examples\StratiumEngine.2D.Demo.exe --frames=120
+& .\out\build\windows-debug\examples\StratiumEngine.3D.Demo.exe --frames=120
+```
+
+To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
+
 ## Selecting a Lua backend
 
 `STRATIUM_LUA_BACKEND` accepts:

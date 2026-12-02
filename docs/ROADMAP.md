@@ -9,7 +9,7 @@ Stratium Engine, C++20 ile geliştirilen, strateji ve gerçek zamanlı strateji 
 - **Zamanlama:** Sabit zaman adımı, frame delta sınırı, fixed/update callback'leri ve Physics adımlaması.
 - **Graphics:** SDL_GPU tabanlı ilk 3D mesh çizimi ve World içindeki `MeshRender` bileşenlerinin senkronizasyonu.
 - **Physics:** Jolt entegrasyonu; statik, dinamik ve kinematik body'lerin Transform ile senkronizasyonu.
-- **İlk 2D altyapısı:** SDL_GPU Vulkan renderer için renk/alfa destekli 2D mesh pipeline'ı ve Box2D tabanlı sabit-adım 2D fizik dünyası.
+- **İlk 2D altyapısı:** SDL_GPU Vulkan renderer için renk/alfa destekli 2D mesh pipeline'ı, Box2D tabanlı sabit-adım 2D fizik dünyası ve dinamik body-Transform senkronizasyonu.
 - **Audio ve Input:** miniaudio ile ses oynatma; SDL3 ile klavye, fare ve olay işleme.
 - **Assets başlangıç altyapısı:** Asset kök dizininden güvenli dosya yükleme, bellek içi cache ve generation-checked handle'lar.
 - **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
@@ -32,7 +32,7 @@ Bu maddeler motorun ilk uygulanabilir yapı taşlarını ifade eder; tam özelli
 - Mesh verisini, materyalleri ve texture'ları renderer kaynaklarıyla ilişkilendirmek.
 - Asset ve renderer kaynaklarının sahiplik/temizleme kurallarını belirlemek.
 - Frame interpolation ve görünürlük/culling ihtiyaçlarını değerlendirmek.
-- 2D texture/sprite, batch renderer, kamera ve ECS bileşenlerini mevcut pipeline üzerine eklemek.
+- 2D texture/sprite, batch renderer ve kamera desteğini mevcut pipeline üzerine eklemek.
 
 ### 3. Lua scripting'i oyun geliştirmeye hazırlama
 

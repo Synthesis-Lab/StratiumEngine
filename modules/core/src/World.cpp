@@ -1,5 +1,6 @@
 #include "StratiumEngine/Core/World.hpp"
 
+#include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
 
 #include <algorithm>
@@ -15,6 +16,7 @@ namespace Stratium {
     World::~World()
     {
         DetachPhysicsWorld();
+        DetachPhysics2DWorld();
     }
 
     ECS::Entity World::CreateEntity()
@@ -38,6 +40,15 @@ namespace Stratium {
                 m_last_error = m_physics->GetLastError();
                 return false;
             }
+            rigid_body->m_handle = {};
+        }
+        if (auto* rigid_body = m_registry.TryGet<RigidBody2D>(entity);
+            rigid_body && rigid_body->m_handle && m_physics_2d) {
+            if (!m_physics_2d->DestroyBody(rigid_body->m_handle)) {
+                m_last_error = m_physics_2d->GetLastError();
+                return false;
+            }
+            rigid_body->m_handle = {};
         }
 
         m_registry.Each<Transform>([entity](ECS::Entity, Transform& transform) {
@@ -85,7 +96,7 @@ namespace Stratium {
             m_last_error = "Child entity must be alive and have a Transform.";
             return false;
         }
-        if (m_registry.Has<RigidBody>(child) && parent) {
+        if ((m_registry.Has<RigidBody>(child) || m_registry.Has<RigidBody2D>(child)) && parent) {
             m_last_error = "Physics bodies must be root entities in the transform hierarchy.";
             return false;
         }
@@ -201,8 +212,8 @@ namespace Stratium {
             m_last_error = "RigidBody entities must be alive and have a Transform.";
             return nullptr;
         }
-        if (m_registry.Has<RigidBody>(entity)) {
-            m_last_error = "Entity already has a RigidBody.";
+        if (m_registry.Has<RigidBody>(entity) || m_registry.Has<RigidBody2D>(entity)) {
+            m_last_error = "Entity already has a physics body component.";
             return nullptr;
         }
         if (TryGetTransform(entity)->m_parent) {
@@ -243,6 +254,117 @@ namespace Stratium {
         return removed;
     }
 
+    bool World::AttachPhysics2DWorld(Physics::Physics2DWorld& physics)
+    {
+        if (!physics.IsInitialized()) {
+            m_last_error = "Cannot attach an uninitialized Physics2DWorld.";
+            return false;
+        }
+        if (m_physics_2d == &physics) {
+            return true;
+        }
+        if (m_physics_2d && !DetachPhysics2DWorld()) {
+            return false;
+        }
+
+        m_physics_2d = &physics;
+        bool success = true;
+        m_registry.Each<RigidBody2D>(
+            [this, &success](ECS::Entity entity, RigidBody2D& rigid_body) {
+                if (success && !CreatePhysics2DBody(entity, rigid_body)) {
+                    success = false;
+                }
+            });
+        if (!success) {
+            const auto attach_error = m_last_error;
+            DetachPhysics2DWorld();
+            m_last_error = attach_error;
+            return false;
+        }
+        m_last_error.clear();
+        return true;
+    }
+
+    bool World::DetachPhysics2DWorld()
+    {
+        if (!m_physics_2d) {
+            return true;
+        }
+
+        bool success = true;
+        m_registry.Each<RigidBody2D>(
+            [this, &success](ECS::Entity, RigidBody2D& rigid_body) {
+                if (!rigid_body.m_handle) {
+                    return;
+                }
+                if (!m_physics_2d->DestroyBody(rigid_body.m_handle)) {
+                    m_last_error = m_physics_2d->GetLastError();
+                    success = false;
+                    return;
+                }
+                rigid_body.m_handle = {};
+            });
+        m_physics_2d = nullptr;
+        if (success) {
+            m_last_error.clear();
+        }
+        return success;
+    }
+
+    RigidBody2D* World::AddRigidBody2D(
+        ECS::Entity entity,
+        const Physics::Body2DSettings& settings)
+    {
+        if (!m_physics_2d || !m_physics_2d->IsInitialized()) {
+            m_last_error = "World must be attached to an initialized Physics2DWorld.";
+            return nullptr;
+        }
+        if (!IsAlive(entity) || !TryGetTransform(entity)) {
+            m_last_error = "RigidBody2D entities must be alive and have a Transform.";
+            return nullptr;
+        }
+        if (m_registry.Has<RigidBody2D>(entity) || m_registry.Has<RigidBody>(entity)) {
+            m_last_error = "Entity already has a physics body component.";
+            return nullptr;
+        }
+        if (TryGetTransform(entity)->m_parent) {
+            m_last_error = "2D physics bodies must be root entities in the transform hierarchy.";
+            return nullptr;
+        }
+
+        auto& rigid_body = m_registry.Emplace<RigidBody2D>(entity);
+        rigid_body.m_settings = settings;
+        if (!CreatePhysics2DBody(entity, rigid_body)) {
+            m_registry.Remove<RigidBody2D>(entity);
+            return nullptr;
+        }
+        m_last_error.clear();
+        return &rigid_body;
+    }
+
+    bool World::RemoveRigidBody2D(ECS::Entity entity)
+    {
+        auto* rigid_body = m_registry.TryGet<RigidBody2D>(entity);
+        if (!rigid_body) {
+            m_last_error = "Entity does not have a RigidBody2D.";
+            return false;
+        }
+        if (m_registry.IsIterating()) {
+            throw std::logic_error(
+                "Structural ECS changes are not allowed during component iteration.");
+        }
+        if (rigid_body->m_handle && m_physics_2d &&
+            !m_physics_2d->DestroyBody(rigid_body->m_handle)) {
+            m_last_error = m_physics_2d->GetLastError();
+            return false;
+        }
+        const bool removed = m_registry.Remove<RigidBody2D>(entity);
+        if (removed) {
+            m_last_error.clear();
+        }
+        return removed;
+    }
+
     bool World::StepPhysics(float delta_seconds)
     {
         if (!m_physics || !m_physics->IsInitialized()) {
@@ -263,6 +385,18 @@ namespace Stratium {
         if (!SyncPhysicsTransforms(false)) {
             return false;
         }
+        if (m_physics_2d) {
+            if (!SyncPhysics2DTransforms(true)) {
+                return false;
+            }
+            if (!m_physics_2d->Step(delta_seconds)) {
+                m_last_error = m_physics_2d->GetLastError();
+                return false;
+            }
+            if (!SyncPhysics2DTransforms(false)) {
+                return false;
+            }
+        }
         if (!UpdateTransforms()) {
             m_last_error = "World transform hierarchy could not be updated after physics.";
             return false;
@@ -270,6 +404,99 @@ namespace Stratium {
 
         m_last_error.clear();
         return true;
+    }
+
+    bool World::CreatePhysics2DBody(ECS::Entity entity, RigidBody2D& rigid_body)
+    {
+        auto* transform = TryGetTransform(entity);
+        if (!transform || transform->m_parent) {
+            m_last_error = "RigidBody2D entities must have a root Transform.";
+            return false;
+        }
+
+        const auto& rotation = transform->m_local_rotation;
+        const float rotation_length_squared = glm::dot(rotation, rotation);
+        if (!std::isfinite(rotation_length_squared) ||
+            rotation_length_squared <= std::numeric_limits<float>::epsilon()) {
+            m_last_error = "RigidBody2D Transform rotation quaternion must not be zero.";
+            return false;
+        }
+        const auto normalized_rotation = glm::normalize(rotation);
+        auto settings = rigid_body.m_settings;
+        settings.position = {transform->m_local_position.x, transform->m_local_position.y};
+        settings.angle = std::atan2(
+            2.0f * (normalized_rotation.w * normalized_rotation.z +
+                    normalized_rotation.x * normalized_rotation.y),
+            1.0f - 2.0f * (normalized_rotation.y * normalized_rotation.y +
+                           normalized_rotation.z * normalized_rotation.z));
+        rigid_body.m_handle = m_physics_2d->CreateBody(settings);
+        if (!rigid_body.m_handle) {
+            m_last_error = m_physics_2d->GetLastError();
+            return false;
+        }
+        return true;
+    }
+
+    bool World::SyncPhysics2DTransforms(bool before_step)
+    {
+        bool success = true;
+        m_registry.Each<RigidBody2D, Transform>(
+            [this, before_step, &success](
+                ECS::Entity,
+                RigidBody2D& rigid_body,
+                Transform& transform) {
+                if (!success) {
+                    return;
+                }
+
+                if (before_step) {
+                    if (rigid_body.m_settings.motion == Physics::Body2DMotion::Dynamic) {
+                        return;
+                    }
+                    const auto& rotation = transform.m_local_rotation;
+                    const float rotation_length_squared = glm::dot(rotation, rotation);
+                    if (!std::isfinite(rotation_length_squared) ||
+                        rotation_length_squared <= std::numeric_limits<float>::epsilon()) {
+                        m_last_error = "RigidBody2D Transform rotation quaternion must not be zero.";
+                        success = false;
+                        return;
+                    }
+                    const auto normalized_rotation = glm::normalize(rotation);
+                    const float angle = std::atan2(
+                        2.0f * (normalized_rotation.w * normalized_rotation.z +
+                                normalized_rotation.x * normalized_rotation.y),
+                        1.0f - 2.0f * (normalized_rotation.y * normalized_rotation.y +
+                                       normalized_rotation.z * normalized_rotation.z));
+                    if (!m_physics_2d->SetTransform(
+                            rigid_body.m_handle,
+                            {transform.m_local_position.x, transform.m_local_position.y},
+                            angle)) {
+                        m_last_error = m_physics_2d->GetLastError();
+                        success = false;
+                    }
+                    return;
+                }
+
+                if (rigid_body.m_settings.motion != Physics::Body2DMotion::Dynamic) {
+                    return;
+                }
+                const auto state = m_physics_2d->GetBodyState(rigid_body.m_handle);
+                if (!state) {
+                    m_last_error = "Could not read the state of a World RigidBody2D.";
+                    success = false;
+                    return;
+                }
+                transform.m_local_position.x = state->position.x;
+                transform.m_local_position.y = state->position.y;
+                transform.m_local_rotation = glm::quat{
+                    std::cos(state->angle * 0.5f),
+                    0.0f,
+                    0.0f,
+                    std::sin(state->angle * 0.5f)
+                };
+                transform.m_dirty = true;
+            });
+        return success;
     }
 
     const std::string& World::GetLastError() const noexcept

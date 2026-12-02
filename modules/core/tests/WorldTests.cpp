@@ -208,6 +208,119 @@ namespace {
         physics.Shutdown();
     }
 
+    void TestPhysics2DTransformSynchronization()
+    {
+        Stratium::Physics::PhysicsWorld physics_3d;
+        Stratium::Physics::PhysicsConfig physics_3d_config;
+        physics_3d_config.worker_threads = 1;
+        Check(physics_3d.Initialize(physics_3d_config),
+            "3D physics world should initialize for World sync tests");
+
+        Stratium::Physics::Physics2DWorld physics_2d;
+        Stratium::Physics::Physics2DConfig physics_2d_config;
+        physics_2d_config.gravity = {0.0f, -10.0f};
+        Check(physics_2d.Initialize(physics_2d_config),
+            "2D physics world should initialize for World sync tests");
+
+        Stratium::World world;
+        Check(world.AttachPhysicsWorld(physics_3d), "World should attach its 3D physics world");
+        Check(world.AttachPhysics2DWorld(physics_2d), "World should attach its 2D physics world");
+
+        const auto dynamic_entity = world.CreateEntity();
+        world.AddTransform(dynamic_entity).SetLocalPosition({1.0f, 5.0f, 7.0f});
+        world.TryGetTransform(dynamic_entity)->SetLocalRotation(
+            glm::quat{std::cos(0.25f), 0.0f, 0.0f, std::sin(0.25f)});
+        Stratium::Physics::Body2DSettings dynamic_settings;
+        dynamic_settings.shape = Stratium::Physics::Shape2DType::Box;
+        dynamic_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
+        auto* dynamic_body = world.AddRigidBody2D(dynamic_entity, dynamic_settings);
+        Check(dynamic_body != nullptr, "World should create a 2D body from its Transform");
+        const auto dynamic_handle = dynamic_body->GetHandle();
+        const auto initial_dynamic_state = physics_2d.GetBodyState(dynamic_handle);
+        Check(initial_dynamic_state.has_value(), "new 2D body state should be readable");
+        Check(std::abs(initial_dynamic_state->angle - 0.5f) < 0.001f,
+            "World should initialize the 2D body rotation from the Transform");
+
+        Check(world.StepPhysics(1.0f / 60.0f),
+            "World should step both physics worlds and synchronize 2D bodies");
+        const auto dynamic_state = physics_2d.GetBodyState(dynamic_handle);
+        const auto* dynamic_transform = world.TryGetTransform(dynamic_entity);
+        Check(dynamic_state.has_value(), "dynamic 2D body state should be readable");
+        Check(dynamic_state->position.y < 5.0f, "2D body should move under gravity");
+        Check(std::abs(dynamic_transform->GetLocalPosition().y - dynamic_state->position.y) < 0.0001f,
+            "dynamic 2D body position should synchronize to its Transform");
+        Check(dynamic_transform->GetLocalPosition().z == 7.0f,
+            "2D body synchronization should preserve Transform depth");
+        Check(std::abs(dynamic_transform->GetLocalRotation().z -
+                       std::sin(dynamic_state->angle * 0.5f)) < 0.0001f,
+            "dynamic 2D body rotation should synchronize to its Transform");
+
+        const auto static_entity = world.CreateEntity();
+        world.AddTransform(static_entity).SetLocalPosition({2.0f, 3.0f, 4.0f});
+        Stratium::Physics::Body2DSettings static_settings;
+        static_settings.motion = Stratium::Physics::Body2DMotion::Static;
+        auto* static_body = world.AddRigidBody2D(static_entity, static_settings);
+        Check(static_body != nullptr, "World should create a static 2D body");
+        const auto static_handle = static_body->GetHandle();
+        world.TryGetTransform(static_entity)->SetLocalPosition({6.0f, 3.0f, 4.0f});
+        world.TryGetTransform(static_entity)->SetLocalRotation(
+            glm::quat{std::cos(0.4f), 0.0f, 0.0f, std::sin(0.4f)});
+        Check(world.StepPhysics(0.0f), "zero-delta step should synchronize static 2D bodies");
+        const auto static_state = physics_2d.GetBodyState(static_handle);
+        Check(static_state.has_value() && static_state->position.x == 6.0f,
+            "static 2D body position should follow the authored Transform");
+        Check(std::abs(static_state->angle - 0.8f) < 0.001f,
+            "static 2D body rotation should follow the authored Transform");
+
+        const auto parent = world.CreateEntity();
+        world.AddTransform(parent);
+        Check(!world.SetParent(dynamic_entity, parent),
+            "2D physics entities should remain roots in the transform hierarchy");
+
+        bool destroy_rejected = false;
+        world.GetRegistry().Each<Stratium::RigidBody2D>(
+            [&world, dynamic_entity, &destroy_rejected](
+                Stratium::ECS::Entity,
+                Stratium::RigidBody2D&) {
+                try {
+                    world.DestroyEntity(dynamic_entity);
+                } catch (const std::logic_error&) {
+                    destroy_rejected = true;
+                }
+            });
+        Check(destroy_rejected,
+            "entity destruction during 2D body iteration should be rejected");
+
+        Check(world.RemoveRigidBody2D(static_entity), "World should remove 2D bodies explicitly");
+        Check(!physics_2d.GetBodyState(static_handle).has_value(),
+            "removing a RigidBody2D should release its Box2D body");
+        Check(world.DestroyEntity(dynamic_entity), "World should destroy 2D body entities");
+        Check(!physics_2d.GetBodyState(dynamic_handle).has_value(),
+            "destroying an entity should release its 2D physics body");
+
+        const auto persistent_entity = world.CreateEntity();
+        world.AddTransform(persistent_entity).SetLocalPosition({0.0f, 2.0f, 0.0f});
+        auto* persistent_body = world.AddRigidBody2D(persistent_entity, dynamic_settings);
+        Check(persistent_body != nullptr, "World should create persistent 2D bodies");
+        const auto old_handle = persistent_body->GetHandle();
+        Check(world.DetachPhysics2DWorld(), "World should detach all 2D bodies");
+        Check(!physics_2d.GetBodyState(old_handle),
+            "detaching the 2D world should destroy its bodies");
+        Check(world.AttachPhysics2DWorld(physics_2d),
+            "World should recreate 2D bodies when reattaching");
+        const auto new_handle = world.GetRegistry().Get<Stratium::RigidBody2D>(
+            persistent_entity).GetHandle();
+        Check(new_handle && physics_2d.GetBodyState(new_handle),
+            "reattachment should restore 2D body handles from component settings");
+        Check(!physics_2d.GetBodyState(old_handle),
+            "2D reattachment should invalidate previous body generations");
+
+        Check(world.DetachPhysics2DWorld(), "World should detach 2D bodies before shutdown");
+        Check(world.DetachPhysicsWorld(), "World should detach 3D bodies before shutdown");
+        physics_2d.Shutdown();
+        physics_3d.Shutdown();
+    }
+
 } // namespace
 
 int main()
@@ -216,6 +329,7 @@ int main()
     TestTransformHierarchy();
     TestMeshRenderComponentLifecycle();
     TestPhysicsTransformSynchronization();
+    TestPhysics2DTransformSynchronization();
     std::cout << "World tests passed.\n";
     return EXIT_SUCCESS;
 }

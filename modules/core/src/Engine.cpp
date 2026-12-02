@@ -51,6 +51,15 @@ namespace Stratium {
             m_audio.Shutdown();
             return false;
         }
+        if (!m_world.AttachPhysics2DWorld(m_physics_2d)) {
+            m_last_error = m_world.GetLastError();
+            m_world.DetachPhysicsWorld();
+            m_renderer.Shutdown();
+            m_physics_2d.Shutdown();
+            m_physics.Shutdown();
+            m_audio.Shutdown();
+            return false;
+        }
         m_clock.Reset();
         m_last_counter = SDL_GetPerformanceCounter();
         return true;
@@ -178,10 +187,6 @@ namespace Stratium {
             m_last_error = m_world.GetLastError();
             return false;
         }
-        if (!m_physics_2d.Step(delta_seconds)) {
-            m_last_error = m_physics_2d.GetLastError();
-            return false;
-        }
         m_last_error.clear();
         return true;
     }
@@ -193,6 +198,10 @@ namespace Stratium {
 
     void Engine::Shutdown()
     {
+        const bool physics_2d_detached = m_world.DetachPhysics2DWorld();
+        if (!physics_2d_detached) {
+            m_last_error = m_world.GetLastError();
+        }
         const bool physics_detached = m_world.DetachPhysicsWorld();
         if (!physics_detached) {
             m_last_error = m_world.GetLastError();
@@ -205,7 +214,7 @@ namespace Stratium {
         m_clock.Reset();
         m_last_counter = 0;
         m_quit_requested = false;
-        if (physics_detached) {
+        if (physics_detached && physics_2d_detached) {
             m_last_error.clear();
         }
     }
@@ -294,6 +303,9 @@ namespace Stratium {
         }
         if (!m_world.GetLastError().empty()) {
             return m_world.GetLastError();
+        }
+        if (!m_physics_2d.GetLastError().empty()) {
+            return m_physics_2d.GetLastError();
         }
         return m_physics.GetLastError();
     }

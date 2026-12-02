@@ -143,6 +143,8 @@ engine.Shutdown();
 
 `Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür mesh'i otomatik çizer. Component, renderer'a ait `MeshHandle`'ı sahiplenmez; entity silmek GPU kaynağını serbest bırakmaz. Mesh'i `Renderer::DestroyMesh()` ile frame dışında serbest bırakın. Henüz kamera bileşeni bulunmadığından World matrisi MVP olarak kullanılır ve view/projection identity'dir. Kamera, materyal sistemi ve indeksli geometri henüz yoktur.
 
+Perspektifli 3D doğrulama örneği `StratiumEngine.3D.Demo` hedefidir. Örnek Vulkan backend'ini doğrular, kamera matrislerini uygulama tarafında kurar, renkli dönen küpü `DrawMesh()` ile ve bir ECS üçgenini otomatik `MeshRender` yolu ile çizer. Çalıştırma komutları [Derleme ve test](BUILDING.md) belgesindedir.
+
 ### 2D pipeline
 
 SDL_GPU renderer ayrıca Vulkan backend'inde çalışan, alfa karıştırmalı ve depth test kullanmayan 2D pipeline sunar. 2D mesh'leri `Vertex2D` verisiyle frame dışında oluşturun; renk RGBA'dır. Projection matrisini uygulama sağlar. Bu örnek piksel koordinatlarını sol-üst başlangıç noktasıyla kullanır:
@@ -158,7 +160,7 @@ const Stratium::Graphics::Vertex2D triangle_2d[] = {
 auto mesh_2d = engine.GetRenderer().CreateMesh2D(triangle_2d);
 const glm::mat4 projection = glm::ortho(
     0.0f, static_cast<float>(window_width),
-    static_cast<float>(window_height), 0.0f);
+    0.0f, static_cast<float>(window_height));
 
 if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
     engine.GetRenderer().DrawMesh2D(mesh_2d, projection);
@@ -212,29 +214,37 @@ Dynamic body'lerde Physics, Transform'un konum/dönüşünü günceller. Static 
 
 ## 8. 2D Physics (Box2D)
 
-`Physics2DWorld`, Box2D tabanlı bağımsız 2D gövde dünyasıdır. `Engine` bunu otomatik başlatır ve `Tick()`/`StepPhysics()` sabit adımlarında Jolt ile birlikte ilerletir. 2D koordinatları metre, açıları radyan cinsindendir:
+`Physics2DWorld`, Box2D tabanlı 2D gövde dünyasıdır. `Engine` bunu otomatik başlatır; `World` üzerinden eklenen body'leri `Tick()`/`StepPhysics()` sırasında otomatik senkronize eder. 2D koordinatları metre, açıları radyan cinsindendir:
 
 ```cpp
+auto& world = engine.GetWorld();
+const auto floor = world.CreateEntity();
+world.AddTransform(floor).SetLocalPosition({0.0f, -1.0f, 0.0f});
 Stratium::Physics::Body2DSettings floor_settings;
 floor_settings.shape = Stratium::Physics::Shape2DType::Box;
 floor_settings.motion = Stratium::Physics::Body2DMotion::Static;
-floor_settings.position = {0.0f, -1.0f};
 floor_settings.half_extents = {10.0f, 0.5f};
-const auto floor = engine.GetPhysics2D().CreateBody(floor_settings);
+if (!world.AddRigidBody2D(floor, floor_settings)) {
+    // world.GetLastError() ile hatayı incele.
+}
 
+const auto ball = world.CreateEntity();
+world.AddTransform(ball).SetLocalPosition({0.0f, 3.0f, 0.0f});
 Stratium::Physics::Body2DSettings ball_settings;
 ball_settings.shape = Stratium::Physics::Shape2DType::Circle;
 ball_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
-ball_settings.position = {0.0f, 3.0f};
 ball_settings.radius = 0.5f;
-const auto ball = engine.GetPhysics2D().CreateBody(ball_settings);
-
-if (const auto state = engine.GetPhysics2D().GetBodyState(ball)) {
-    const glm::vec2 position = state->position;
+if (!world.AddRigidBody2D(ball, ball_settings)) {
+    // world.GetLastError() ile hatayı incele.
 }
+
+engine.StepPhysics(1.0f / 60.0f);
+const glm::vec3 synchronized_position = world.TryGetTransform(ball)->GetLocalPosition();
 ```
 
-Body handle'ları generation kontrollüdür. Box ve circle fixture'ları, statik/kinematik/dinamik body'ler, transform/velocity ayarı ve doğrusal impulse desteklenir. `Engine::Tick()` kullanıldığında simülasyon otomatik ilerler; manuel akışta `Engine::StepPhysics()` iki fizik dünyasını da ilerletir. 2D body'ler şu an Core `World` Transform/ECS bileşenlerine otomatik bağlanmaz; görsel entity senkronizasyonu sonraki adımdır.
+`World::AddRigidBody2D()` Transform'daki XY konum ve Z ekseni dönüşünden Box2D gövdesini oluşturur. Dinamik body'lerin XY konum/dönüşü her fizik adımından sonra Transform'a yazılır; Z konumu korunur. Statik ve kinematik body'lerde Transform, adım öncesi Box2D'ye aktarılır. Body'ler generation-checked handle'larla yönetilir, yalnızca root entity'lere eklenebilir ve aynı entity'de 3D `RigidBody` ile birlikte kullanılamaz. Entity silinmesi veya `World::RemoveRigidBody2D()` body kaynağını serbest bırakır. `engine.GetPhysics2D()` düşük seviyeli Box2D durum ve kuvvet işlemlerine erişim sağlar.
+
+Çalışan SDL_GPU/Vulkan pencere örneği `StratiumEngine.2D.Demo` hedefidir. Derleme kılavuzundaki komutla başlatabilir; `--frames=120` seçeneğiyle 120 frame çizip otomatik kapatabilirsiniz.
 
 ## 9. Audio
 

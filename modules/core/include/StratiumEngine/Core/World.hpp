@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StratiumEngine/Core/RigidBody.hpp"
+#include "StratiumEngine/Core/RigidBody2D.hpp"
 #include "StratiumEngine/Core/Transform.hpp"
 #include "StratiumEngine/ECS/Registry.hpp"
 
@@ -34,6 +35,10 @@ namespace Stratium {
         bool DetachPhysicsWorld();
         RigidBody* AddRigidBody(ECS::Entity entity, const Physics::BodySettings& settings);
         bool RemoveRigidBody(ECS::Entity entity);
+        bool AttachPhysics2DWorld(Physics::Physics2DWorld& physics);
+        bool DetachPhysics2DWorld();
+        RigidBody2D* AddRigidBody2D(ECS::Entity entity, const Physics::Body2DSettings& settings);
+        bool RemoveRigidBody2D(ECS::Entity entity);
         bool StepPhysics(float delta_seconds);
         const std::string& GetLastError() const noexcept;
 
@@ -46,9 +51,12 @@ namespace Stratium {
             std::unordered_map<std::uint32_t, std::uint8_t>& visit_states);
         bool CreatePhysicsBody(ECS::Entity entity, RigidBody& rigid_body);
         bool SyncPhysicsTransforms(bool before_step);
+        bool CreatePhysics2DBody(ECS::Entity entity, RigidBody2D& rigid_body);
+        bool SyncPhysics2DTransforms(bool before_step);
 
         ECS::Registry m_registry;
         Physics::PhysicsWorld* m_physics = nullptr;
+        Physics::Physics2DWorld* m_physics_2d = nullptr;
         std::string m_last_error;
     };
 

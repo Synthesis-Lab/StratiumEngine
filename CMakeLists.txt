@@ -128,3 +128,8 @@ add_subdirectory(modules/ecs)
 add_subdirectory(modules/assets)
 add_subdirectory(modules/core)
 add_subdirectory(modules/scripting)
+
+option(STRATIUM_BUILD_EXAMPLES "Build Stratium Engine examples" ON)
+if(STRATIUM_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
