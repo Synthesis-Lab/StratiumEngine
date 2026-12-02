@@ -1,35 +1,81 @@
 # Stratium Engine
 
-**Dil / Language:** [Türkçe](#türkçe) | [English](#english)
+<p align="center">
+  <img src="assets/StratiumLogo.svg" alt="Stratium Engine logo" width="420">
+</p>
+
+<p align="center">
+  <strong>Strateji oyunları için modüler bir 3D oyun motoru.</strong><br>
+  <em>A modular 3D game engine for strategy games.</em>
+</p>
+
+<p align="center">
+  <a href="CMakeLists.txt"><img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20"></a>
+  <a href="docs/BUILDING.md"><img src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white" alt="Windows"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-7C3AED" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="#türkçe">Türkçe</a> · <a href="#english">English</a> ·
+  <a href="docs/README.md">Dokümantasyon / Documentation</a>
+</p>
+
+---
 
 ## Türkçe
 
-Stratium Engine, C++20 ile geliştirilen; strateji ve gerçek zamanlı strateji oyunlarına odaklı, modüler bir 3D oyun motorudur. Açık kaynaklıdır ve MIT lisansı altında sunulur. Şu an geliştirme ve doğrulama hedefi Windows'tur.
+Stratium Engine, C++20 ile geliştirilen; strateji ve gerçek zamanlı strateji oyunlarına odaklanan açık kaynaklı, modüler bir 3D oyun motorudur. Proje MIT lisansı altında sunulur ve şu anda Windows üzerinde geliştirilmektedir.
 
-Motorun mevcut temelinde Core/World ve ECS, Vulkan kullanan SDL_GPU 2D/3D grafik pipeline'ları, SDL3 girdi, Jolt ile 3D fizik, Box2D ile 2D fizik, miniaudio ses, dosya tabanlı asset yönetimi ve sol2 üzerinden Lua scripting bulunur. Bu bileşenler erken geliştirme aşamasındadır; yol haritasındaki hedeflerin tamamlandığı anlamına gelmez.
+> **Geliştirme aşamasında:** Motorun sistemleri aktif olarak geliştiriliyor. Aşağıdaki teknoloji temeli, tamamlanmış bir ürün veya tüm yol haritası hedeflerinin karşılandığı anlamına gelmez.
 
-## Belgeler
+### Teknoloji temeli
 
-- [Tüm dokümantasyon / Documentation index](docs/README.md)
-- [Derleme ve test](docs/BUILDING.md)
+| Alan | Mevcut temel |
+| --- | --- |
+| **Core ve World** | ECS tabanlı temel sistemler |
+| **Grafik** | SDL_GPU ile 2D/3D pipeline'ları; Vulkan backend'i |
+| **Girdi** | SDL3 |
+| **Fizik** | 3D için Jolt Physics, 2D için Box2D |
+| **Ses** | miniaudio |
+| **Asset'ler ve scripting** | Dosya tabanlı asset yönetimi, sol2 üzerinden Lua |
+
+### Başlangıç
+
+Windows geliştirme ortamını hazırlamak, motoru derlemek ve testleri çalıştırmak için **[Derleme ve test kılavuzuna](docs/BUILDING.md)** göz atın. CMake preset'leri, araç gereksinimleri ve Lua backend seçenekleri kılavuzda açıklanmıştır.
+
+### Proje rehberi
+
+- [Dokümantasyon dizini](docs/README.md)
 - [Öğrenme rehberi ve kullanım kılavuzu](docs/USER_GUIDE.md)
 - [Yol haritası](docs/ROADMAP.md)
 - [Katkı ve işbirliği rehberi](docs/CONTRIBUTING.md)
-
-Lisans ayrıntıları için [LICENSE.txt](LICENSE.txt) dosyasına bakın.
+- [MIT lisansı](LICENSE.txt)
 
 ## English
 
-Stratium Engine is a modular 3D game engine written in C++20, focused on strategy and real-time strategy games. It is open source and available under the MIT license. Windows is the current development and validation target.
+Stratium Engine is an open-source, modular 3D game engine written in C++20, focused on strategy and real-time strategy games. It is available under the MIT license and is currently developed for Windows.
 
-The current foundation includes Core/World and ECS, Vulkan-backed SDL_GPU 2D/3D graphics pipelines, SDL3 input, Jolt for 3D physics, Box2D for 2D physics, miniaudio audio, file-based asset management, and Lua scripting through sol2. These systems are at an early stage; roadmap items should not be assumed to be complete.
+> **Under active development:** The engine's systems are still evolving. The technology foundation below does not imply a finished product or completion of every roadmap item.
 
-## Documentation
+### Technology foundation
 
-- [Full documentation index](docs/README.md)
-- [Building and testing](docs/en/BUILDING.md)
+| Area | Current foundation |
+| --- | --- |
+| **Core and World** | ECS-based foundational systems |
+| **Graphics** | 2D/3D pipelines with SDL_GPU; Vulkan backend |
+| **Input** | SDL3 |
+| **Physics** | Jolt Physics for 3D, Box2D for 2D |
+| **Audio** | miniaudio |
+| **Assets and scripting** | File-based asset management, Lua through sol2 |
+
+### Getting started
+
+For Windows setup, build instructions, and tests, see the **[Building and testing guide](docs/en/BUILDING.md)**. It covers CMake presets, required tools, and Lua backend options.
+
+### Project guides
+
+- [Documentation index](docs/README.md)
 - [Learning and user guide](docs/en/USER_GUIDE.md)
 - [Roadmap](docs/en/ROADMAP.md)
 - [Contributing and collaboration guide](docs/en/CONTRIBUTING.md)
-
-See [LICENSE.txt](LICENSE.txt) for licensing details.
+- [MIT license](LICENSE.txt)
