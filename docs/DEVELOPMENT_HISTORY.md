@@ -8,7 +8,7 @@ This document records the project's development decisions, implementation milest
 
 ### Projenin amacı ve kapsamı
 
-Stratium Engine, C++20 ile geliştirilen; strateji ve gerçek zamanlı strateji oyunlarına odaklanan modüler, açık kaynaklı bir 3D oyun motorudur. Proje MIT lisanslıdır. Birincil geliştirme ve doğrulama hedefi Windows'tur. Mobil ilk hedef değildir; konsol, Web, DirectX ve Metal şu anki kapsamda yoktur.
+Stratium Engine, C++20 ile geliştirilen; strateji ve gerçek zamanlı strateji oyunlarına odaklanan modüler, açık kaynaklı, 2D ve 3D oyun geliştirmeyi hedefleyen bir oyun motorudur. Proje MIT lisanslıdır ve erken geliştirme aşamasındadır. Birincil geliştirme ve doğrulama hedefi Windows'tur. Mobil ilk hedef değildir; konsol, Web, DirectX ve Metal şu anki kapsamda yoktur.
 
 Bu motor geliştirme sürecinde modüller önce çalışır prototip/temel API seviyesine getirilmektedir. Yol haritasında “tamamlandı” görünen temel altyapılar üretim kalitesinde tüm iş akışlarının tamamlandığı anlamına gelmez.
 
@@ -19,12 +19,12 @@ Bu motor geliştirme sürecinde modüller önce çalışır prototip/temel API s
 | Dil ve build | C++20, CMake, Ninja; Windows'ta CLion ile gelen araç zinciriyle de çalışacak şekilde yapılandırma |
 | Modüler yapı | `modules/` altında bağımsız kütüphaneler; CMake alias'ları `Stratium::` ad alanında |
 | Core ve entity modeli | Core sahipliğinde `World`, header-only `Stratium::ECS`, generation-checked entity handle'ları |
-| Grafik | SDL3 `SDL_GPU`; backend açıkça Vulkan olarak seçilir. Şu an özel Vulkan renderer yazılmıyor |
+| Grafik | SDL3 `SDL_GPU`; 2D/3D pipeline'lar, backend açıkça Vulkan olarak seçilir. Şu an özel Vulkan renderer yazılmıyor |
 | 3D fizik | Jolt Physics |
 | 2D fizik | Box2D |
 | Ses ve girdi | miniaudio ve SDL3 |
 | Scripting | sol2 binding katmanı; LuaJIT ve Lua 5.4 backend seçenekleri |
-| Asset yönetimi | Engine'e bağımsız, asset root'u altında dosya yükleyen başlangıç modülü |
+| Asset yönetimi | Engine sahipliğinde, asset root'u altında dosya yükleyen başlangıç modülü |
 | Editör | Gelecek aşama; Dear ImGui planlanıyor |
 
 Modüllerin CMake hedefleri `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets` ve `Stratium::Scripting` şeklindedir.
@@ -56,7 +56,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - SDL_GPU `Renderer`, SDL GPU aygıtını `"vulkan"` backend'iyle oluşturur ve seçilen backend'in gerçekten Vulkan olduğunu doğrular.
 - İlk 3D pipeline triangle-list `Vertex3D` (position/color) verisini, MVP matrisiyle ve derinlik testi/yazımı açık olarak çizer.
 - `MeshRender` ECS component'i non-owning `MeshHandle` ve visibility tutar. `Engine::BeginFrame()` Transform + `MeshRender` entity'lerini otomatik çizer.
-- 3D kamera, material, texture, lighting/normals, indexed geometry ve culling/batching henüz yoktur. MVP/view/projection uygulama tarafından sağlanır; genel kamera bileşeni henüz eklenmemiştir.
+- Perspektif kamera ve viewport temeli vardır. Material, texture, lighting/normals, indexed geometry ve culling/batching henüz yoktur. Kamera matrisini uygulama oluşturur.
 
 #### 5. Jolt 3D fizik senkronizasyonu
 
@@ -88,7 +88,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - `Stratium::Assets` asset root altında metin/binary dosyaları tamamen belleğe yükler.
 - Normalize edilmiş path cache'i, referans sayımı ve generation-checked handle'lar vardır.
 - Mutlak path, `..` traversal ve root dışına çıkan symlink reddedilir.
-- AssetManager şu an Engine tarafından sahiplenilmez. GPU/Audio importer, streaming ve async loading sonraki geliştirmelerdir.
+- Engine bir AssetManager örneğinin sahibidir; proje asset root'u açıkça initialize edilmelidir. GPU/Audio importer, streaming ve async loading sonraki geliştirmelerdir.
 
 #### 9. 2D grafik ve Box2D
 
@@ -98,40 +98,49 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Box2D `v2.4.1` ayrı bir `Physics2DWorld` olarak eklendi; fixed-step, box/circle fixture, static/kinematic/dynamic body ve generation-checked handle içerir.
 - Core `RigidBody2D` ve `World::AddRigidBody2D()` physics ile ECS/Transform'u bağlar. 2D koordinatları Transform'un XY'si, düzlem dışı Z konumu korunur; rotation quaternion'ından Z açısı alınır.
 - Dynamic body XY/rotation fizik adımından sonra Transform'a döner; static/kinematic Transform adım öncesi Box2D'ye gider. Body'ler root entity olmalı ve aynı entity'de 3D `RigidBody` ile birlikte kullanılamaz.
-- Texture/sprite, otomatik sprite renderer, 2D kamera ve batching yoktur.
+- `OrthographicCamera` viewport'a göre view-projection üretir. `MeshRender2D` ve `Engine::BeginFrame2D()` World/Transform tabanlı çizim sağlar; renderable'lar layer artan sırada çizilir.
+- Texture/sprite, batching ve texture importer henüz yoktur.
 
 #### 10. Gerçek Vulkan penceresinde 2D/3D kalite kontrolü
 
 - `StratiumEngine.2D.Demo`, Box2D zemin ve dinamik kutuyu SDL_GPU Vulkan penceresinde çizer. `--frames=120` ile otomatik smoke run yapıp physics state ile Transform senkronizasyonunu doğrular.
 - `StratiumEngine.3D.Demo`, perspektif kamera matrislerini uygulama tarafında oluşturur; dönen renkli küpü `DrawMesh()` ile, ECS üçgenini `MeshRender` otomatik yolu ile çizer.
+- `StratiumEngine.2D.Renderer.Demo`, renkli şekilleri artık `MeshRender2D`, orthographic camera ve ECS layer sırasıyla çizer.
 - Bu demolar yalnızca headless derleme değildir: çalışma sırasında `SDL_GPU driver: vulkan` yazdırır ve swapchain frame'lerini sunar.
 - Son doğrulamada 3D demo `--frames=120` ile `Presented 120 Vulkan frames with perspective 3D and ECS MeshRender.` çıktısını verdi. 2D demo 120 Vulkan frame ve dinamik body/Transform senkronizasyonunu doğruladı.
 - Her iki örnekte piksel bazlı görüntü/screenshot karşılaştırması yoktur; doğrulama Vulkan backend seçimi, render çağrıları, frame sunumu ve 2D physics Transform değerlerini kapsar.
+
+#### 11. Editör runtime sözleşmeleri ve Scene v2
+
+- 2D renderer `OrthographicCamera`, `MeshRender2D` ve `Engine::BeginFrame2D()` ile viewport-aware World/Transform çizimi sağlar; çizim layer artan sırada yapılır.
+- SceneSerializer v2, entity adı/Transform/hiyerarşisine ek olarak 2D/3D renderable asset ID'lerini, görünürlük ve 2D layer değerlerini saklar. GPU handle'ları saklanmaz; editör yüklemeden sonra asset ID'lerini çözümleyip handle'ları tekrar bağlamalıdır. v1 Transform-only dosyaları okunur.
+- Deserialize yeni Registry'yi staging World'de kurup doğrular, sonra mevcut World'u değiştirir. Physics ve özel component havuzları açıkça reddedilir.
+- Opsiyonel `StratiumEngine.Editor.Backend.Demo`, Dear ImGui v1.92.5'in SDL3/SDL_GPU backend'lerini gerçek Vulkan render pass'inde doğrular. Backend buffer hazırlığı render pass başlamadan önce pre-render callback ile yapılır.
+- Backend demo yalnızca entegrasyon/smoke örneğidir; hierarchy, inspector, asset çözümleyici veya tam editör değildir.
 
 ### Build ve test geçmişi
 
 - Windows Debug ve Release yapılandırmalarında, modül ilerlemeleri sırasında build ve CTest tekrar tekrar çalıştırıldı.
 - LuaJIT ve Lua 5.4 backend'leri önceki geliştirme sırasında derlenip scripting testleriyle doğrulandı.
 - Vulkan SDK ortamdan kaldırılarak shader fallback yolu ayrıca configure/build edildi.
-- En son 2D ve 3D geliştirme doğrulamasında Debug build ve CTest **6/6** geçti.
+- Güncel doğrulamada Debug ve Release build başarılı; her yapılandırmada CTest **11/11** geçti. 2D renderer, 2D Physics, 3D renderer ve 3D Physics demoları 120 Vulkan frame çalıştı. Opsiyonel Dear ImGui backend hedefi de derlendi ve 120 Vulkan frame çizdi.
 - `git diff --check` ve dokümantasyon içi yerel Markdown link kontrolü son değişikliklerde temiz geçti.
 - Render penceresi smoke test komutları [Derleme ve test](BUILDING.md) içinde; API örnekleri [Kullanım kılavuzu](USER_GUIDE.md) içinde bulunur.
 
 ### Şu anki durum ve önemli ayrım
 
-Bu belge, proje prototiplerinin ve geçmiş kararların bağlamıdır; tüm modüllerin stable/production-ready olduğu iddiası değildir. Temel işlevler mevcut ve testlidir, ancak editörün ihtiyaç duyduğu kararlı API sözleşmeleri ve içerik üretim iş akışları tamamlanmamıştır.
+Bu belge, proje prototiplerinin ve geçmiş kararların bağlamıdır; tüm modüllerin stable/production-ready olduğu iddiası değildir. Hem 2D hem 3D temelleri ve ImGui backend bağlantısı testlidir; editör arayüzü, asset çözümleme iş akışı, tam Physics scene persistence ve içerik üretim araçları tamamlanmamıştır.
 
 Son geliştirme bağlamında 2D/3D Vulkan demo hedefleri, 2D body-Transform senkronizasyonu, ilgili testler ve iki dilli docs güncellemeleri çalışma ağacında olabilir. Yeni bir sohbette devam etmeden önce `git status --short` kontrol edilmeli; değişiklikler commit edilmiş varsayılmamalı ve mevcut kullanıcı değişiklikleri korunmalıdır.
 
-### Önerilen bir sonraki aşama: editör öncesi hedefli kararlılık, sonra Editör MVP
+### Önerilen bir sonraki aşama: Dear ImGui Editör MVP
 
 Tüm modülleri editörden önce bitirmek yerine editörün doğrudan tüketeceği sözleşmeleri önce sağlamlaştırıp editör geliştirmeye erken başlanması kararlaştırıldı:
 
 1. Editör MVP kapsamını ve kabul ölçütlerini belirle: Vulkan viewport, entity hierarchy, Transform inspector, Play/Pause, sürümlü scene save/load, hata/çıktı paneli.
 2. Bu kapsamın gerekli asgari arayüzlerini belirle: kamera/projection; Engine/World lifecycle; AssetManager ve GPU kaynak sahipliği/serbest bırakma; scene serialization ve açık hata yönetimi.
-3. Bu sözleşmeleri testlerle sağlamlaştır.
-4. Dear ImGui tabanlı dikey editor MVP'yi bu gerçek API'lere bağla.
-5. Editörün gerçek kullanımında çıkan modül sorunlarını regresyon testleriyle yinelemeli çöz.
+3. 2D/3D viewport, hierarchy, Transform inspector, Play/Pause, asset-ID çözümleme ve scene save/load akışlarını Dear ImGui uygulamasına bağla.
+4. Gerçek editör kullanımı sırasında ortaya çıkan ihtiyaçları regresyon testleriyle yinelemeli çöz.
 
 “Kararlı” burada tüm modül özelliklerinin bitmesi değil; editörün kullandığı arayüzlerin davranışının açık, test edilebilir ve kaynak yaşam döngüsünün güvenilir olması demektir. Texture/sprite/batching, Lua hot reload, ileri asset pipeline ve Linux/macOS hedefleri bu ilk editör MVP'sinin önkoşulu değildir.
 
@@ -151,7 +160,7 @@ Tüm modülleri editörden önce bitirmek yerine editörün doğrudan tüketece�
 
 ### Project purpose and scope
 
-Stratium Engine is a modular, open-source C++20 3D game engine focused on strategy and real-time strategy games. It is distributed under the MIT license. Windows is the primary development and validation target. Mobile is not an initial target; consoles, Web, DirectX, and Metal are outside current scope.
+Stratium Engine is a modular, open-source C++20 game engine targeting both 2D and 3D game development, focused on strategy and real-time strategy games. It is distributed under the MIT license and is in early development. Windows is the primary development and validation target. Mobile is not an initial target; consoles, Web, DirectX, and Metal are outside current scope.
 
 Subsystems are being built first as working prototypes/foundational APIs. A completed foundation in the roadmap does not mean every production workflow for that subsystem is complete.
 
@@ -162,12 +171,12 @@ Subsystems are being built first as working prototypes/foundational APIs. A comp
 | Language/build | C++20, CMake, Ninja; configured to work with the CLion-bundled toolchain on Windows |
 | Modular structure | Independent libraries under `modules/`, CMake aliases in the `Stratium::` namespace |
 | Core/entity model | Core-owned `World`, header-only `Stratium::ECS`, generation-checked entity handles |
-| Graphics | SDL3 `SDL_GPU`, explicitly using the Vulkan backend; no custom Vulkan renderer is being written currently |
+| Graphics | 2D/3D pipelines on SDL3 `SDL_GPU`, explicitly using the Vulkan backend; no custom Vulkan renderer is being written currently |
 | 3D physics | Jolt Physics |
 | 2D physics | Box2D |
 | Audio/input | miniaudio and SDL3 |
 | Scripting | sol2 bindings with LuaJIT and Lua 5.4 backend options |
-| Asset management | Initial file-loading module rooted at a configured asset directory, independent of Engine ownership |
+| Asset management | Engine-owned initial file-loading module rooted at a configured asset directory |
 | Editor | Future phase; Dear ImGui is planned |
 
 Module targets are `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets`, and `Stratium::Scripting`.
@@ -199,7 +208,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - The SDL_GPU `Renderer` creates its device using the `"vulkan"` backend and verifies that the selected backend is Vulkan.
 - The initial 3D pipeline draws triangle-list `Vertex3D` (position/color) data with an MVP matrix and depth test/write enabled.
 - The `MeshRender` ECS component stores a non-owning `MeshHandle` and visibility. `Engine::BeginFrame()` automatically draws entities with Transform + `MeshRender`.
-- A 3D camera, materials, textures, lighting/normals, indexed geometry, and culling/batching are not available yet. MVP/view/projection are supplied by the caller; a general camera component has not been added.
+- Perspective camera and viewport foundations are available. Materials, textures, lighting/normals, indexed geometry, and culling/batching are not available yet. The application builds camera matrices.
 
 #### 5. Jolt 3D physics synchronization
 
@@ -231,7 +240,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - `Stratium::Assets` loads text/binary files completely into memory under a configured asset root.
 - It provides normalized-path caching, reference counts, and generation-checked handles.
 - Absolute paths, `..` traversal, and symlinks escaping the asset root are rejected.
-- AssetManager is not owned by Engine yet. GPU/Audio importers, streaming, and asynchronous loading remain future work.
+- Engine owns an AssetManager instance; the project asset root must be initialized explicitly. GPU/Audio importers, streaming, and asynchronous loading remain future work.
 
 #### 9. 2D graphics and Box2D
 
@@ -241,7 +250,8 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - Box2D `v2.4.1` was added as a separate `Physics2DWorld` with fixed stepping, box/circle fixtures, static/kinematic/dynamic bodies, and generation-checked handles.
 - Core `RigidBody2D` and `World::AddRigidBody2D()` connect physics with ECS/Transform. 2D uses Transform XY, preserves out-of-plane Z, and derives its angle from the Z-axis quaternion rotation.
 - Dynamic body XY/rotation are written back after physics steps; static/kinematic Transforms are sent to Box2D before the step. Bodies must be root entities and cannot share an entity with a 3D `RigidBody`.
-- Textures/sprites, automatic sprite rendering, a 2D camera, and batching are not available yet.
+- `OrthographicCamera`, `MeshRender2D`, and `Engine::BeginFrame2D()` provide viewport-aware World/Transform rendering, ordered by layer.
+- Textures/sprites, batching, and texture import are not available yet.
 
 #### 10. 2D/3D quality checks in real Vulkan windows
 
@@ -251,30 +261,36 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - In the latest validation, the 3D demo ran with `--frames=120` and printed `Presented 120 Vulkan frames with perspective 3D and ECS MeshRender.` The 2D demo presented 120 Vulkan frames and verified dynamic body/Transform synchronization.
 - Neither demo performs pixel-based screenshot/image comparison. Validation covers Vulkan backend selection, draw calls, frame presentation, and 2D physics/Transform values.
 
+#### 11. Editor runtime contracts and Scene v2
+
+- The 2D renderer now provides viewport-aware World/Transform drawing through `OrthographicCamera`, `MeshRender2D`, and `Engine::BeginFrame2D()`; draw order follows ascending layer values.
+- SceneSerializer v2 stores 2D/3D renderable asset IDs, visibility, and 2D layers in addition to names/Transforms/hierarchy. GPU handles are not serialized; the editor must resolve asset IDs after loading and rebind handles. Transform-only v1 files remain readable.
+- Deserialization builds and validates a new Registry in a staging World before replacing the current World. Physics and custom component pools are explicitly rejected.
+- The optional `StratiumEngine.Editor.Backend.Demo` validates Dear ImGui v1.92.5 SDL3/SDL_GPU backends on a real Vulkan render pass. Backend buffer preparation runs through a pre-render callback before the pass begins.
+- The backend demo validates integration/smoke behavior only; it is not the full editor and has no hierarchy, inspector, or asset resolver.
+
 ### Build and test history
 
 - Windows Debug and Release builds/CTest were run repeatedly as modules were implemented.
 - Both LuaJIT and Lua 5.4 backends were built and exercised with scripting tests during earlier development.
 - The shader fallback path was separately configured/built with the Vulkan SDK removed from the environment.
-- In the latest 2D/3D work, Debug build and CTest passed **6/6**.
+- Latest validation: Debug and Release builds passed, CTest passed **11/11** in both configurations, and 2D renderer, 2D physics, 3D renderer, and 3D physics demos each completed 120 Vulkan frames. The optional Dear ImGui backend target also built and rendered 120 Vulkan frames.
 - `git diff --check` and local Markdown-link checks were clean for the latest changes.
 - See [Building and testing](BUILDING.md) for render smoke-test commands and [Learning and user guide](USER_GUIDE.md) for API examples.
 
 ### Current status and important distinction
 
-This document preserves project context; it does not claim that every module is stable or production-ready. Foundational functionality exists and is tested, but stable editor-facing contracts and content-authoring workflows remain incomplete.
+This document preserves project context; it does not claim that every module is stable or production-ready. Both 2D and 3D foundations exist and are tested, but editor UI, asset resolution in the editor, full Physics scene persistence, and content-authoring workflows remain incomplete.
 
 The latest 2D/3D Vulkan demo targets, 2D body-Transform synchronization, related tests, and bilingual documentation changes may exist in the working tree. Before continuing in a new session, inspect `git status --short`; do not assume these changes are committed, and preserve existing user changes.
 
-### Recommended next phase: targeted readiness before an Editor MVP
+### Recommended next phase: Dear ImGui Editor MVP
 
 The decision is to stabilize only the contracts the editor directly consumes, start the editor early, and avoid waiting for every module to be “finished”:
 
-1. Define Editor MVP scope and acceptance criteria: Vulkan viewport, entity hierarchy, Transform inspector, Play/Pause, versioned scene save/load, and an error/output panel.
-2. Define the minimum required interfaces: camera/projection; Engine/World lifecycle; AssetManager and GPU resource ownership/release; scene serialization and explicit error handling.
-3. Stabilize these contracts with tests.
-4. Build a Dear ImGui editor vertical slice on these real APIs.
-5. Use editor workflows to discover module issues and resolve them iteratively with regression tests.
+1. Connect the 2D/3D viewport, entity hierarchy, Transform inspector, Play/Pause, asset-ID resolution, and scene save/load to the Dear ImGui application.
+2. Validate the complete editor workflows with smoke tests and regression coverage.
+3. Use actual editor use to identify and fix additional module requirements iteratively.
 
 “Stable” here means editor-consumed APIs have explicit, testable behavior and reliable resource lifetimes—not that every possible feature of every module is complete. Textures/sprites/batching, Lua hot reload, an advanced asset pipeline, and Linux/macOS support are not prerequisites for the initial editor MVP.
 

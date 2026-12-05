@@ -1,7 +1,11 @@
 #include "StratiumEngine/Core/Engine.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
 
 #include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <vector>
 
 namespace Stratium {
 
@@ -205,7 +209,15 @@ namespace Stratium {
         const glm::mat4& view_projection,
         const Graphics::Viewport& viewport)
     {
-        const auto frame_result = m_renderer.BeginFrame();
+        return BeginFrame(view_projection, viewport, {});
+    }
+
+    Graphics::FrameResult Engine::BeginFrame(
+        const glm::mat4& view_projection,
+        const Graphics::Viewport& viewport,
+        const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback)
+    {
+        const auto frame_result = m_renderer.BeginFrame(pre_render_callback);
         if (frame_result != Graphics::FrameResult::Ready) {
             return frame_result;
         }
@@ -239,6 +251,69 @@ namespace Stratium {
         if (!draw_succeeded) {
             m_renderer.EndFrame();
             return Graphics::FrameResult::Error;
+        }
+        m_last_error.clear();
+        return frame_result;
+    }
+
+    Graphics::FrameResult Engine::BeginFrame2D(
+        const glm::mat4& view_projection,
+        const Graphics::Viewport& viewport)
+    {
+        return BeginFrame2D(view_projection, viewport, {});
+    }
+
+    Graphics::FrameResult Engine::BeginFrame2D(
+        const glm::mat4& view_projection,
+        const Graphics::Viewport& viewport,
+        const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback)
+    {
+        const auto frame_result = m_renderer.BeginFrame(pre_render_callback);
+        if (frame_result != Graphics::FrameResult::Ready) {
+            return frame_result;
+        }
+        if (!m_renderer.SetViewport(viewport)) {
+            m_last_error = m_renderer.GetLastError();
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+        if (!m_world.UpdateTransforms()) {
+            m_last_error = "World transform hierarchy could not be updated.";
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+
+        struct DrawItem {
+            ECS::Entity entity;
+            std::int32_t layer;
+            Graphics::MeshHandle mesh;
+        };
+        std::vector<DrawItem> draw_items;
+        m_world.GetRegistry().Each<Transform, Graphics::MeshRender2D>(
+            [&draw_items](ECS::Entity entity,
+                          Transform&,
+                          Graphics::MeshRender2D& renderable) {
+                if (renderable.visible) {
+                    draw_items.push_back({entity, renderable.layer, renderable.mesh});
+                }
+            });
+        std::stable_sort(
+            draw_items.begin(),
+            draw_items.end(),
+            [](const DrawItem& left, const DrawItem& right) {
+                return left.layer < right.layer;
+            });
+
+        for (const auto& item : draw_items) {
+            const auto* transform = m_world.TryGetTransform(item.entity);
+            if (!transform || !m_renderer.DrawMesh2D(
+                    item.mesh, view_projection * transform->GetWorldMatrix())) {
+                m_last_error = transform
+                    ? m_renderer.GetLastError()
+                    : "2D renderable entity lost its Transform during drawing.";
+                m_renderer.EndFrame();
+                return Graphics::FrameResult::Error;
+            }
         }
         m_last_error.clear();
         return frame_result;

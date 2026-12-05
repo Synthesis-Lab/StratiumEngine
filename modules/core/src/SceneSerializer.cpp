@@ -1,6 +1,7 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 
 #include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -34,6 +35,11 @@ namespace Stratium {
             glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
             glm::vec3 scale{1.0f};
             std::int64_t parent = NoParent;
+            std::string mesh_3d_asset_id;
+            bool mesh_3d_visible = true;
+            std::string mesh_2d_asset_id;
+            std::int32_t mesh_2d_layer = 0;
+            bool mesh_2d_visible = true;
         };
 
         bool IsFinite(const glm::vec3& value)
@@ -67,9 +73,11 @@ namespace Stratium {
             static_cast<std::size_t>(registry.ComponentPoolSize<RigidBody>() != 0) +
             static_cast<std::size_t>(registry.ComponentPoolSize<RigidBody2D>() != 0) +
             static_cast<std::size_t>(
-                registry.ComponentPoolSize<Graphics::MeshRender>() != 0);
+                registry.ComponentPoolSize<Graphics::MeshRender>() != 0) +
+            static_cast<std::size_t>(
+                registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0);
         if (registry.ActiveComponentPoolCount() > known_active_pool_count) {
-            error = "Scene version 1 cannot serialize custom ECS component types.";
+            error = "Scene version 2 cannot serialize custom ECS component types.";
             return false;
         }
         std::unordered_map<std::uint32_t, std::uint32_t> scene_ids;
@@ -83,13 +91,12 @@ namespace Stratium {
         for (const auto entity : entities) {
             const auto* transform = world.TryGetTransform(entity);
             if (!transform) {
-                error = "Scene version 1 requires every entity to have a Transform.";
+                error = "Scene version 2 requires every entity to have a Transform.";
                 return false;
             }
             if (registry.Has<RigidBody>(entity) ||
-                registry.Has<RigidBody2D>(entity) ||
-                registry.Has<Graphics::MeshRender>(entity)) {
-                error = "Scene version 1 cannot serialize physics bodies or GPU mesh handles.";
+                registry.Has<RigidBody2D>(entity)) {
+                error = "Scene version 2 cannot serialize Physics body settings or runtime state.";
                 return false;
             }
 
@@ -101,6 +108,24 @@ namespace Stratium {
             record.position = transform->GetLocalPosition();
             record.rotation = transform->GetLocalRotation();
             record.scale = transform->GetLocalScale();
+            if (const auto* mesh = registry.TryGet<Graphics::MeshRender>(entity)) {
+                if (mesh->asset_id.empty()) {
+                    error = "3D MeshRender requires a stable asset ID for scene serialization.";
+                    return false;
+                }
+                record.mesh_3d_asset_id = mesh->asset_id;
+                record.mesh_3d_visible = mesh->visible;
+            }
+            if (const auto* mesh_2d =
+                    registry.TryGet<Graphics::MeshRender2D>(entity)) {
+                if (mesh_2d->asset_id.empty()) {
+                    error = "2D MeshRender2D requires a stable asset ID for scene serialization.";
+                    return false;
+                }
+                record.mesh_2d_asset_id = mesh_2d->asset_id;
+                record.mesh_2d_layer = mesh_2d->layer;
+                record.mesh_2d_visible = mesh_2d->visible;
+            }
             const auto parent = transform->GetParent();
             if (parent) {
                 const auto found = scene_ids.find(parent.index);
@@ -137,7 +162,11 @@ namespace Stratium {
                    << record.rotation.x << ' ' << record.rotation.y << ' '
                    << record.rotation.z << ' ' << record.rotation.w << ' '
                    << record.scale.x << ' ' << record.scale.y << ' '
-                   << record.scale.z << ' ' << record.parent << '\n';
+                   << record.scale.z << ' ' << record.parent << ' '
+                   << std::quoted(record.mesh_3d_asset_id) << ' '
+                   << record.mesh_3d_visible << ' '
+                   << std::quoted(record.mesh_2d_asset_id) << ' '
+                   << record.mesh_2d_layer << ' ' << record.mesh_2d_visible << '\n';
         }
         if (!stream) {
             error = "Failed to serialize scene data.";
@@ -175,7 +204,7 @@ namespace Stratium {
             error = "Scene header is missing or invalid.";
             return false;
         }
-        if (version != CurrentVersion) {
+        if (version != 1 && version != CurrentVersion) {
             error = "Unsupported scene format version: " + std::to_string(version);
             return false;
         }
@@ -199,6 +228,14 @@ namespace Stratium {
                     record.parent) ||
                 label != "entity" || id >= entity_count || ids_seen[id]) {
                 error = "Scene contains a malformed or duplicate entity record.";
+                return false;
+            }
+            if (version >= 2 &&
+                !(stream >> std::quoted(record.mesh_3d_asset_id) >>
+                    record.mesh_3d_visible >>
+                    std::quoted(record.mesh_2d_asset_id) >>
+                    record.mesh_2d_layer >> record.mesh_2d_visible)) {
+                error = "Scene contains malformed renderable asset references.";
                 return false;
             }
             ids_seen[id] = true;
@@ -255,41 +292,57 @@ namespace Stratium {
             }
         }
 
-        if (!world.Clear()) {
-            error = "Could not replace the current World: " + world.GetLastError();
-            return false;
-        }
+        World staging_world;
         std::vector<ECS::Entity> loaded_entities;
         loaded_entities.reserve(entity_count);
         try {
             for (const auto& record : records) {
-                const auto entity = world.CreateEntity(record.name);
-                auto& transform = world.AddTransform(entity);
+                const auto entity = staging_world.CreateEntity(record.name);
+                auto& transform = staging_world.AddTransform(entity);
                 transform.SetLocalPosition(record.position);
                 transform.SetLocalRotation(glm::normalize(record.rotation));
                 transform.SetLocalScale(record.scale);
+                if (!record.mesh_3d_asset_id.empty()) {
+                    staging_world.GetRegistry().Emplace<Graphics::MeshRender>(
+                        entity,
+                        Graphics::MeshRender{
+                            {}, record.mesh_3d_visible, record.mesh_3d_asset_id});
+                }
+                if (!record.mesh_2d_asset_id.empty()) {
+                    staging_world.GetRegistry().Emplace<Graphics::MeshRender2D>(
+                        entity,
+                        Graphics::MeshRender2D{
+                            {},
+                            record.mesh_2d_layer,
+                            record.mesh_2d_visible,
+                            record.mesh_2d_asset_id});
+                }
                 loaded_entities.push_back(entity);
             }
         } catch (const std::exception& exception) {
             error = std::string{"Could not create scene entities: "} + exception.what();
-            world.Clear();
             return false;
         }
         for (std::size_t index = 0; index < records.size(); ++index) {
             const auto parent = records[index].parent;
             if (parent >= 0 &&
-                !world.SetParent(loaded_entities[index],
+                !staging_world.SetParent(loaded_entities[index],
                     loaded_entities[static_cast<std::size_t>(parent)])) {
-                error = "Could not restore scene hierarchy: " + world.GetLastError();
-                world.Clear();
+                error = "Could not restore scene hierarchy: " +
+                    staging_world.GetLastError();
                 return false;
             }
         }
-        if (!world.UpdateTransforms()) {
-            error = "Could not update loaded scene transforms: " + world.GetLastError();
-            world.Clear();
+        if (!staging_world.UpdateTransforms()) {
+            error = "Could not update loaded scene transforms: " +
+                staging_world.GetLastError();
             return false;
         }
+        if (!world.Clear()) {
+            error = "Could not replace the current World: " + world.GetLastError();
+            return false;
+        }
+        world.GetRegistry() = std::move(staging_world.GetRegistry());
         error.clear();
         return true;
     }

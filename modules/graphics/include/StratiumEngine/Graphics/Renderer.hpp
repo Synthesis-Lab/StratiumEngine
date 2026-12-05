@@ -73,6 +73,8 @@ namespace Stratium::Graphics {
 
         bool Initialize(const RendererConfig& config = {});
         FrameResult BeginFrame();
+        FrameResult BeginFrame(
+            const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback);
         bool SetViewport(const Viewport& viewport);
         bool ResetViewport();
         bool RenderOverlay(

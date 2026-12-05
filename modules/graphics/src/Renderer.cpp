@@ -569,6 +569,12 @@ namespace Stratium::Graphics {
 
     FrameResult Renderer::BeginFrame()
     {
+        return BeginFrame({});
+    }
+
+    FrameResult Renderer::BeginFrame(
+        const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback)
+    {
         if (!IsInitialized()) {
             m_impl->last_error = "Renderer is not initialized.";
             return FrameResult::Error;
@@ -619,6 +625,14 @@ namespace Stratium::Graphics {
         m_impl->frame_height = height;
         if (!m_impl->EnsureDepthTexture(width, height)) {
             SDL_SubmitGPUCommandBuffer(m_impl->command_buffer);
+            m_impl->command_buffer = nullptr;
+            m_impl->swapchain_texture = nullptr;
+            return FrameResult::Error;
+        }
+        if (pre_render_callback &&
+            !pre_render_callback(m_impl->command_buffer)) {
+            m_impl->last_error = "The pre-render callback reported a failure.";
+            SDL_CancelGPUCommandBuffer(m_impl->command_buffer);
             m_impl->command_buffer = nullptr;
             m_impl->swapchain_texture = nullptr;
             return FrameResult::Error;

@@ -10,3 +10,7 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Core/Transform.hpp"
 #include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/OrthographicCamera.hpp"
+#include "StratiumEngine/Graphics/PerspectiveCamera.hpp"

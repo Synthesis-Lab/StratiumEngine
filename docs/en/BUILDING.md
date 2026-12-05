@@ -55,6 +55,16 @@ The 2D renderer example demonstrates alpha-blended colored shapes, Transform mat
 
 To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
 
+The Dear ImGui SDL3/SDL_GPU backend validation app is disabled by default. Enable and run the separate target with CMake:
+
+```powershell
+& $cmake --preset windows-debug -DSTRATIUM_BUILD_EDITOR_BACKEND_DEMO=ON -DCMAKE_MAKE_PROGRAM="$ninja"
+& $cmake --build --preset windows-debug --target StratiumEngine.Editor.Backend.Demo
+& .\out\build\windows-debug\examples\StratiumEngine.Editor.Backend.Demo.exe --frames=120
+```
+
+This target tests Dear ImGui v1.92.5's SDL3 platform and SDL_GPU renderer backends on a real Vulkan render pass; it is not the full editor application.
+
 ## Selecting a Lua backend
 
 `STRATIUM_LUA_BACKEND` accepts:

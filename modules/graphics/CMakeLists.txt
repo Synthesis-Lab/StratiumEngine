@@ -129,7 +129,9 @@ add_library(StratiumEngine.Graphics STATIC
     src/Renderer.cpp
     include/StratiumEngine/Graphics/Renderer.hpp
     include/StratiumEngine/Graphics/MeshRender.hpp
+    include/StratiumEngine/Graphics/MeshRender2D.hpp
     include/StratiumEngine/Graphics/PerspectiveCamera.hpp
+    include/StratiumEngine/Graphics/OrthographicCamera.hpp
     shaders/mesh2d.vert
     shaders/mesh2d.frag
 )
@@ -167,4 +169,14 @@ if(BUILD_TESTING)
     stratium_copy_mingw_runtime(StratiumEngine.Graphics.Camera.Tests)
     add_test(NAME StratiumEngine.Graphics.Camera.Tests
         COMMAND StratiumEngine.Graphics.Camera.Tests)
+
+    add_executable(StratiumEngine.Graphics.OrthographicCamera.Tests
+        tests/OrthographicCameraTests.cpp
+    )
+    target_include_directories(StratiumEngine.Graphics.OrthographicCamera.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(StratiumEngine.Graphics.OrthographicCamera.Tests PRIVATE glm::glm)
+    stratium_copy_mingw_runtime(StratiumEngine.Graphics.OrthographicCamera.Tests)
+    add_test(NAME StratiumEngine.Graphics.OrthographicCamera.Tests
+        COMMAND StratiumEngine.Graphics.OrthographicCamera.Tests)
 endif()

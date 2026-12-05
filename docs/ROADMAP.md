@@ -1,55 +1,53 @@
 # Stratium Engine yol haritası
 
-Stratium Engine, C++20 ile geliştirilen, strateji ve gerçek zamanlı strateji oyunlarına odaklı modüler bir 3D oyun motorudur. Bu yol haritası projenin mevcut temelini ve sonraki geliştirme hedeflerini özetler. Sıralama geliştirme önceliğini gösterir; kapsam ve öncelikler ihtiyaçlara göre güncellenebilir.
+Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zamanlı strateji oyunlarına odaklı modüler bir C++20 oyun motorudur. Bu yol haritası mevcut temelleri ve sonraki geliştirme hedeflerini özetler; tamamlanmış bir ürün iddiası değildir.
 
 ## Tamamlanan temel çalışmalar
 
 - **Core ve World:** Engine yaşam döngüsü, ECS Registry sahipliği ve entity yönetimi.
 - **Transform:** Local/world transform'lar, parent-child hiyerarşisi ve world matrix güncellemesi.
 - **Zamanlama:** Sabit zaman adımı, frame delta sınırı, fixed/update callback'leri ve Physics adımlaması.
-- **Graphics:** SDL_GPU tabanlı ilk 3D mesh çizimi ve World içindeki `MeshRender` bileşenlerinin senkronizasyonu.
+- **3D Graphics:** SDL_GPU/Vulkan mesh çizimi, perspektif kamera/viewport ve World içindeki `MeshRender` bileşenlerinin senkronizasyonu.
 - **Physics:** Jolt entegrasyonu; statik, dinamik ve kinematik body'lerin Transform ile senkronizasyonu.
-- **İlk 2D altyapısı:** SDL_GPU Vulkan renderer için renk/alfa destekli 2D mesh pipeline'ı, Box2D tabanlı sabit-adım 2D fizik dünyası ve dinamik body-Transform senkronizasyonu.
+- **2D Graphics:** SDL_GPU/Vulkan renkli mesh pipeline'ı, alpha blending, orthographic camera ve ECS `MeshRender2D`/Transform/layer çizimi.
+- **2D Physics:** Box2D tabanlı sabit-adım dünya ve body-Transform senkronizasyonu.
 - **Audio ve Input:** miniaudio ile ses oynatma; SDL3 ile klavye, fare ve olay işleme.
 - **Assets başlangıç altyapısı:** Asset kök dizininden güvenli dosya yükleme, bellek içi cache ve generation-checked handle'lar.
 - **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
-- **Editör runtime hazırlığı:** isimli entity'ler, sürümlü Transform/hiyerarşi sahne formatı, Engine Play/Pause, viewport-aware kamera/mesh çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
+- **Editör runtime temeli:** isimli entity'ler, sürümlü Transform/hiyerarşi ve kararlı mesh asset ID'leri, Engine Play/Pause, 2D/3D viewport çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
 
-Bu maddeler motorun ilk uygulanabilir yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretim için tamamlanmış bir motor anlamına gelmez.
+Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
 
 ## Sıradaki geliştirme hedefleri
 
-### 1. Asset yönetimini motor iş akışına bağlama
+### 1. Editör öncesi runtime ve içerik sözleşmeleri
 
-- Asset Manager'ı Engine/uygulama yaşam döngüsünden erişilebilir hale getirmek.
-- Asset kimliği, türü ve yaşam döngüsü kurallarını netleştirmek; hata raporlamasını ve test kapsamını genişletmek.
-- Graphics için texture, shader ve mesh kaynaklarının yüklenmesi ve serbest bırakılmasını tanımlamak.
-- Audio varlıklarını asset yönetimiyle ilişkilendirmek.
-- İçerik boyutu ve kullanım senaryolarına göre streaming ve asenkron yükleme ihtiyacını değerlendirmek.
+- Dear ImGui'nin SDL3/SDL_GPU backend'ini ayrı editör hedefinde doğrulamak.
+- 2D/3D mesh asset ID'lerini Renderer kaynaklarıyla eşleyip sahne yükleme sonrası handle'ları yeniden kurmak.
+- Physics bileşenlerinin sahne formatında saklanıp saklanmayacağını ve desteklenmeyen verinin davranışını belirlemek.
+- Scene load/save, renderer kaynak sahipliği, resize/DPI ve World yaşam döngüsü için test kapsamını tamamlamak.
 
-### 2. Görsel iş akışını geliştirme
+### 2. 2D ve 3D görsel iş akışını geliştirme
 
-- Kamera ve view/projection matrislerini eklemek.
-- Mesh verisini, materyalleri ve texture'ları renderer kaynaklarıyla ilişkilendirmek.
-- Asset ve renderer kaynaklarının sahiplik/temizleme kurallarını belirlemek.
-- Frame interpolation ve görünürlük/culling ihtiyaçlarını değerlendirmek.
-- 2D texture/sprite, batch renderer ve kamera desteğini mevcut pipeline üzerine eklemek.
+- 2D texture/sprite, batch renderer ve ECS üzerinden texture'lı çizimi eklemek.
+- 3D materyal, texture ve indeksli geometri desteğini geliştirmek.
+- 2D/3D asset'leri güvenilir biçimde yükleme, yeniden açma ve GPU kaynaklarını temizleme akışını oluşturmak.
+- Frame interpolation, görünürlük/culling ve büyük sahne performansını ölçmek.
 
-### 3. Lua scripting'i oyun geliştirmeye hazırlama
+### 3. Editör ve içerik üretim araçları
+
+- Dear ImGui tabanlı Windows editör uygulamasını geliştirmek.
+- 2D/3D viewport modu, World/entity hiyerarşisi ve Transform düzenlemeyi bağlamak.
+- Scene save/load, Play/Pause ve hata/çıktı iş akışlarını uçtan uca doğrulamak.
+- Asset'leri inceleme ve sahne içeriğine yerleştirme akışını eklemek.
+
+### 4. Lua scripting'i oyun geliştirmeye hazırlama
 
 - Script bileşeni/instance yaşam döngüsü ve World ile kontrollü entegrasyon.
 - `OnCreate`, `OnUpdate` ve `OnDestroy` benzeri oyun callback'leri.
 - Script kaynaklı ECS yapısal değişiklikleri için güvenli/deferred işlem yaklaşımı.
 - LuaJIT ve Lua 5.4 arasında desteklenen ortak script API'sini tanımlamak ve test etmek.
 - Bellek kullanımı, hata raporlama ve script çalışma bütçesi ihtiyaçlarını ölçerek ele almak.
-
-### 4. Editör ve içerik üretim araçları
-
-- Dear ImGui tabanlı editör iskeleti.
-- World/entity hiyerarşisi ve Transform düzenleme.
-- Scene v1 kapsamı dışında kalan renderable asset referansları ve Physics ayarları için scene formatını genişletme.
-- Asset'leri inceleme ve sahne içeriğine yerleştirme.
-- Oyun çalıştırma, duraklatma ve temel hata/çıktı görüntüleme iş akışı.
 
 ### 5. Motor altyapısı ve platform kapsamı
 
@@ -66,7 +64,7 @@ Bu maddeler motorun ilk uygulanabilir yapı taşlarını ifade eder; tam özelli
 - Linux ve macOS desteği; macOS grafik yolu için Vulkan/MoltenVK araştırması.
 - Gereksinim ve kullanım senaryosu oluştuğunda mobil desteği.
 
-Konsol, Web, DirectX ve Metal şu anki hedef kapsamına dahil değildir. 3D fizik için Jolt Physics, 2D fizik için Box2D kullanılacaktır; özel fizik motoru yazılması planlanmamaktadır.
+Konsol, Web, DirectX ve Metal şu anki hedef kapsamına dahil değildir. 3D fizik için Jolt Physics, 2D fizik için Box2D kullanılacaktır; özel fizik motoru yazılması planlanmamaktadır. 2D/3D pipeline'ların bulunması, özelliklerinin veya üretim olgunluğunun eşit olduğu anlamına gelmez.
 
 ## Yol haritası notları
 

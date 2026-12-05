@@ -107,19 +107,27 @@ int main(int argc, char** argv)
     const auto floor_entity = engine.GetWorld().CreateEntity();
     auto& floor_transform = engine.GetWorld().AddTransform(floor_entity);
     floor_transform.SetLocalPosition({WindowWidth * 0.5f, 470.0f, 0.0f});
+    engine.GetWorld().GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+        floor_entity, Stratium::Graphics::MeshRender2D{floor, 0});
     const auto panel_entity = engine.GetWorld().CreateEntity();
     auto& panel_transform = engine.GetWorld().AddTransform(panel_entity);
     panel_transform.SetLocalPosition({WindowWidth * 0.5f, 270.0f, 0.0f});
+    engine.GetWorld().GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+        panel_entity, Stratium::Graphics::MeshRender2D{panel, 1});
     const auto triangle_entity = engine.GetWorld().CreateEntity();
     auto& triangle_transform = engine.GetWorld().AddTransform(triangle_entity);
     triangle_transform.SetLocalPosition({WindowWidth * 0.5f, 254.0f, 0.0f});
+    engine.GetWorld().GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+        triangle_entity, Stratium::Graphics::MeshRender2D{triangle, 2});
     const auto block_entity = engine.GetWorld().CreateEntity();
     auto& block_transform = engine.GetWorld().AddTransform(block_entity);
     block_transform.SetLocalPosition({220.0f, 392.0f, 0.0f});
+    engine.GetWorld().GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+        block_entity, Stratium::Graphics::MeshRender2D{moving_block, 3});
 
-    const glm::mat4 projection = glm::ortho(
-        0.0f, static_cast<float>(WindowWidth),
-        static_cast<float>(WindowHeight), 0.0f);
+    Stratium::Graphics::OrthographicCamera camera;
+    camera.right = static_cast<float>(WindowWidth);
+    camera.bottom = static_cast<float>(WindowHeight);
     std::uint32_t rendered_frames = 0;
     while (!engine.IsQuitRequested() && (frame_limit == 0 || rendered_frames < frame_limit)) {
         if (!engine.PollEvents()) {
@@ -150,7 +158,16 @@ int main(int argc, char** argv)
             return 1;
         }
 
-        const auto frame = engine.BeginFrame();
+        glm::mat4 view_projection{1.0f};
+        if (!camera.BuildViewProjection(WindowWidth, WindowHeight, view_projection)) {
+            std::cerr << "Could not build 2D camera projection.\n";
+            engine.Shutdown();
+            return 1;
+        }
+        const auto frame = engine.BeginFrame2D(
+            view_projection,
+            {0.0f, 0.0f, static_cast<float>(WindowWidth),
+             static_cast<float>(WindowHeight)});
         if (frame == Stratium::Graphics::FrameResult::Skipped) {
             continue;
         }
@@ -160,21 +177,6 @@ int main(int argc, char** argv)
             return 1;
         }
 
-        const auto draw_entity = [&](Stratium::ECS::Entity entity,
-                                     Stratium::Graphics::MeshHandle mesh) {
-            const auto* transform = engine.GetWorld().TryGetTransform(entity);
-            return transform && renderer.DrawMesh2D(
-                mesh, projection * transform->GetWorldMatrix());
-        };
-        if (!draw_entity(floor_entity, floor) ||
-            !draw_entity(panel_entity, panel) ||
-            !draw_entity(triangle_entity, triangle) ||
-            !draw_entity(block_entity, moving_block)) {
-            std::cerr << "2D draw failed: " << renderer.GetLastError() << '\n';
-            engine.EndFrame();
-            engine.Shutdown();
-            return 1;
-        }
         if (!engine.EndFrame()) {
             std::cerr << "Could not present frame: " << renderer.GetLastError() << '\n';
             engine.Shutdown();

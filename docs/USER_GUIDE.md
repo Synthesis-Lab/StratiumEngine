@@ -145,7 +145,7 @@ engine.GetRenderer().DestroyMesh(mesh);
 engine.Shutdown();
 ```
 
-`Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür mesh'i otomatik çizer. Component, renderer'a ait `MeshHandle`'ı sahiplenmez; entity silmek GPU kaynağını serbest bırakmaz. Mesh'i `Renderer::DestroyMesh()` ile frame dışında serbest bırakın. Henüz kamera bileşeni bulunmadığından World matrisi MVP olarak kullanılır ve view/projection identity'dir. Kamera, materyal sistemi ve indeksli geometri henüz yoktur.
+`Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür 3D mesh'i otomatik çizer. `Graphics::PerspectiveCamera::BuildViewProjection()` ile viewport'a uygun view-projection matrisi kurup `BeginFrame(view_projection, viewport)` aşırı yüklemesini kullanabilirsiniz. Kamera sistemi temel düzeydedir; materyal sistemi ve indeksli geometri henüz yoktur.
 
 Perspektifli 3D doğrulama örneği `StratiumEngine.3D.Demo` hedefidir. Örnek Vulkan backend'ini doğrular, kamera matrislerini uygulama tarafında kurar, renkli dönen küpü `DrawMesh()` ile ve bir ECS üçgenini otomatik `MeshRender` yolu ile çizer. Çalıştırma komutları [Derleme ve test](BUILDING.md) belgesindedir.
 
@@ -153,13 +153,9 @@ Perspektifli 3D doğrulama örneği `StratiumEngine.3D.Demo` hedefidir. Örnek V
 
 `MeshHandle` generation kontrolü taşır; `Renderer::IsMeshValid()` ile non-owning ECS references doğrulanabilir. Renderer mesh kaynağının sahibidir; aktif frame sırasında `DestroyMesh()` çağrılamaz. `MeshRender` handle'ı owning değildir.
 
-`Graphics::PerspectiveCamera::BuildViewProjection()` viewport'un gerçek pixel ölçülerinden aspect ratio hesaplar. Editör tipi çizim için `Engine::BeginFrame(view_projection, viewport)` görünür ECS mesh'lerini verilen drawable-pixel viewport'una çizer. `Renderer::RenderOverlay()` aktif SDL_GPU render pass'i üzerinde Dear ImGui gibi bir overlay backend'inin çizim callback'ini çalıştırır; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend entegrasyonuna yardımcı olur. SDL GPU command buffer/render pass pointer'ları yalnızca callback ve aktif frame boyunca kullanılmalıdır. API sırası ve yüksek DPI notları [Editör entegrasyon temeli](EDITOR_PREPARATION.md) belgesindedir.
-
-`MeshHandle` generation kontrolü taşır; `Renderer::IsMeshValid()` ile non-owning ECS references doğrulanabilir. Renderer mesh kaynağının sahibidir; aktif frame sırasında `DestroyMesh()` çağrılamaz. `MeshRender` handle'ı owning değildir.
-
 ### 2D pipeline
 
-SDL_GPU renderer ayrıca Vulkan backend'inde çalışan, alfa karıştırmalı ve depth test kullanmayan 2D pipeline sunar. 2D mesh'leri `Vertex2D` verisiyle frame dışında oluşturun; renk RGBA'dır. Projection matrisini uygulama sağlar. Bu örnek piksel koordinatlarını sol-üst başlangıç noktasıyla kullanır:
+SDL_GPU renderer ayrıca Vulkan backend'inde çalışan, alfa karıştırmalı ve depth test kullanmayan 2D pipeline sunar. 2D mesh'leri `Vertex2D` verisiyle frame dışında oluşturun; renk RGBA'dır. Tekil çizimler için `DrawMesh2D()` kullanılabilir. World/ECS üzerinden katmanlı çizimde `MeshRender2D` bileşenini kullanın; `Engine::BeginFrame2D(view_projection, viewport)` Transform'ları günceller ve görünür 2D entity'lerini layer sırasına göre çizer. `OrthographicCamera` pixel tabanlı kamera sınırlarından, viewport aspect ratio'sunu koruyan view-projection matrisi üretir:
 
 ```cpp
 #include <glm/ext/matrix_clip_space.hpp>
@@ -170,18 +166,30 @@ const Stratium::Graphics::Vertex2D triangle_2d[] = {
     {{160.0f, 220.0f}, {0.1f, 0.1f, 1.0f, 0.7f}},
 };
 auto mesh_2d = engine.GetRenderer().CreateMesh2D(triangle_2d);
-const glm::mat4 projection = glm::ortho(
-    0.0f, static_cast<float>(window_width),
-    0.0f, static_cast<float>(window_height));
+auto& world = engine.GetWorld();
+const auto entity_2d = world.CreateEntity("Colored triangle");
+world.AddTransform(entity_2d).SetLocalPosition({160.0f, 160.0f, 0.0f});
+world.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+    entity_2d, Stratium::Graphics::MeshRender2D{mesh_2d, 0, true});
 
-if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
-    engine.GetRenderer().DrawMesh2D(mesh_2d, projection);
+Stratium::Graphics::OrthographicCamera camera_2d;
+camera_2d.right = static_cast<float>(window_width);
+camera_2d.bottom = static_cast<float>(window_height);
+glm::mat4 view_projection{1.0f};
+if (!camera_2d.BuildViewProjection(window_width, window_height, view_projection)) {
+    // Geçersiz viewport veya kamera ayarlarını ele al.
+}
+
+if (engine.BeginFrame2D(
+        view_projection,
+        {0.0f, 0.0f, static_cast<float>(window_width),
+         static_cast<float>(window_height)}) == Stratium::Graphics::FrameResult::Ready) {
     engine.EndFrame();
 }
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-Engine'in `BeginFrame()` çağrısı World'deki mevcut 3D `MeshRender` bileşenlerini önce çizer; frame içinde sonrasında yapılan 2D çizimler bunların üzerine gelir. Bu ilk sürümde texture/sprite, batch renderer, otomatik 2D kamera ve ECS sprite bileşeni henüz yoktur. 2D shader'lar da Vulkan SPIR-V olarak `glslc` ile derlenir veya depodaki precompiled dosyalardan alınır.
+2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. Bu temel 2D yolda texture/sprite, batch renderer ve texture importer henüz yoktur. 2D shader'lar Vulkan SPIR-V olarak `glslc` ile derlenir veya depodaki precompiled dosyalardan alınır.
 
 Shader'lar için `glslc` kullanılabiliyorsa GLSL, build sırasında SPIR-V'e çevrilir; değilse repodaki önceden derlenmiş shader'lar kullanılır. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 
@@ -305,7 +313,7 @@ assets.Shutdown();
 
 Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedilir. Son referans `Unload()` ile bırakılınca içerik bellekten çıkar; slot tekrar kullanılınca generation değişir ve eski handle geçersiz kalır. Dosyalar şu an bütünüyle belleğe yüklenir. `Engine` bir AssetManager örneğinin sahibidir ve kapatırken onu temizler; proje asset root'unu `engine.GetAssets().Initialize(config)` ile açıkça başlatın. GPU/Audio importer'ları, streaming ve async yükleme henüz eklenmemiştir.
 
-`SceneSerializer` v1, isimleri, local Transform değerlerini ve parent bağlantılarını sürümlü dosyaya kaydeder. Her entity Transform taşımalıdır. Physics body'leri, `MeshRender` GPU handle'ları ve özel ECS component havuzları v1'de desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
+`SceneSerializer` v2 isimleri, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını ve 2D/3D renderable'ların kararlı `asset_id` referanslarını kaydeder. GPU `MeshHandle` değerleri dosyaya yazılmaz; sahne yüklendikten sonra uygulama asset ID'lerini GPU mesh'lerine çözümleyip bileşen handle'larını bağlamalıdır. Her entity Transform taşımalıdır. v1 Transform-only dosyaları okunabilir. Physics body'leri ve özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
 
 ## 11. Lua scripting
 

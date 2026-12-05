@@ -55,6 +55,16 @@ Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik �
 
 Örnekleri derlememek için CMake yapılandırmasına `-DSTRATIUM_BUILD_EXAMPLES=OFF` ekleyin.
 
+Dear ImGui SDL3/SDL_GPU backend doğrulama uygulaması varsayılan olarak kapalıdır. Ayrı hedefi CMake ile etkinleştirip çalıştırabilirsiniz:
+
+```powershell
+& $cmake --preset windows-debug -DSTRATIUM_BUILD_EDITOR_BACKEND_DEMO=ON -DCMAKE_MAKE_PROGRAM="$ninja"
+& $cmake --build --preset windows-debug --target StratiumEngine.Editor.Backend.Demo
+& .\out\build\windows-debug\examples\StratiumEngine.Editor.Backend.Demo.exe --frames=120
+```
+
+Bu hedef Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend'lerini gerçek Vulkan render pass'inde test eder; tam editör uygulaması değildir.
+
 ## Lua backend seçimi
 
 `STRATIUM_LUA_BACKEND` aşağıdaki değerleri alır:

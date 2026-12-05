@@ -129,6 +129,32 @@ add_subdirectory(modules/assets)
 add_subdirectory(modules/core)
 add_subdirectory(modules/scripting)
 
+option(STRATIUM_BUILD_EDITOR_BACKEND_DEMO
+    "Build the optional Dear ImGui SDL3/SDL_GPU backend validation app" OFF)
+if(STRATIUM_BUILD_EDITOR_BACKEND_DEMO)
+    FetchContent_Declare(
+        DearImGui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG v1.92.5
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(DearImGui)
+
+    add_library(StratiumDearImGui STATIC
+        "${dearimgui_SOURCE_DIR}/imgui.cpp"
+        "${dearimgui_SOURCE_DIR}/imgui_draw.cpp"
+        "${dearimgui_SOURCE_DIR}/imgui_tables.cpp"
+        "${dearimgui_SOURCE_DIR}/imgui_widgets.cpp"
+        "${dearimgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
+        "${dearimgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp"
+    )
+    target_include_directories(StratiumDearImGui PUBLIC
+        "${dearimgui_SOURCE_DIR}"
+        "${dearimgui_SOURCE_DIR}/backends"
+    )
+    target_link_libraries(StratiumDearImGui PUBLIC SDL3::SDL3)
+endif()
+
 option(STRATIUM_BUILD_EXAMPLES "Build Stratium Engine examples" ON)
 if(STRATIUM_BUILD_EXAMPLES)
     add_subdirectory(examples)

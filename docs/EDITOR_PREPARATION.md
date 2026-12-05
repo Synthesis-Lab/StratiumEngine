@@ -1,39 +1,26 @@
 # Editör entegrasyonu için altyapı
 
-Bu belge, Dear ImGui editörünün ilk sürümü için hazırlanan çalışma zamanı sözleşmelerini açıklar. Editör arayüzü bu değişikliğin kapsamında değildir.
+Bu belge editör uygulamasından önce tamamlanan runtime sözleşmelerini ve kalan entegrasyon sınırlarını açıklar. Stratium erken geliştirme aşamasındadır; hem 2D hem 3D temelleri vardır ancak bu iki iş akışı henüz özellik-paritesinde değildir.
 
-## İlk sürümün kapsamı
+## Mevcut runtime bağlantı noktaları
 
-- SDL3 kullanan Windows masaüstü uygulaması.
-- Stratium'ın etkin SDL_GPU render pass'inde çizim yapan SDL3 platform ve SDL_GPU renderer backend'leriyle Dear ImGui.
-- 3D sahne viewport'u, entity hiyerarşisi, Transform denetçisi, Oynat/Duraklat, sürümlü sahne kaydetme/yükleme ve hata/çıktı paneli.
-- Viewport, editör penceresinin swapchain'i içinde bir dikdörtgendir. Texture, sprite içe aktarma, ayrı süreçte oynatma ve hot reload kapsam dışıdır.
+- `Engine::PollEvents(callback)` SDL event'lerini SDL3 platform backend'ine iletmeyi sağlar. `SetPaused(true)` oyun update ve Physics adımlarını durdurur, çizimi sürdürür.
+- 3D için `PerspectiveCamera::BuildViewProjection()` ve `Engine::BeginFrame(view_projection, viewport)`; 2D için `OrthographicCamera::BuildViewProjection()` ve `Engine::BeginFrame2D(view_projection, viewport)` vardır. Viewport koordinatları drawable pixel cinsindendir.
+- 3D `MeshRender` ve 2D `MeshRender2D`, World/Transform tabanlı çizim sağlar. 2D renderable'lar `layer` artan sırada çizilir. `MeshHandle` GPU kaynağı Renderer'a aittir ve sahneye yazılmaz.
+- `Renderer::RenderOverlay()` callback'i aktif SDL_GPU render pass'i üzerinde UI çizimi için seam sağlar. `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend kurulumu için kullanılabilir.
+- Engine, AssetManager örneğini sahiplenir; uygulama proje asset root'unu açıkça başlatmalıdır.
 
-Dear ImGui ve backend'lerini Core'a değil, editör hedefine ekleyin. Editör hedefi eklenirken upstream Dear ImGui sürümünü sabitleyin. SDL_GPU backend'i yerel SDL penceresine/cihazına ve swapchain renk biçimine ihtiyaç duyar; çizimi Renderer'ın sağladığı command buffer/render pass üzerinden yapar.
+## Sahne kaydı v2
 
-## Çalışma zamanı entegrasyon sırası
+SceneSerializer v2 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük ve 2D layer değerlerini saklar. GPU handle'ları process-local olduğundan dosyaya alınmaz. Scene yüklendikten sonra editörün asset ID'lerini kendi asset kataloğunda çözümleyip yeni GPU mesh'leri oluşturması ve `MeshRender`/`MeshRender2D` handle'larını bağlaması gerekir. v1 Transform-only dosyaları okunabilir.
 
-1. `Engine::Initialize()` çağrılır.
-2. `Engine::PollEvents(callback)` üzerinden alınan her SDL event'i ImGui SDL3 platform backend'ine iletilir.
-3. Oyun çalışırken `Engine::Tick()` kullanılır. `Engine::SetPaused(true)` callback'leri ve Physics adımlarını durdururken pencerenin çizilmeye devam etmesini sağlar; devam edildiğinde sabit adım birikimi sıfırlanır.
-4. `Graphics::PerspectiveCamera::BuildViewProjection()` ile viewport'un drawable-pixel ölçülerini kullanarak view-projection matrisi oluşturulur.
-5. `Engine::BeginFrame(view_projection, viewport_pixels)` çağrılır. Bu çağrı Transform'ları günceller ve görünür 3D `MeshRender` entity'lerini viewport dikdörtgeninde çizer.
-6. Gerekirse editöre ait 2D overlay'ler çizilir. ImGui çiziminden önce `Renderer::ResetViewport()`, ardından arayüzü aynı render pass'te çizmek için `Renderer::RenderOverlay(callback)` çağrılır.
-7. `Engine::EndFrame()` çağrılır.
+`RigidBody`, `RigidBody2D` ve özel ECS component havuzları halen desteklenmez; kaydetme işlemi veriyi sessizce atmak yerine hata döndürür. Physics persistence ilk editör aşamasında kapsam dışıdır. Deserialize girdiyi parse edip doğrular ve replacement World'u staging Registry'de hazırladıktan sonra mevcut World'u değiştirir. Scene dosyasında 2D/3D asset referanslarının bulunması, asset kataloğu/Renderer çözümlemesinin motor tarafından otomatik yapıldığı anlamına gelmez.
 
-Viewport dikdörtgeni SDL'in mantıksal pencere koordinatlarını değil drawable pixel'lerini kullanır. ImGui koordinatlarını dönüştürürken `Renderer::GetDrawableSize()` ve ekran ölçeği hesaba katılmalıdır. `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` SDL_GPU backend başlatma bağlamını sağlar. Callback, Renderer'a ait command buffer/render pass işaretçilerini etkin frame sonrasına saklamamalıdır.
+## Editör MVP'si için kalan kapılar
 
-## Sahiplik ve sahne kuralları
+1. Dear ImGui sürümünü sabitleyip SDL3 platform ve SDL_GPU renderer backend'ini ayrı Windows Editor hedefinde entegre etmek.
+2. Gerçek ImGui çizimini aktif SDL_GPU render pass'inde; event yönlendirme, viewport etkileşimi, yeniden boyutlandırma, yüksek DPI ve temiz kapatma ile doğrulamak.
+3. Editörün 2D/3D viewport seçimini, asset ID -> GPU mesh çözümlemesini ve boş/eksik asset hatalarını test etmek.
+4. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
 
-- `Engine`, `Assets::AssetManager` örneğinin sahibidir ve kapanırken onu kapatır. Proje asset root'unu `engine.GetAssets().Initialize(config)` ile açıkça başlatın; asset'ler çalışma dizininden kendiliğinden yüklenmez.
-- GPU mesh kaynaklarının sahibi Renderer'dır. `MeshHandle` generation kontrolü kullanır; sahiplenmeyen ECS referanslarını kullanmadan önce `IsMeshValid()` çağrılmalı ve `DestroyMesh()` etkin frame dışında kullanılmalıdır. `MeshRender` mesh kaynağının sahibi değildir.
-- `World::CreateEntity(name)`, `SetEntityName()`, `GetEntityName()` ve `GetRegistry().GetAliveEntities()` hiyerarşi panelinin ihtiyaç duyduğu verileri sağlar. `World::Clear()` entity'leri temizlemeden önce World'un yönettiği Physics body'lerini bırakır.
-- Sahne biçimi v1 entity adlarını, local Transform konum/dönüş/ölçek değerlerini ve parent bağlantılarını saklar. Dosyada magic tanımlayıcı, sürüm ve sınırlı entity sayısı bulunur; parse, sürüm ve cycle hataları açıkça bildirilir. World değiştirilmeden önce belgenin tamamı doğrulanır.
-- Sahne v1, `RigidBody`, `RigidBody2D` ve `MeshRender` bileşenlerini bilerek reddeder: çalışma zamanı Physics durumu ve ham GPU handle'ları kararlı sahne tanımlayıcıları değildir. Kaydetme işlemi bu bileşenleri atlamak yerine hata verir. Gelecek bir sahne sürümü process-local handle yerine serileştirilmiş asset kimlikleri ve body ayarlarını kullanmalıdır.
-- Sahne v1, uygulama verilerini sessizce atlamamak için bilinmeyen/özel ECS component pool'larını da reddeder. Serileştirilen her entity bir Transform taşımalıdır.
-
-## Doğrulama kapsamı
-
-`StratiumEngine.Core.Scene.Tests`; sahne round-trip'lerini, adları, Transform'ları, hiyerarşiyi, geçersiz sürümleri, cycle'ları ve desteklenmeyen bileşenleri test eder. `StratiumEngine.Graphics.Camera.Tests`; kamera projection'ını ve geçersiz viewport/kamera girdilerini kapsar. 3D renderer demosu Vulkan üzerinde kamera kullanan `Engine::BeginFrame`, viewport çizimini ve aynı-pass overlay callback'ini çalıştırır.
-
-Bu değişiklik editör için çalışma zamanı bağlantı noktalarını hazırlar; gömülü viewport'un tamamlandığı anlamına gelmez. Dear ImGui henüz eklenmemiştir ve sahne biçimi render edilebilir asset referanslarını veya Physics bileşenlerini henüz serileştirmez. Bunlar açıkça sonraki aşamanın işleridir.
+Texture/sprite çizimi, batching, Physics component kalıcılığı, gelişmiş asset import ve hot reload kapsam dışıdır; gerektiğinde ayrı sürümlerde eklenmelidir.

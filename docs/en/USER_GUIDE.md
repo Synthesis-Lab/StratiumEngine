@@ -145,17 +145,17 @@ engine.GetRenderer().DestroyMesh(mesh);
 engine.Shutdown();
 ```
 
-When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` draws visible meshes automatically. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`. There is no camera component yet, so the World matrix is used as MVP with identity view/projection. Cameras, materials, and indexed geometry are not implemented yet.
+When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` automatically draws visible 3D meshes. Build a viewport-aware view-projection matrix with `Graphics::PerspectiveCamera::BuildViewProjection()` and use the `BeginFrame(view_projection, viewport)` overload. The camera system is foundational; materials and indexed geometry are not implemented yet. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`.
 
 The perspective 3D validation example is the `StratiumEngine.3D.Demo` target. It verifies the Vulkan backend, sets up camera matrices in the application, draws a rotating colored cube via `DrawMesh()`, and renders an ECS triangle through the automatic `MeshRender` path. See [Building and testing](BUILDING.md) for run commands.
 
-`Graphics::PerspectiveCamera::BuildViewProjection()` derives aspect ratio from drawable-pixel viewport dimensions. For editor-style rendering, `Engine::BeginFrame(view_projection, viewport)` draws visible ECS meshes into that drawable-pixel viewport. `Renderer::RenderOverlay()` invokes an overlay backend such as Dear ImGui on the active SDL_GPU render pass; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()`, and `GetSwapchainFormat()` provide integration points. SDL GPU command-buffer/render-pass pointers are valid only during the callback and active frame. See [Editor integration foundation](EDITOR_PREPARATION.md) for call order and high-DPI notes.
-
 `MeshHandle` is generation-checked and non-owning ECS references can be checked with `Renderer::IsMeshValid()`. Renderer owns mesh resources; `DestroyMesh()` cannot be called during a frame. `MeshRender` does not own its handle.
+
+`Graphics::PerspectiveCamera::BuildViewProjection()` derives aspect ratio from drawable-pixel viewport dimensions. For editor-style rendering, `Engine::BeginFrame(view_projection, viewport)` draws visible ECS meshes into that drawable-pixel viewport. `Renderer::RenderOverlay()` invokes an overlay backend such as Dear ImGui on the active SDL_GPU render pass; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()`, and `GetSwapchainFormat()` provide integration points. SDL GPU command-buffer/render-pass pointers are valid only during the callback and active frame. See [Editor integration foundation](EDITOR_PREPARATION.md) for call order and high-DPI notes.
 
 ### 2D pipeline
 
-The SDL_GPU renderer also provides a 2D pipeline on the Vulkan backend, with alpha blending and depth testing disabled. Create 2D meshes from `Vertex2D` data outside a frame; vertex colors are RGBA. The application supplies the projection matrix. This example uses pixel coordinates with the origin at the top-left:
+The SDL_GPU renderer also provides a 2D pipeline on the Vulkan backend, with alpha blending and depth testing disabled. Create 2D meshes from `Vertex2D` data outside a frame; vertex colors are RGBA. Use `DrawMesh2D()` for individual draws or attach `MeshRender2D` to World entities for layered ECS rendering. `Engine::BeginFrame2D(view_projection, viewport)` updates Transforms and draws visible 2D entities in layer order. `OrthographicCamera` builds a view-projection matrix from pixel-space camera bounds while preserving the viewport aspect ratio:
 
 ```cpp
 #include <glm/ext/matrix_clip_space.hpp>
@@ -166,18 +166,30 @@ const Stratium::Graphics::Vertex2D triangle_2d[] = {
     {{160.0f, 220.0f}, {0.1f, 0.1f, 1.0f, 0.7f}},
 };
 auto mesh_2d = engine.GetRenderer().CreateMesh2D(triangle_2d);
-const glm::mat4 projection = glm::ortho(
-    0.0f, static_cast<float>(window_width),
-    0.0f, static_cast<float>(window_height));
+auto& world = engine.GetWorld();
+const auto entity_2d = world.CreateEntity("Colored triangle");
+world.AddTransform(entity_2d).SetLocalPosition({160.0f, 160.0f, 0.0f});
+world.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+    entity_2d, Stratium::Graphics::MeshRender2D{mesh_2d, 0, true});
 
-if (engine.BeginFrame() == Stratium::Graphics::FrameResult::Ready) {
-    engine.GetRenderer().DrawMesh2D(mesh_2d, projection);
+Stratium::Graphics::OrthographicCamera camera_2d;
+camera_2d.right = static_cast<float>(window_width);
+camera_2d.bottom = static_cast<float>(window_height);
+glm::mat4 view_projection{1.0f};
+if (!camera_2d.BuildViewProjection(window_width, window_height, view_projection)) {
+    // Handle invalid viewport or camera settings.
+}
+
+if (engine.BeginFrame2D(
+        view_projection,
+        {0.0f, 0.0f, static_cast<float>(window_width),
+         static_cast<float>(window_height)}) == Stratium::Graphics::FrameResult::Ready) {
     engine.EndFrame();
 }
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-`Engine::BeginFrame()` draws existing 3D World `MeshRender` components first; subsequent 2D draws within the frame overlay them. Textures/sprites, batching, an automatic 2D camera, and an ECS sprite component are not implemented yet. 2D shaders are compiled to Vulkan SPIR-V with `glslc` or loaded from the checked-in precompiled files.
+Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. Textures/sprites, batching, and texture import are not implemented yet. 2D shaders are compiled to Vulkan SPIR-V with `glslc` or loaded from the checked-in precompiled files.
 
 If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
@@ -301,7 +313,7 @@ assets.Shutdown();
 
 Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. `Engine` owns an AssetManager and shuts it down with the Engine; explicitly initialize the project asset root using `engine.GetAssets().Initialize(config)`. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
 
-`SceneSerializer` v1 stores names, local Transform values, and parent links in a versioned file. Each entity must have a Transform. Physics bodies, `MeshRender` GPU handles, and custom ECS component pools are not supported in v1; serialization reports these rather than silently dropping them.
+`SceneSerializer` v2 stores names, local Transform values, parent links, visibility/layer settings, and stable `asset_id` references for 2D/3D renderables. GPU `MeshHandle` values are not written to disk; after loading, the application must resolve asset IDs to GPU meshes and bind the resulting handles to the components. Each entity must have a Transform. Transform-only v1 files remain readable. Physics bodies and custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
 
 ## 11. Lua scripting
 

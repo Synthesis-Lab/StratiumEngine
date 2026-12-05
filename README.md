@@ -5,13 +5,13 @@
 </p>
 
 <p align="center">
-  <strong>Strateji oyunları için modüler bir 3D oyun motoru.</strong><br>
-  <em>A modular 3D game engine for strategy games.</em>
+  <strong>2D ve 3D strateji oyunları için modüler bir oyun motoru.</strong><br>
+  <em>An early-stage modular 2D and 3D game engine for strategy games.</em>
 </p>
 
 <p align="center">
   <a href="CMakeLists.txt"><img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20"></a>
-  <a href="docs/BUILDING.md"><img src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white" alt="Windows"></a>
+  <a href="docs/BUILDING.md"><img src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows" alt="Windows"></a>
   <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-7C3AED" alt="MIT License"></a>
 </p>
 
@@ -31,58 +31,58 @@
 
 ## Türkçe
 
-Stratium Engine, C++20 ile geliştirilen; strateji ve gerçek zamanlı strateji oyunlarına odaklanan açık kaynaklı, modüler bir 3D oyun motorudur. Proje MIT lisansı altında sunulur ve şu anda Windows üzerinde geliştirilmektedir.
+Stratium Engine, C++20 ile geliştirilen; **2D ve 3D oyun geliştirmeyi hedefleyen**, strateji ve gerçek zamanlı strateji oyunlarına odaklı açık kaynaklı bir oyun motorudur. MIT lisanslıdır ve şu anda Windows üzerinde erken geliştirme aşamasındadır.
 
-> **Geliştirme aşamasında:** Motorun sistemleri aktif olarak geliştiriliyor. Aşağıdaki teknoloji temeli, tamamlanmış bir ürün veya tüm yol haritası hedeflerinin karşılandığı anlamına gelmez.
+> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temellerine ve örneklerine sahiptir; henüz tamamlanmış veya üretime hazır bir oyun motoru değildir. 2D ve 3D iş akışları gelişmeye devam ediyor, editör henüz geliştirilmemiştir.
 
-### Teknoloji temeli
+### 2D ve 3D temelleri
 
-| Alan | Mevcut temel |
+| Alan | Mevcut durum |
 | --- | --- |
-| **Core ve World** | ECS tabanlı temel sistemler |
-| **Grafik** | SDL_GPU ile 2D/3D pipeline'ları; Vulkan backend'i |
-| **Girdi** | SDL3 |
-| **Fizik** | 3D için Jolt Physics, 2D için Box2D |
-| **Ses** | miniaudio |
-| **Asset'ler ve scripting** | Dosya tabanlı asset yönetimi, sol2 üzerinden Lua |
+| **2D grafik** | SDL_GPU/Vulkan tabanlı renkli mesh çizimi, alfa karıştırma, orthographic camera ve ECS Transform/layer üzerinden 2D mesh çizimi |
+| **2D fizik** | Box2D rigid body'leri ve World/Transform senkronizasyonu |
+| **3D grafik** | SDL_GPU/Vulkan mesh pipeline'ı, perspektif kamera ve ECS `MeshRender` çizimi |
+| **3D fizik** | Jolt Physics ve World/Transform senkronizasyonu |
+| **Ortak sistemler** | C++20 Core, ECS, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 tabanlı Lua scripting |
 
-### Başlangıç
+Texture/sprite, batching, tam asset import/persistence ve editör iş akışları henüz tamamlanmış özellikler değildir. Ayrıntılar ve sınırlamalar [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
 
-Windows geliştirme ortamını hazırlamak, motoru derlemek ve testleri çalıştırmak için **[Derleme ve test kılavuzuna](docs/BUILDING.md)** göz atın. CMake preset'leri, araç gereksinimleri ve Lua backend seçenekleri kılavuzda açıklanmıştır.
+### Başlangıç ve proje rehberi
 
-### Proje rehberi
+Windows geliştirme ortamını hazırlamak, motoru derlemek ve 2D/3D demoları çalıştırmak için **[Derleme ve test kılavuzuna](docs/BUILDING.md)** göz atın.
 
 - [Dokümantasyon dizini](docs/README.md)
 - [Öğrenme rehberi ve kullanım kılavuzu](docs/USER_GUIDE.md)
 - [Yol haritası](docs/ROADMAP.md)
+- [Editör hazırlık durumu](docs/EDITOR_PREPARATION.md)
 - [Katkı ve işbirliği rehberi](docs/CONTRIBUTING.md)
 - [MIT lisansı](LICENSE.txt)
 
 ## English
 
-Stratium Engine is an open-source, modular 3D game engine written in C++20, focused on strategy and real-time strategy games. It is available under the MIT license and is currently developed for Windows.
+Stratium Engine is an open-source C++20 game engine **targeting both 2D and 3D game development**, with a focus on strategy and real-time strategy games. It is MIT-licensed and currently in early development for Windows.
 
-> **Under active development:** The engine's systems are still evolving. The technology foundation below does not imply a finished product or completion of every roadmap item.
+> **Status:** The engine has runnable 2D and 3D rendering/physics foundations and demos; it is not a finished or production-ready game engine. Both workflows are still evolving, and the editor has not been built yet.
 
-### Technology foundation
+### 2D and 3D foundations
 
-| Area | Current foundation |
+| Area | Current status |
 | --- | --- |
-| **Core and World** | ECS-based foundational systems |
-| **Graphics** | 2D/3D pipelines with SDL_GPU; Vulkan backend |
-| **Input** | SDL3 |
-| **Physics** | Jolt Physics for 3D, Box2D for 2D |
-| **Audio** | miniaudio |
-| **Assets and scripting** | File-based asset management, Lua through sol2 |
+| **2D graphics** | SDL_GPU/Vulkan colored-mesh rendering, alpha blending, orthographic camera, and ECS Transform/layer-driven 2D mesh drawing |
+| **2D physics** | Box2D rigid bodies with World/Transform synchronization |
+| **3D graphics** | SDL_GPU/Vulkan mesh pipeline, perspective camera, and ECS `MeshRender` drawing |
+| **3D physics** | Jolt Physics with World/Transform synchronization |
+| **Shared systems** | C++20 Core, ECS, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
 
-### Getting started
+Textures/sprites, batching, complete asset import/persistence, and editor workflows are not finished features. See the [user guide](docs/en/USER_GUIDE.md) and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
 
-For Windows setup, build instructions, and tests, see the **[Building and testing guide](docs/en/BUILDING.md)**. It covers CMake presets, required tools, and Lua backend options.
+### Getting started and project guides
 
-### Project guides
+For Windows setup, build instructions, and runnable 2D/3D demos, see the **[Building and testing guide](docs/en/BUILDING.md)**.
 
 - [Documentation index](docs/README.md)
 - [Learning and user guide](docs/en/USER_GUIDE.md)
 - [Roadmap](docs/en/ROADMAP.md)
+- [Editor preparation status](docs/en/EDITOR_PREPARATION.md)
 - [Contributing and collaboration guide](docs/en/CONTRIBUTING.md)
 - [MIT license](LICENSE.txt)

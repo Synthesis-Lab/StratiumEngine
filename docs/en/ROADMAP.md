@@ -1,55 +1,53 @@
 # Stratium Engine roadmap
 
-Stratium Engine is a modular C++20 3D game engine focused on strategy and real-time strategy games. This roadmap summarizes the current foundations and future development goals. The order indicates current priorities, not guaranteed delivery dates; scope and priorities may change.
+Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game development, focused on strategy and real-time strategy games. This roadmap summarizes early foundations and future goals; it is not a claim of a finished product.
 
 ## Completed foundations
 
 - **Core and World:** Engine lifecycle, ECS Registry ownership, and entity management.
 - **Transforms:** Local/world transforms, parent-child hierarchies, and world-matrix updates.
 - **Timing:** Fixed timestep, frame-delta clamping, fixed/update callbacks, and Physics stepping.
-- **Graphics:** Initial SDL_GPU 3D mesh drawing and synchronization of World `MeshRender` components.
+- **3D graphics:** SDL_GPU/Vulkan mesh rendering, perspective camera/viewport, and World `MeshRender` synchronization.
 - **Physics:** Jolt integration and synchronization of static, dynamic, and kinematic bodies with Transforms.
-- **Initial 2D foundation:** An SDL_GPU Vulkan 2D mesh pipeline with color/alpha support, a fixed-step Box2D world, and dynamic body-to-Transform synchronization.
+- **2D graphics:** SDL_GPU/Vulkan colored-mesh pipeline, alpha blending, orthographic camera, and ECS `MeshRender2D`/Transform/layer rendering.
+- **2D physics:** A fixed-step Box2D world with body-to-Transform synchronization.
 - **Audio and Input:** Audio playback with miniaudio; keyboard, mouse, and event processing with SDL3.
 - **Initial asset infrastructure:** Root-restricted file loading, in-memory cache, and generation-checked handles.
 - **Initial scripting infrastructure:** LuaJIT/Lua 5.4 runtime selection through sol2, basic World/Transform bindings, and restricted standard-library access.
-- **Editor runtime preparation:** named entities, versioned Transform/hierarchy scenes, Engine Play/Pause, viewport-aware camera/mesh rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
+- **Editor runtime foundation:** named entities, versioned Transform/hierarchy scenes and stable mesh asset IDs, Engine Play/Pause, 2D/3D viewport rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
 
-These are initial usable building blocks, not a claim that the engine is a complete game/editor workflow or production-ready.
+These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
 
 ## Next development goals
 
-### 1. Integrate asset management into engine workflows
+### 1. Complete editor-facing runtime and content contracts
 
-- Make the Asset Manager accessible through the Engine/application lifecycle.
-- Define asset identity, type, and lifecycle rules; extend error reporting and test coverage.
-- Define loading and release of Graphics textures, shaders, and meshes.
-- Connect Audio resources to asset management.
-- Evaluate streaming and asynchronous loading based on content size and use cases.
+- Validate Dear ImGui's SDL3/SDL_GPU backend in a separate editor target.
+- Resolve stable 2D/3D mesh asset IDs to Renderer resources and restore handles after scene loading.
+- Decide whether Physics components are persisted and define behavior for unsupported data.
+- Complete tests for scene persistence, renderer resource ownership, resize/DPI, and World lifecycle.
 
-### 2. Improve the visual workflow
+### 2. Improve 2D and 3D visual workflows
 
-- Add camera and view/projection matrices.
-- Connect mesh data, materials, and textures to renderer resources.
-- Define ownership and cleanup rules for asset and renderer resources.
-- Evaluate frame interpolation and visibility/culling needs.
-- Add 2D textures/sprites, batching, and camera support on top of the initial pipeline.
+- Add 2D textures/sprites, batching, and texture-backed ECS rendering.
+- Develop 3D materials, textures, and indexed geometry.
+- Build reliable loading/reopening workflows for 2D/3D assets and release GPU resources safely.
+- Measure frame interpolation, visibility/culling, and large-scene performance.
 
-### 3. Prepare Lua scripting for game development
+### 3. Editor and content-authoring tools
+
+- Build the Windows Dear ImGui editor application.
+- Connect 2D/3D viewport modes, World/entity hierarchy, and Transform editing.
+- Validate scene save/load, Play/Pause, and error/output workflows end-to-end.
+- Add asset inspection and placement workflows.
+
+### 4. Prepare Lua scripting for game development
 
 - Add script component/instance lifecycle and controlled World integration.
 - Add game callbacks such as `OnCreate`, `OnUpdate`, and `OnDestroy`.
 - Design safe/deferred handling of structural ECS changes requested by scripts.
 - Define and test the supported common script API across LuaJIT and Lua 5.4.
 - Measure memory usage, error reporting, and script execution budgets before addressing them.
-
-### 4. Editor and content-authoring tools
-
-- Create a Dear ImGui editor foundation.
-- Edit the World/entity hierarchy and Transforms.
-- Extend scene serialization beyond v1 for renderable asset references and Physics settings.
-- Inspect assets and place them in scene content.
-- Add basic run, pause, and error/output workflows.
 
 ### 5. Engine infrastructure and platform scope
 
@@ -66,7 +64,7 @@ These are initial usable building blocks, not a claim that the engine is a compl
 - Linux and macOS support; research Vulkan/MoltenVK for the macOS graphics path.
 - Mobile support if requirements and use cases justify it.
 
-Consoles, Web, DirectX, and Metal are outside the current target scope. Jolt will be used for 3D physics and Box2D for 2D; writing custom physics engines is not planned.
+Consoles, Web, DirectX, and Metal are outside the current target scope. Jolt will be used for 3D physics and Box2D for 2D; writing custom physics engines is not planned. Having both 2D and 3D pipelines does not imply feature parity or equal production maturity.
 
 ## Roadmap notes
 

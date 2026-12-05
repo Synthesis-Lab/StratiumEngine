@@ -21,3 +21,14 @@ add_executable(StratiumEngine.3D.Physics.Demo
 )
 target_link_libraries(StratiumEngine.3D.Physics.Demo PRIVATE Stratium::Core)
 stratium_copy_mingw_runtime(StratiumEngine.3D.Physics.Demo)
+
+if(STRATIUM_BUILD_EDITOR_BACKEND_DEMO)
+    add_executable(StratiumEngine.Editor.Backend.Demo
+        EditorBackendDemo.cpp
+    )
+    target_link_libraries(StratiumEngine.Editor.Backend.Demo PRIVATE
+        Stratium::Core
+        StratiumDearImGui
+    )
+    stratium_copy_mingw_runtime(StratiumEngine.Editor.Backend.Demo)
+endif()

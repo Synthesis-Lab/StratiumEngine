@@ -1,5 +1,6 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -36,7 +37,7 @@ namespace {
         std::string error;
         Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
             "valid World should serialize");
-        Check(serialized.find("STRATIUM_SCENE 1") == 0,
+        Check(serialized.find("STRATIUM_SCENE 2") == 0,
             "scene file should contain the format identifier and version");
 
         Stratium::World target;
@@ -112,8 +113,18 @@ namespace {
         std::string error;
         Check(!Stratium::SceneSerializer::Serialize(world, serialized, error),
             "scene v1 must reject non-serializable GPU handles");
-        Check(error.find("GPU mesh") != std::string::npos,
-            "unsupported components should be named in the error");
+        Check(error.find("stable asset ID") != std::string::npos,
+            "renderables without stable asset IDs should be rejected");
+
+        Stratium::World physics_world;
+        const auto physics_entity = physics_world.CreateEntity("Physics");
+        physics_world.AddTransform(physics_entity);
+        physics_world.GetRegistry().Emplace<Stratium::RigidBody2D>(physics_entity);
+        Check(!Stratium::SceneSerializer::Serialize(
+                physics_world, serialized, error),
+            "scene v2 must reject unsupported Physics components");
+        Check(error.find("Physics") != std::string::npos,
+            "unsupported Physics components should produce an explicit error");
 
         Stratium::World custom_world;
         const auto custom_entity = custom_world.CreateEntity("Custom");
@@ -123,6 +134,55 @@ namespace {
             "unknown ECS component pools must not be silently omitted");
         Check(error.find("custom ECS") != std::string::npos,
             "unsupported custom components should produce an explicit error");
+    }
+
+    void TestRenderableAssetReferencesRoundTrip()
+    {
+        Stratium::World source;
+        const auto entity = source.CreateEntity("Renderable");
+        source.AddTransform(entity).SetLocalPosition({3.0f, 4.0f, 0.0f});
+        source.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
+            entity,
+            Stratium::Graphics::MeshRender{{7, 2}, false, "mesh:unit-cube"});
+        source.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+            entity,
+            Stratium::Graphics::MeshRender2D{
+                {9, 3}, 12, true, "mesh:ui-panel"});
+
+        std::string serialized;
+        std::string error;
+        Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
+            "renderable components with stable IDs should serialize");
+        Stratium::World loaded;
+        Check(Stratium::SceneSerializer::Deserialize(loaded, serialized, error),
+            "2D and 3D asset references should deserialize");
+        const auto loaded_entity = loaded.GetRegistry().GetAliveEntities().front();
+        const auto& mesh_3d =
+            loaded.GetRegistry().Get<Stratium::Graphics::MeshRender>(loaded_entity);
+        const auto& mesh_2d =
+            loaded.GetRegistry().Get<Stratium::Graphics::MeshRender2D>(loaded_entity);
+        Check(mesh_3d.asset_id == "mesh:unit-cube" && !mesh_3d.visible,
+            "3D stable asset ID and visibility should round-trip");
+        Check(!mesh_3d.mesh,
+            "GPU mesh handles must not be persisted in the scene file");
+        Check(mesh_2d.asset_id == "mesh:ui-panel" && mesh_2d.layer == 12 &&
+              mesh_2d.visible,
+            "2D stable asset ID, layer, and visibility should round-trip");
+        Check(!mesh_2d.mesh,
+            "2D GPU mesh handles must not be persisted in the scene file");
+    }
+
+    void TestVersionOneSceneCompatibility()
+    {
+        const std::string version_one =
+            "STRATIUM_SCENE 1\nentities 1\n"
+            "entity 0 \"Legacy\" 0 0 0 0 0 0 1 1 1 1 -1\n";
+        Stratium::World world;
+        std::string error;
+        Check(Stratium::SceneSerializer::Deserialize(world, version_one, error),
+            "version one Transform-only scenes should remain loadable");
+        Check(world.EntityCount() == 1,
+            "legacy scenes should restore their entity");
     }
 
     void TestSaveAndLoadFiles()
@@ -163,6 +223,8 @@ int main()
     TestSceneRoundTripAndHierarchy();
     TestInvalidScenesDoNotReplaceWorld();
     TestUnsupportedComponentsAreExplicit();
+    TestRenderableAssetReferencesRoundTrip();
+    TestVersionOneSceneCompatibility();
     TestSaveAndLoadFiles();
     std::cout << "Scene serializer tests passed.\n";
     return EXIT_SUCCESS;
