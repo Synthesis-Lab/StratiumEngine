@@ -13,6 +13,7 @@ Stratium Engine, C++20 ile geliştirilen, strateji ve gerçek zamanlı strateji 
 - **Audio ve Input:** miniaudio ile ses oynatma; SDL3 ile klavye, fare ve olay işleme.
 - **Assets başlangıç altyapısı:** Asset kök dizininden güvenli dosya yükleme, bellek içi cache ve generation-checked handle'lar.
 - **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
+- **Editör runtime hazırlığı:** isimli entity'ler, sürümlü Transform/hiyerarşi sahne formatı, Engine Play/Pause, viewport-aware kamera/mesh çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
 
 Bu maddeler motorun ilk uygulanabilir yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretim için tamamlanmış bir motor anlamına gelmez.
 
@@ -46,6 +47,7 @@ Bu maddeler motorun ilk uygulanabilir yapı taşlarını ifade eder; tam özelli
 
 - Dear ImGui tabanlı editör iskeleti.
 - World/entity hiyerarşisi ve Transform düzenleme.
+- Scene v1 kapsamı dışında kalan renderable asset referansları ve Physics ayarları için scene formatını genişletme.
 - Asset'leri inceleme ve sahne içeriğine yerleştirme.
 - Oyun çalıştırma, duraklatma ve temel hata/çıktı görüntüleme iş akışı.
 

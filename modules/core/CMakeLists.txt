@@ -1,13 +1,16 @@
 add_library(StratiumEngine.Core STATIC
     src/Engine.cpp
     src/Logging/Logger.cpp
+    src/SceneSerializer.cpp
     src/World.cpp
     include/StratiumEngine/Core/Config.hpp
     include/StratiumEngine/Core/Core.hpp
     include/StratiumEngine/Core/Engine.hpp
+    include/StratiumEngine/Core/EntityName.hpp
     include/StratiumEngine/Core/FixedStepClock.hpp
     include/StratiumEngine/Core/RigidBody.hpp
     include/StratiumEngine/Core/RigidBody2D.hpp
+    include/StratiumEngine/Core/SceneSerializer.hpp
     include/StratiumEngine/Core/Types.hpp
     include/StratiumEngine/Core/Transform.hpp
     include/StratiumEngine/Core/World.hpp
@@ -27,6 +30,7 @@ target_compile_definitions(StratiumEngine.Core PUBLIC
 
 target_link_libraries(StratiumEngine.Core PUBLIC
     Stratium::Audio
+    Stratium::Assets
     Stratium::Graphics
     Stratium::Input
     Stratium::Physics
@@ -49,4 +53,12 @@ if(BUILD_TESTING)
     target_link_libraries(StratiumEngine.Core.Timing.Tests PRIVATE Stratium::Core)
     stratium_copy_mingw_runtime(StratiumEngine.Core.Timing.Tests)
     add_test(NAME StratiumEngine.Core.Timing.Tests COMMAND StratiumEngine.Core.Timing.Tests)
+
+    add_executable(StratiumEngine.Core.Scene.Tests
+        tests/SceneSerializerTests.cpp
+    )
+    target_link_libraries(StratiumEngine.Core.Scene.Tests PRIVATE Stratium::Core)
+    stratium_copy_mingw_runtime(StratiumEngine.Core.Scene.Tests)
+    add_test(NAME StratiumEngine.Core.Scene.Tests
+        COMMAND StratiumEngine.Core.Scene.Tests)
 endif()

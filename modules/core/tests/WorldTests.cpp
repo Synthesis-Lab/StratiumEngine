@@ -321,6 +321,29 @@ namespace {
         physics_3d.Shutdown();
     }
 
+    void TestClearReleasesWorldPhysicsBodies()
+    {
+        Stratium::Physics::PhysicsWorld physics;
+        Check(physics.Initialize(), "3D physics should initialize for World::Clear test");
+
+        Stratium::World world;
+        Check(world.AttachPhysicsWorld(physics), "World should attach the 3D physics system");
+        const auto entity = world.CreateEntity("Clear me");
+        world.AddTransform(entity).SetLocalPosition({0.0f, 3.0f, 0.0f});
+        Stratium::Physics::BodySettings settings;
+        settings.motion = Stratium::Physics::BodyMotion::Dynamic;
+        const auto* rigid_body = world.AddRigidBody(entity, settings);
+        Check(rigid_body != nullptr, "World should create a body before clearing");
+        const auto handle = rigid_body->GetHandle();
+        Check(physics.GetBodyState(handle).has_value(), "body should exist before clearing");
+        Check(world.Clear(), "World::Clear should remove every entity");
+        Check(world.EntityCount() == 0, "World::Clear should empty the registry");
+        Check(!physics.GetBodyState(handle),
+            "World::Clear should release World-owned physics bodies");
+        Check(world.DetachPhysicsWorld(), "World should detach after clearing");
+        physics.Shutdown();
+    }
+
 } // namespace
 
 int main()
@@ -330,6 +353,7 @@ int main()
     TestMeshRenderComponentLifecycle();
     TestPhysicsTransformSynchronization();
     TestPhysics2DTransformSynchronization();
+    TestClearReleasesWorldPhysicsBodies();
     std::cout << "World tests passed.\n";
     return EXIT_SUCCESS;
 }

@@ -19,9 +19,14 @@ namespace Stratium {
         DetachPhysics2DWorld();
     }
 
-    ECS::Entity World::CreateEntity()
+    ECS::Entity World::CreateEntity(std::string name)
     {
-        return m_registry.CreateEntity();
+        const auto entity = m_registry.CreateEntity();
+        if (name.empty()) {
+            name = "Entity " + std::to_string(entity.index);
+        }
+        m_registry.Emplace<EntityName>(entity, EntityName{std::move(name)});
+        return entity;
     }
 
     bool World::DestroyEntity(ECS::Entity entity)
@@ -64,6 +69,24 @@ namespace Stratium {
         return destroyed;
     }
 
+    bool World::Clear()
+    {
+        if (m_registry.IsIterating()) {
+            m_last_error = "World cannot be cleared during component iteration.";
+            return false;
+        }
+        for (const auto entity : m_registry.GetAliveEntities()) {
+            if (!DestroyEntity(entity)) {
+                if (m_last_error.empty()) {
+                    m_last_error = "Could not destroy every entity while clearing World.";
+                }
+                return false;
+            }
+        }
+        m_last_error.clear();
+        return true;
+    }
+
     bool World::IsAlive(ECS::Entity entity) const noexcept
     {
         return m_registry.IsAlive(entity);
@@ -72,6 +95,27 @@ namespace Stratium {
     std::size_t World::EntityCount() const noexcept
     {
         return m_registry.EntityCount();
+    }
+
+    bool World::SetEntityName(ECS::Entity entity, std::string name)
+    {
+        if (!IsAlive(entity) || name.empty()) {
+            m_last_error = "Entity name requires a live entity and a non-empty name.";
+            return false;
+        }
+        if (auto* entity_name = m_registry.TryGet<EntityName>(entity)) {
+            entity_name->value = std::move(name);
+        } else {
+            m_registry.Emplace<EntityName>(entity, EntityName{std::move(name)});
+        }
+        m_last_error.clear();
+        return true;
+    }
+
+    std::string_view World::GetEntityName(ECS::Entity entity) const noexcept
+    {
+        const auto* name = m_registry.TryGet<EntityName>(entity);
+        return name ? std::string_view{name->value} : std::string_view{};
     }
 
     Transform& World::AddTransform(ECS::Entity entity)

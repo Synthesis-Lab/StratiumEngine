@@ -5,7 +5,11 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_video.h>
+
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -33,7 +37,10 @@ namespace Stratium::Graphics {
     };
 
     struct MeshHandle {
-        std::uint32_t index = 0xFFFFFFFFu;
+        static constexpr std::uint32_t InvalidIndex = 0xFFFFFFFFu;
+
+        std::uint32_t index = InvalidIndex;
+        std::uint32_t generation = 0;
 
         explicit operator bool() const
         {
@@ -45,6 +52,13 @@ namespace Stratium::Graphics {
         Ready,
         Skipped,
         Error
+    };
+
+    struct Viewport {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
     };
 
     class Renderer {
@@ -59,9 +73,14 @@ namespace Stratium::Graphics {
 
         bool Initialize(const RendererConfig& config = {});
         FrameResult BeginFrame();
+        bool SetViewport(const Viewport& viewport);
+        bool ResetViewport();
+        bool RenderOverlay(
+            const std::function<bool(SDL_GPUCommandBuffer*, SDL_GPURenderPass*)>& render_callback);
         MeshHandle CreateMesh(std::span<const Vertex3D> vertices);
         MeshHandle CreateMesh2D(std::span<const Vertex2D> vertices);
         bool DestroyMesh(MeshHandle mesh);
+        bool IsMeshValid(MeshHandle mesh) const noexcept;
         bool DrawMesh(MeshHandle mesh, const glm::mat4& model_view_projection);
         bool DrawMesh2D(MeshHandle mesh, const glm::mat4& projection);
         bool EndFrame();
@@ -69,6 +88,10 @@ namespace Stratium::Graphics {
 
         bool IsInitialized() const;
         std::uint32_t GetWindowID() const;
+        SDL_Window* GetNativeWindow() const noexcept;
+        SDL_GPUDevice* GetNativeDevice() const noexcept;
+        SDL_GPUTextureFormat GetSwapchainFormat() const noexcept;
+        bool GetDrawableSize(std::uint32_t& width, std::uint32_t& height) const noexcept;
         const std::string& GetLastError() const;
         const std::string& GetGPUDriverName() const;
         void SetClearColor(const glm::vec4& color);

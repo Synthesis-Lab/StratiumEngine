@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <vector>
@@ -31,6 +32,7 @@ namespace Stratium::Graphics {
             SDL_GPUBuffer* vertex_buffer = nullptr;
             Uint32 vertex_count = 0;
             bool is_2d = false;
+            std::uint32_t generation = 1;
         };
 
         SDL_Window* window = nullptr;
@@ -42,6 +44,7 @@ namespace Stratium::Graphics {
         SDL_GPUGraphicsPipeline* pipeline_3d = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_2d = nullptr;
         std::vector<Mesh> meshes;
+        std::vector<std::uint32_t> free_mesh_indices;
         std::string last_error;
         std::string gpu_driver_name;
         glm::vec4 clear_color{0.08f, 0.10f, 0.14f, 1.0f};
@@ -49,6 +52,7 @@ namespace Stratium::Graphics {
         Uint32 depth_height = 0;
         Uint32 frame_width = 0;
         Uint32 frame_height = 0;
+        Viewport current_viewport;
         bool sdl_video_initialized = false;
         bool window_claimed = false;
 
@@ -345,10 +349,25 @@ namespace Stratium::Graphics {
             }
             SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
 
-            const auto mesh_index = static_cast<std::uint32_t>(meshes.size());
-            meshes.push_back({vertex_buffer, vertex_count, is_2d});
+            std::uint32_t mesh_index;
+            if (free_mesh_indices.empty()) {
+                if (meshes.size() >= MeshHandle::InvalidIndex) {
+                    last_error = "Renderer mesh handle capacity has been exhausted.";
+                    SDL_ReleaseGPUBuffer(device, vertex_buffer);
+                    return {};
+                }
+                mesh_index = static_cast<std::uint32_t>(meshes.size());
+                meshes.emplace_back();
+            } else {
+                mesh_index = free_mesh_indices.back();
+                free_mesh_indices.pop_back();
+            }
+            auto& mesh = meshes[mesh_index];
+            mesh.vertex_buffer = vertex_buffer;
+            mesh.vertex_count = vertex_count;
+            mesh.is_2d = is_2d;
             last_error.clear();
-            return {mesh_index};
+            return {mesh_index, mesh.generation};
         }
 
         bool EnsureDepthTexture(Uint32 width, Uint32 height)
@@ -384,13 +403,21 @@ namespace Stratium::Graphics {
 
         void ReleaseMeshes()
         {
-            for (Mesh& mesh : meshes) {
+            free_mesh_indices.clear();
+            for (std::uint32_t index = 0; index < meshes.size(); ++index) {
+                Mesh& mesh = meshes[index];
                 if (mesh.vertex_buffer) {
                     SDL_ReleaseGPUBuffer(device, mesh.vertex_buffer);
                     mesh.vertex_buffer = nullptr;
                 }
+                mesh.vertex_count = 0;
+                mesh.is_2d = false;
+                ++mesh.generation;
+                if (mesh.generation == 0) {
+                    ++mesh.generation;
+                }
+                free_mesh_indices.push_back(index);
             }
-            meshes.clear();
         }
 
         void Cleanup()
@@ -632,7 +659,74 @@ namespace Stratium::Graphics {
         }
 
         m_impl->last_error.clear();
+        m_impl->current_viewport = {
+            0.0f,
+            0.0f,
+            static_cast<float>(width),
+            static_cast<float>(height)};
         return FrameResult::Ready;
+    }
+
+    bool Renderer::SetViewport(const Viewport& viewport)
+    {
+        if (!m_impl->render_pass || !m_impl->command_buffer ||
+            !std::isfinite(viewport.x) || !std::isfinite(viewport.y) ||
+            !std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
+            viewport.x < 0.0f || viewport.y < 0.0f ||
+            viewport.width <= 0.0f || viewport.height <= 0.0f ||
+            viewport.x + viewport.width > static_cast<float>(m_impl->frame_width) ||
+            viewport.y + viewport.height > static_cast<float>(m_impl->frame_height)) {
+            m_impl->last_error = "Viewport must be finite, positive, and inside the active frame.";
+            return false;
+        }
+        const SDL_GPUViewport gpu_viewport{
+            viewport.x,
+            viewport.y,
+            viewport.width,
+            viewport.height,
+            0.0f,
+            1.0f
+        };
+        SDL_SetGPUViewport(m_impl->render_pass, &gpu_viewport);
+        m_impl->current_viewport = viewport;
+        m_impl->last_error.clear();
+        return true;
+    }
+
+    bool Renderer::ResetViewport()
+    {
+        if (!m_impl || !m_impl->render_pass) {
+            if (m_impl) {
+                m_impl->last_error = "Viewport reset requires an active frame.";
+            }
+            return false;
+        }
+        return SetViewport({
+            0.0f,
+            0.0f,
+            static_cast<float>(m_impl->frame_width),
+            static_cast<float>(m_impl->frame_height)});
+    }
+
+    bool Renderer::RenderOverlay(
+        const std::function<bool(SDL_GPUCommandBuffer*, SDL_GPURenderPass*)>& render_callback)
+    {
+        if (!m_impl || !m_impl->command_buffer || !m_impl->render_pass) {
+            if (m_impl) {
+                m_impl->last_error = "Overlay rendering requires an active frame.";
+            }
+            return false;
+        }
+        if (!render_callback) {
+            m_impl->last_error = "Overlay rendering requires a valid callback.";
+            return false;
+        }
+        if (!render_callback(m_impl->command_buffer, m_impl->render_pass)) {
+            m_impl->last_error = "The overlay render callback reported a failure.";
+            return false;
+        }
+        m_impl->last_error.clear();
+        return true;
     }
 
     MeshHandle Renderer::CreateMesh(std::span<const Vertex3D> vertices)
@@ -671,17 +765,33 @@ namespace Stratium::Graphics {
     {
         if (!m_impl || m_impl->command_buffer || !mesh ||
             mesh.index >= m_impl->meshes.size() ||
-            !m_impl->meshes[mesh.index].vertex_buffer) {
+            !m_impl->meshes[mesh.index].vertex_buffer ||
+            m_impl->meshes[mesh.index].generation != mesh.generation) {
             if (m_impl) {
                 m_impl->last_error = "Invalid mesh handle or mesh destruction during a frame.";
             }
             return false;
         }
 
-        SDL_ReleaseGPUBuffer(m_impl->device, m_impl->meshes[mesh.index].vertex_buffer);
-        m_impl->meshes[mesh.index] = {};
+        auto& mesh_slot = m_impl->meshes[mesh.index];
+        SDL_ReleaseGPUBuffer(m_impl->device, mesh_slot.vertex_buffer);
+        mesh_slot.vertex_buffer = nullptr;
+        mesh_slot.vertex_count = 0;
+        mesh_slot.is_2d = false;
+        ++mesh_slot.generation;
+        if (mesh_slot.generation == 0) {
+            ++mesh_slot.generation;
+        }
+        m_impl->free_mesh_indices.push_back(mesh.index);
         m_impl->last_error.clear();
         return true;
+    }
+
+    bool Renderer::IsMeshValid(MeshHandle mesh) const noexcept
+    {
+        return m_impl && mesh && mesh.index < m_impl->meshes.size() &&
+               m_impl->meshes[mesh.index].vertex_buffer &&
+               m_impl->meshes[mesh.index].generation == mesh.generation;
     }
 
     bool Renderer::DrawMesh(
@@ -694,6 +804,7 @@ namespace Stratium::Graphics {
         }
         if (!mesh || mesh.index >= m_impl->meshes.size() ||
             !m_impl->meshes[mesh.index].vertex_buffer ||
+            m_impl->meshes[mesh.index].generation != mesh.generation ||
             m_impl->meshes[mesh.index].is_2d) {
             m_impl->last_error = "DrawMesh received an invalid mesh handle.";
             return false;
@@ -709,10 +820,10 @@ namespace Stratium::Graphics {
             static_cast<Uint32>(sizeof(model_view_projection))
         );
         const SDL_GPUViewport viewport{
-            0.0f,
-            0.0f,
-            static_cast<float>(m_impl->frame_width),
-            static_cast<float>(m_impl->frame_height),
+            m_impl->current_viewport.x,
+            m_impl->current_viewport.y,
+            m_impl->current_viewport.width,
+            m_impl->current_viewport.height,
             0.0f,
             1.0f
         };
@@ -730,6 +841,7 @@ namespace Stratium::Graphics {
         }
         if (!mesh || mesh.index >= m_impl->meshes.size() ||
             !m_impl->meshes[mesh.index].vertex_buffer ||
+            m_impl->meshes[mesh.index].generation != mesh.generation ||
             !m_impl->meshes[mesh.index].is_2d) {
             m_impl->last_error = "DrawMesh2D received an invalid 2D mesh handle.";
             return false;
@@ -745,10 +857,10 @@ namespace Stratium::Graphics {
             static_cast<Uint32>(sizeof(projection))
         );
         const SDL_GPUViewport viewport{
-            0.0f,
-            0.0f,
-            static_cast<float>(m_impl->frame_width),
-            static_cast<float>(m_impl->frame_height),
+            m_impl->current_viewport.x,
+            m_impl->current_viewport.y,
+            m_impl->current_viewport.width,
+            m_impl->current_viewport.height,
             0.0f,
             1.0f
         };
@@ -798,6 +910,44 @@ namespace Stratium::Graphics {
     std::uint32_t Renderer::GetWindowID() const
     {
         return IsInitialized() ? SDL_GetWindowID(m_impl->window) : 0;
+    }
+
+    SDL_Window* Renderer::GetNativeWindow() const noexcept
+    {
+        return m_impl ? m_impl->window : nullptr;
+    }
+
+    SDL_GPUDevice* Renderer::GetNativeDevice() const noexcept
+    {
+        return m_impl ? m_impl->device : nullptr;
+    }
+
+    SDL_GPUTextureFormat Renderer::GetSwapchainFormat() const noexcept
+    {
+        if (!m_impl || !m_impl->device || !m_impl->window) {
+            return SDL_GPU_TEXTUREFORMAT_INVALID;
+        }
+        return SDL_GetGPUSwapchainTextureFormat(m_impl->device, m_impl->window);
+    }
+
+    bool Renderer::GetDrawableSize(std::uint32_t& width, std::uint32_t& height) const noexcept
+    {
+        if (!m_impl || !m_impl->window) {
+            width = 0;
+            height = 0;
+            return false;
+        }
+        int drawable_width = 0;
+        int drawable_height = 0;
+        if (!SDL_GetWindowSizeInPixels(m_impl->window, &drawable_width, &drawable_height) ||
+            drawable_width <= 0 || drawable_height <= 0) {
+            width = 0;
+            height = 0;
+            return false;
+        }
+        width = static_cast<std::uint32_t>(drawable_width);
+        height = static_cast<std::uint32_t>(drawable_height);
+        return true;
     }
 
     const std::string& Renderer::GetLastError() const

@@ -2,12 +2,14 @@
 
 #include "StratiumEngine/Core/RigidBody.hpp"
 #include "StratiumEngine/Core/RigidBody2D.hpp"
+#include "StratiumEngine/Core/EntityName.hpp"
 #include "StratiumEngine/Core/Transform.hpp"
 #include "StratiumEngine/ECS/Registry.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace Stratium {
@@ -20,10 +22,13 @@ namespace Stratium {
     public:
         ~World();
 
-        ECS::Entity CreateEntity();
+        ECS::Entity CreateEntity(std::string name = {});
         bool DestroyEntity(ECS::Entity entity);
+        bool Clear();
         bool IsAlive(ECS::Entity entity) const noexcept;
         std::size_t EntityCount() const noexcept;
+        bool SetEntityName(ECS::Entity entity, std::string name);
+        std::string_view GetEntityName(ECS::Entity entity) const noexcept;
 
         Transform& AddTransform(ECS::Entity entity);
         Transform* TryGetTransform(ECS::Entity entity) noexcept;

@@ -39,6 +39,8 @@ const glm::mat4 world_matrix = world.TryGetTransform(entity)->GetWorldMatrix();
 
 Entity handle'ları generation kontrolü kullanır; silinen entity'nin eski handle'ı slot yeniden kullanıldığında geçerli hale gelmez. Parent silindiğinde çocuklar parent olmadan kalır ve local Transform değerlerini korur.
 
+Entity'ler hierarchy paneli için isimle oluşturulabilir; `World::SetEntityName()` ile yeniden adlandırılabilir ve `GetRegistry().GetAliveEntities()` ile canlı handle listesi alınabilir. `World::Clear()` tüm entity'leri siler ve World tarafından yönetilen Physics body'lerini serbest bırakır.
+
 ## 3. ECS
 
 ECS registry bağımsız olarak da kullanılabilir:
@@ -93,6 +95,8 @@ if (!engine.Tick(callbacks, &timing)) {
 
 Uzun frame'ler `max_frame_delta` ile sınırlanır; sabit adım sayısı `max_fixed_steps_per_frame` değerini aşmaz. `EngineTiming` atılan süreyi ve interpolation alpha değerini raporlar. `Tick()` kullanırken Physics'i ayrıca `StepPhysics()` ile ilerletmeyin. Alternatif olarak event, physics, frame başlatma ve frame bitirme adımları manuel yürütülebilir.
 
+Editör event entegrasyonu için `PollEvents(callback)` SDL event'lerini uygulama callback'ine aktarır. `SetPaused(true)` sabit ve değişken update callback'lerini ve Physics adımlarını durdurur, fakat pencerenin çizimine izin verir; tekrar devam ederken birikmiş süre sıfırlanır.
+
 ## 5. Girdi
 
 Her frame başında `PollEvents()` çağrısı SDL3 event kuyruğunu işler ve o frame'e ait geçici giriş durumlarını günceller:
@@ -144,6 +148,14 @@ engine.Shutdown();
 `Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür mesh'i otomatik çizer. Component, renderer'a ait `MeshHandle`'ı sahiplenmez; entity silmek GPU kaynağını serbest bırakmaz. Mesh'i `Renderer::DestroyMesh()` ile frame dışında serbest bırakın. Henüz kamera bileşeni bulunmadığından World matrisi MVP olarak kullanılır ve view/projection identity'dir. Kamera, materyal sistemi ve indeksli geometri henüz yoktur.
 
 Perspektifli 3D doğrulama örneği `StratiumEngine.3D.Demo` hedefidir. Örnek Vulkan backend'ini doğrular, kamera matrislerini uygulama tarafında kurar, renkli dönen küpü `DrawMesh()` ile ve bir ECS üçgenini otomatik `MeshRender` yolu ile çizer. Çalıştırma komutları [Derleme ve test](BUILDING.md) belgesindedir.
+
+`Graphics::PerspectiveCamera::BuildViewProjection()` viewport'un gerçek pixel ölçülerinden aspect ratio hesaplar. Editör tipi çizim için `Engine::BeginFrame(view_projection, viewport)` görünür ECS mesh'lerini verilen drawable-pixel viewport'una çizer. `Renderer::RenderOverlay()` aktif SDL_GPU render pass'i üzerinde Dear ImGui gibi bir overlay backend'inin çizim callback'ini çalıştırır; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend entegrasyonuna yardımcı olur. SDL GPU command buffer/render pass pointer'ları yalnızca callback ve aktif frame boyunca kullanılmalıdır. API sırası ve yüksek DPI notları [Editör entegrasyon temeli](EDITOR_PREPARATION.md) belgesindedir.
+
+`MeshHandle` generation kontrolü taşır; `Renderer::IsMeshValid()` ile non-owning ECS references doğrulanabilir. Renderer mesh kaynağının sahibidir; aktif frame sırasında `DestroyMesh()` çağrılamaz. `MeshRender` handle'ı owning değildir.
+
+`Graphics::PerspectiveCamera::BuildViewProjection()` viewport'un gerçek pixel ölçülerinden aspect ratio hesaplar. Editör tipi çizim için `Engine::BeginFrame(view_projection, viewport)` görünür ECS mesh'lerini verilen drawable-pixel viewport'una çizer. `Renderer::RenderOverlay()` aktif SDL_GPU render pass'i üzerinde Dear ImGui gibi bir overlay backend'inin çizim callback'ini çalıştırır; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend entegrasyonuna yardımcı olur. SDL GPU command buffer/render pass pointer'ları yalnızca callback ve aktif frame boyunca kullanılmalıdır. API sırası ve yüksek DPI notları [Editör entegrasyon temeli](EDITOR_PREPARATION.md) belgesindedir.
+
+`MeshHandle` generation kontrolü taşır; `Renderer::IsMeshValid()` ile non-owning ECS references doğrulanabilir. Renderer mesh kaynağının sahibidir; aktif frame sırasında `DestroyMesh()` çağrılamaz. `MeshRender` handle'ı owning değildir.
 
 ### 2D pipeline
 
@@ -291,7 +303,9 @@ if (script) {
 assets.Shutdown();
 ```
 
-Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedilir. Son referans `Unload()` ile bırakılınca içerik bellekten çıkar; slot tekrar kullanılınca generation değişir ve eski handle geçersiz kalır. Dosyalar şu an bütünüyle belleğe yüklenir. Asset Manager Engine tarafından otomatik sahiplenilmez; root dizinini uygulama başlangıcında açıkça verin. GPU/Audio importer'ları, streaming ve async yükleme henüz eklenmemiştir.
+Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedilir. Son referans `Unload()` ile bırakılınca içerik bellekten çıkar; slot tekrar kullanılınca generation değişir ve eski handle geçersiz kalır. Dosyalar şu an bütünüyle belleğe yüklenir. `Engine` bir AssetManager örneğinin sahibidir ve kapatırken onu temizler; proje asset root'unu `engine.GetAssets().Initialize(config)` ile açıkça başlatın. GPU/Audio importer'ları, streaming ve async yükleme henüz eklenmemiştir.
+
+`SceneSerializer` v1, isimleri, local Transform değerlerini ve parent bağlantılarını sürümlü dosyaya kaydeder. Her entity Transform taşımalıdır. Physics body'leri, `MeshRender` GPU handle'ları ve özel ECS component havuzları v1'de desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
 
 ## 11. Lua scripting
 

@@ -39,6 +39,8 @@ const glm::mat4 world_matrix = world.TryGetTransform(entity)->GetWorldMatrix();
 
 Entity handles use generation checks, so a deleted entity's old handle stays invalid even if its slot is reused. When a parent is deleted, its children become unparented and keep their local Transform values.
 
+Create entities with names for a hierarchy panel, rename them with `World::SetEntityName()`, and enumerate live handles with `GetRegistry().GetAliveEntities()`. `World::Clear()` removes all entities and releases World-managed Physics bodies.
+
 ## 3. ECS
 
 The ECS registry can also be used independently:
@@ -93,6 +95,8 @@ if (!engine.Tick(callbacks, &timing)) {
 
 Long frames are clamped by `max_frame_delta`, and the number of fixed steps is capped by `max_fixed_steps_per_frame`. `EngineTiming` reports dropped time and interpolation alpha. Do not separately call `StepPhysics()` when using `Tick()`. Alternatively, event handling, Physics, and frame begin/end can be controlled manually.
 
+For editor event integration, `PollEvents(callback)` forwards SDL events to an application callback. `SetPaused(true)` stops fixed/update callbacks and Physics stepping while still allowing window rendering; resuming resets accumulated time to avoid catch-up.
+
 ## 5. Input
 
 Call `PollEvents()` at the beginning of each frame to process the SDL3 event queue and update transient input state:
@@ -144,6 +148,10 @@ engine.Shutdown();
 When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` draws visible meshes automatically. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`. There is no camera component yet, so the World matrix is used as MVP with identity view/projection. Cameras, materials, and indexed geometry are not implemented yet.
 
 The perspective 3D validation example is the `StratiumEngine.3D.Demo` target. It verifies the Vulkan backend, sets up camera matrices in the application, draws a rotating colored cube via `DrawMesh()`, and renders an ECS triangle through the automatic `MeshRender` path. See [Building and testing](BUILDING.md) for run commands.
+
+`Graphics::PerspectiveCamera::BuildViewProjection()` derives aspect ratio from drawable-pixel viewport dimensions. For editor-style rendering, `Engine::BeginFrame(view_projection, viewport)` draws visible ECS meshes into that drawable-pixel viewport. `Renderer::RenderOverlay()` invokes an overlay backend such as Dear ImGui on the active SDL_GPU render pass; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()`, and `GetSwapchainFormat()` provide integration points. SDL GPU command-buffer/render-pass pointers are valid only during the callback and active frame. See [Editor integration foundation](EDITOR_PREPARATION.md) for call order and high-DPI notes.
+
+`MeshHandle` is generation-checked and non-owning ECS references can be checked with `Renderer::IsMeshValid()`. Renderer owns mesh resources; `DestroyMesh()` cannot be called during a frame. `MeshRender` does not own its handle.
 
 ### 2D pipeline
 
@@ -291,7 +299,9 @@ if (script) {
 assets.Shutdown();
 ```
 
-Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. The Asset Manager is not owned by Engine; provide the root directory explicitly at application startup. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
+Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. `Engine` owns an AssetManager and shuts it down with the Engine; explicitly initialize the project asset root using `engine.GetAssets().Initialize(config)`. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
+
+`SceneSerializer` v1 stores names, local Transform values, and parent links in a versioned file. Each entity must have a Transform. Physics bodies, `MeshRender` GPU handles, and custom ECS component pools are not supported in v1; serialization reports these rather than silently dropping them.
 
 ## 11. Lua scripting
 

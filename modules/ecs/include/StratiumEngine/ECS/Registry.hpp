@@ -132,9 +132,50 @@ namespace Stratium::ECS {
             return m_entities.size() - m_free_indices.size();
         }
 
+        std::vector<Entity> GetAliveEntities() const
+        {
+            std::vector<Entity> entities;
+            entities.reserve(EntityCount());
+            for (std::uint32_t index = 0; index < m_entities.size(); ++index) {
+                const auto& slot = m_entities[index];
+                if (slot.alive) {
+                    entities.push_back({index, slot.generation});
+                }
+            }
+            return entities;
+        }
+
         bool IsIterating() const noexcept
         {
             return m_iteration_depth != 0;
+        }
+
+        std::size_t ComponentPoolCount() const noexcept
+        {
+            return m_component_pools.size();
+        }
+
+        std::size_t ActiveComponentPoolCount() const noexcept
+        {
+            std::size_t count = 0;
+            for (const auto& [type, pool] : m_component_pools) {
+                static_cast<void>(type);
+                count += pool->Size() != 0;
+            }
+            return count;
+        }
+
+        template<typename Component>
+        bool HasComponentPool() const noexcept
+        {
+            return FindPool<Component>() != nullptr;
+        }
+
+        template<typename Component>
+        std::size_t ComponentPoolSize() const noexcept
+        {
+            const auto* pool = FindPool<Component>();
+            return pool ? pool->Size() : 0;
         }
 
         template<typename... Components, typename Function>

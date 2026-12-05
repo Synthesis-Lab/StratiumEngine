@@ -129,6 +129,7 @@ add_library(StratiumEngine.Graphics STATIC
     src/Renderer.cpp
     include/StratiumEngine/Graphics/Renderer.hpp
     include/StratiumEngine/Graphics/MeshRender.hpp
+    include/StratiumEngine/Graphics/PerspectiveCamera.hpp
     shaders/mesh2d.vert
     shaders/mesh2d.frag
 )
@@ -155,3 +156,15 @@ target_link_libraries(StratiumEngine.Graphics PUBLIC
     SDL3::SDL3
     glm::glm
 )
+
+if(BUILD_TESTING)
+    add_executable(StratiumEngine.Graphics.Camera.Tests
+        tests/PerspectiveCameraTests.cpp
+    )
+    target_include_directories(StratiumEngine.Graphics.Camera.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(StratiumEngine.Graphics.Camera.Tests PRIVATE glm::glm)
+    stratium_copy_mingw_runtime(StratiumEngine.Graphics.Camera.Tests)
+    add_test(NAME StratiumEngine.Graphics.Camera.Tests
+        COMMAND StratiumEngine.Graphics.Camera.Tests)
+endif()

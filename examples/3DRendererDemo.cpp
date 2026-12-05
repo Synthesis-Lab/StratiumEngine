@@ -146,7 +146,9 @@ int main(int argc, char** argv)
             return 1;
         }
 
-        const auto frame = engine.BeginFrame();
+        const auto frame = engine.BeginFrame(
+            projection * view,
+            Stratium::Graphics::Viewport{0.0f, 0.0f, 960.0f, 540.0f});
         if (frame == Stratium::Graphics::FrameResult::Skipped) {
             continue;
         }
@@ -161,6 +163,16 @@ int main(int argc, char** argv)
             glm::mat4{1.0f}, rotation, glm::vec3{0.35f, 1.0f, 0.2f});
         if (!engine.GetRenderer().DrawMesh(cube, projection * view * model)) {
             std::cerr << "3D mesh draw failed: "
+                      << engine.GetRenderer().GetLastError() << '\n';
+            engine.EndFrame();
+            engine.Shutdown();
+            return 1;
+        }
+        if (!engine.GetRenderer().RenderOverlay(
+                [](SDL_GPUCommandBuffer* command_buffer, SDL_GPURenderPass* render_pass) {
+                    return command_buffer != nullptr && render_pass != nullptr;
+                })) {
+            std::cerr << "Could not invoke overlay render hook: "
                       << engine.GetRenderer().GetLastError() << '\n';
             engine.EndFrame();
             engine.Shutdown();

@@ -16,6 +16,7 @@ namespace Stratium {
 
         m_input.Reset();
         m_quit_requested = false;
+        m_paused = false;
         m_last_error.clear();
         if (!m_audio.Initialize()) {
             m_last_error = m_audio.GetLastError();
@@ -101,6 +102,21 @@ namespace Stratium {
             m_last_error = "Engine elapsed time must be finite and non-negative.";
             return false;
         }
+        if (m_paused) {
+            m_clock.Reset();
+            current_timing.fixed_steps = 0;
+            current_timing.interpolation_alpha = 0.0f;
+            if (timing) {
+                *timing = current_timing;
+            }
+            if (!m_world.UpdateTransforms()) {
+                m_last_error = "World transform hierarchy could not be updated.";
+                return false;
+            }
+            m_last_error.clear();
+            return true;
+        }
+
         if (timing) {
             *timing = current_timing;
         }
@@ -126,7 +142,8 @@ namespace Stratium {
         return true;
     }
 
-    bool Engine::PollEvents()
+    bool Engine::PollEvents(
+        const std::function<void(const SDL_Event&)>& event_callback)
     {
         if (!IsInitialized()) {
             return false;
@@ -136,6 +153,9 @@ namespace Stratium {
         SDL_Event event{};
         while (SDL_PollEvent(&event)) {
             m_input.ProcessEvent(event);
+            if (event_callback) {
+                event_callback(event);
+            }
             if (event.type == SDL_EVENT_QUIT ||
                 (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                  event.window.windowID == m_renderer.GetWindowID())) {
@@ -181,6 +201,49 @@ namespace Stratium {
         return frame_result;
     }
 
+    Graphics::FrameResult Engine::BeginFrame(
+        const glm::mat4& view_projection,
+        const Graphics::Viewport& viewport)
+    {
+        const auto frame_result = m_renderer.BeginFrame();
+        if (frame_result != Graphics::FrameResult::Ready) {
+            return frame_result;
+        }
+        if (!m_renderer.SetViewport(viewport)) {
+            m_last_error = m_renderer.GetLastError();
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+        if (!m_world.UpdateTransforms()) {
+            m_last_error = "World transform hierarchy could not be updated.";
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+
+        bool draw_succeeded = true;
+        m_world.GetRegistry().Each<Transform, Graphics::MeshRender>(
+            [this, &draw_succeeded, &view_projection](
+                ECS::Entity,
+                Transform& transform,
+                Graphics::MeshRender& mesh_render) {
+                if (!draw_succeeded || !mesh_render.visible) {
+                    return;
+                }
+                if (!m_renderer.DrawMesh(
+                        mesh_render.mesh,
+                        view_projection * transform.GetWorldMatrix())) {
+                    m_last_error = m_renderer.GetLastError();
+                    draw_succeeded = false;
+                }
+            });
+        if (!draw_succeeded) {
+            m_renderer.EndFrame();
+            return Graphics::FrameResult::Error;
+        }
+        m_last_error.clear();
+        return frame_result;
+    }
+
     bool Engine::StepPhysics(float delta_seconds)
     {
         if (!m_world.StepPhysics(delta_seconds)) {
@@ -210,10 +273,12 @@ namespace Stratium {
         m_physics.Shutdown();
         m_renderer.Shutdown();
         m_audio.Shutdown();
+        m_assets.Shutdown();
         m_input.Reset();
         m_clock.Reset();
         m_last_counter = 0;
         m_quit_requested = false;
+        m_paused = false;
         if (physics_detached && physics_2d_detached) {
             m_last_error.clear();
         }
@@ -290,6 +355,33 @@ namespace Stratium {
         return m_world;
     }
 
+    Assets::AssetManager& Engine::GetAssets()
+    {
+        return m_assets;
+    }
+
+    const Assets::AssetManager& Engine::GetAssets() const
+    {
+        return m_assets;
+    }
+
+    bool Engine::SetPaused(bool paused)
+    {
+        if (!IsInitialized()) {
+            m_last_error = "Engine must be initialized before changing pause state.";
+            return false;
+        }
+        m_paused = paused;
+        m_clock.Reset();
+        m_last_error.clear();
+        return true;
+    }
+
+    bool Engine::IsPaused() const noexcept
+    {
+        return m_paused;
+    }
+
     const std::string& Engine::GetLastError() const
     {
         if (!m_last_error.empty()) {
@@ -303,6 +395,9 @@ namespace Stratium {
         }
         if (!m_world.GetLastError().empty()) {
             return m_world.GetLastError();
+        }
+        if (!m_assets.GetLastError().empty()) {
+            return m_assets.GetLastError();
         }
         if (!m_physics_2d.GetLastError().empty()) {
             return m_physics_2d.GetLastError();

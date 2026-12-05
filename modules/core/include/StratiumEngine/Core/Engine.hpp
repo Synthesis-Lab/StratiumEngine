@@ -2,6 +2,7 @@
 
 #include "StratiumEngine/Core/FixedStepClock.hpp"
 #include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Assets/AssetManager.hpp"
 #include "StratiumEngine/Audio/AudioEngine.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
 #include "StratiumEngine/Input/InputManager.hpp"
@@ -23,14 +24,20 @@ namespace Stratium {
         bool Initialize(
             const Graphics::RendererConfig& renderer_config = {},
             const EngineTimingConfig& timing_config = {});
+        bool SetPaused(bool paused);
+        bool IsPaused() const noexcept;
         bool Tick(const TickCallbacks& callbacks = {}, EngineTiming* timing = nullptr);
         bool Tick(
             float elapsed_seconds,
             const TickCallbacks& callbacks = {},
             EngineTiming* timing = nullptr);
-        bool PollEvents();
+        bool PollEvents(
+            const std::function<void(const SDL_Event&)>& event_callback = {});
         bool StepPhysics(float delta_seconds);
         Graphics::FrameResult BeginFrame();
+        Graphics::FrameResult BeginFrame(
+            const glm::mat4& view_projection,
+            const Graphics::Viewport& viewport);
         bool EndFrame();
         void Shutdown();
 
@@ -48,6 +55,8 @@ namespace Stratium {
         const Physics::Physics2DWorld& GetPhysics2D() const;
         World& GetWorld();
         const World& GetWorld() const;
+        Assets::AssetManager& GetAssets();
+        const Assets::AssetManager& GetAssets() const;
         const std::string& GetLastError() const;
 
     private:
@@ -57,9 +66,11 @@ namespace Stratium {
         Physics::PhysicsWorld m_physics;
         Physics::Physics2DWorld m_physics_2d;
         World m_world;
+        Assets::AssetManager m_assets;
         FixedStepClock m_clock;
         std::uint64_t m_last_counter = 0;
         bool m_quit_requested = false;
+        bool m_paused = false;
         std::string m_last_error;
     };
 

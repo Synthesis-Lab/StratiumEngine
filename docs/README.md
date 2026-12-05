@@ -12,6 +12,7 @@ Bu klasör, motoru derlemek, öğrenmek ve geliştirmeye katkıda bulunmak için
 - [Öğrenme rehberi ve kullanım kılavuzu](USER_GUIDE.md): modüller, temel kavramlar ve API örnekleri.
 - [Yol haritası](ROADMAP.md): tamamlanan temel çalışmalar ve planlanan geliştirme alanları.
 - [Geliştirme geçmişi ve devam bağlamı](DEVELOPMENT_HISTORY.md): mimari kararlar, kilometre taşları, doğrulamalar ve yeni oturumlar için güncel yön.
+- [Editör entegrasyon temeli](EDITOR_PREPARATION.md): editör MVP'si için runtime, viewport, sahiplik ve sahne biçimi sözleşmeleri.
 - [Katkı ve işbirliği rehberi](CONTRIBUTING.md): proje standartları, gereksinimler ve katkı süreci.
 
 Yeni bir katkı yapmadan önce [katkı rehberini](CONTRIBUTING.md), projeyi yerel olarak derlemek için [derleme kılavuzunu](BUILDING.md) inceleyin.
@@ -24,6 +25,7 @@ This directory contains guides for building the engine, learning its current API
 - [Learning and user guide](en/USER_GUIDE.md): modules, core concepts, and API examples.
 - [Roadmap](en/ROADMAP.md): completed foundations and planned work.
 - [Development history and handoff context](DEVELOPMENT_HISTORY.md): architecture decisions, milestones, validation, and current direction for future sessions.
+- [Editor integration foundation](en/EDITOR_PREPARATION.md): runtime, viewport, ownership, and scene-format contracts for the editor MVP.
 - [Contributing and collaboration guide](en/CONTRIBUTING.md): project requirements, standards, and contribution workflow.
 
 Read the [contribution guide](en/CONTRIBUTING.md) before submitting work, and the [build guide](en/BUILDING.md) to set up a local development environment.

@@ -13,6 +13,7 @@ Stratium Engine is a modular C++20 3D game engine focused on strategy and real-t
 - **Audio and Input:** Audio playback with miniaudio; keyboard, mouse, and event processing with SDL3.
 - **Initial asset infrastructure:** Root-restricted file loading, in-memory cache, and generation-checked handles.
 - **Initial scripting infrastructure:** LuaJIT/Lua 5.4 runtime selection through sol2, basic World/Transform bindings, and restricted standard-library access.
+- **Editor runtime preparation:** named entities, versioned Transform/hierarchy scenes, Engine Play/Pause, viewport-aware camera/mesh rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
 
 These are initial usable building blocks, not a claim that the engine is a complete game/editor workflow or production-ready.
 
@@ -46,6 +47,7 @@ These are initial usable building blocks, not a claim that the engine is a compl
 
 - Create a Dear ImGui editor foundation.
 - Edit the World/entity hierarchy and Transforms.
+- Extend scene serialization beyond v1 for renderable asset references and Physics settings.
 - Inspect assets and place them in scene content.
 - Add basic run, pause, and error/output workflows.
 
