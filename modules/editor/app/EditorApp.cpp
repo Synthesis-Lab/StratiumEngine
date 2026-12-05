@@ -72,6 +72,31 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    const char* base_path = SDL_GetBasePath();
+    if (!base_path) {
+        std::cerr << "Could not locate the editor executable directory: "
+                  << SDL_GetError() << '\n';
+        engine.Shutdown();
+        return 1;
+    }
+    const std::string icon_path =
+        std::string{base_path} + "StratiumEditorIcon.bmp";
+    SDL_Surface* editor_icon = SDL_LoadBMP(icon_path.c_str());
+    if (!editor_icon) {
+        std::cerr << "Could not load the editor icon: " << SDL_GetError() << '\n';
+        engine.Shutdown();
+        return 1;
+    }
+    const bool icon_set =
+        SDL_SetWindowIcon(engine.GetRenderer().GetNativeWindow(), editor_icon);
+    SDL_DestroySurface(editor_icon);
+    if (!icon_set) {
+        std::cerr << "Could not set the editor window icon: "
+                  << SDL_GetError() << '\n';
+        engine.Shutdown();
+        return 1;
+    }
+
     char* preference_path = SDL_GetPrefPath("SynthesisLab", "StratiumEngine");
     if (!preference_path) {
         std::cerr << "Could not locate the editor preferences directory: "
@@ -108,15 +133,15 @@ int main(int argc, char** argv)
     }
 
     Stratium::Editor::Editor editor{engine, preferences_directory};
-    if (!editor.Initialize()) {
-        std::cerr << editor.GetLastError() << '\n';
+    if (!engine.SetPaused(true)) {
+        std::cerr << "Could not pause simulation for scene editing: "
+                  << engine.GetLastError() << '\n';
         ShutdownImGui(true, true);
         engine.Shutdown();
         return 1;
     }
-    if (!engine.SetPaused(true)) {
-        std::cerr << "Could not pause simulation for scene editing: "
-                  << engine.GetLastError() << '\n';
+    if (!editor.Initialize()) {
+        std::cerr << editor.GetLastError() << '\n';
         ShutdownImGui(true, true);
         engine.Shutdown();
         return 1;

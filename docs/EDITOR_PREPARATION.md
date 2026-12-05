@@ -6,9 +6,9 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 
 - Dockable Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri; koyu/açık tema ve panel düzeni kullanıcı tercihleri dizinine yazılır.
 - ECS entity oluşturma/silme/seçme, isim, parent, Transform ve desteklenen mesh render bileşenlerinin düzenlenmesi.
-- Dahili 2D quad ve 3D cube primitive'leri ekleme; bu primitive'ler sahneye kaydedilip tekrar yüklendiğinde GPU handle'ları yeniden bağlanır.
-- 2D/3D kamera projeksiyonlu sahne görünümü, sahne yükleme/kaydetme ve Engine Play/Pause.
-- 2D orta-tuş sürüklemeli pan/tekerlek zoom; 3D sağ-tuş sürüklemeli orbit/tekerlek zoom.
+- Content Browser'dan dahili 2D quad ve 3D cube oluşturma; sahne açılışında mevcut `scene.stratium` yüklenir, primitive GPU handle'ları yeniden bağlanır.
+- 2D/3D kamera projeksiyonlu sahne görünümü, Ctrl+S/Ctrl+O ile kaydetme/yükleme ve Engine Play/Pause.
+- Seçili varlığı F ile kadraja alma; 2D orta-tuş sürüklemeli pan/tekerlek zoom; 3D sağ-tuş orbit, orta-tuş pan ve tekerlek zoom.
 - Lua konsolu, mevcut `ScriptEngine` World API'sini kullanır. Lua çalıştırma simülasyon duraklatılmışken yapılır; scriptler scene component/lifecycle değildir.
 - Event/renderer/UI, ayrı editor modülündedir; runtime Dear ImGui'ye bağlanmaz.
 

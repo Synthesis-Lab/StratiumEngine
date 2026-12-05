@@ -6,9 +6,9 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 
 - Dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; dark/light themes and panel layout are stored in the user preferences directory.
 - Create/delete/select ECS entities; edit names, parents, Transforms, and supported mesh-render components.
-- Add built-in 2D quad and 3D cube primitives; their GPU handles are re-bound when scenes are loaded.
-- 2D/3D camera-projected scene view, scene load/save, and Engine Play/Pause.
-- 2D middle-drag pan/wheel zoom; 3D right-drag orbit/wheel zoom.
+- Create built-in 2D quads and 3D cubes from the Content Browser; an existing `scene.stratium` is loaded on startup and primitive GPU handles are re-bound.
+- 2D/3D camera-projected scene view, Ctrl+S/Ctrl+O save/load, and Engine Play/Pause.
+- Frame the selected entity with F; 2D middle-drag pan/wheel zoom; 3D right-drag orbit, middle-drag pan, and wheel zoom.
 - Lua console using the existing `ScriptEngine` World API. Lua execution is available while simulation is paused; scripts are not scene components and have no lifecycle.
 - Event, renderer, and UI integration live in a separate editor module; the runtime does not depend on Dear ImGui.
 

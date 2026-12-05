@@ -4,7 +4,6 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
-#include "StratiumEngine/Graphics/PerspectiveCamera.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -176,6 +175,19 @@ namespace Stratium::Editor {
             SetLastError("Could not initialize Lua tools: " +
                          m_script_engine.GetLastError());
         }
+        std::error_code scene_error;
+        const std::filesystem::path scene_path{m_scene_path.data()};
+        if (std::filesystem::exists(scene_path, scene_error)) {
+            if (scene_error) {
+                SetLastError("Could not inspect startup scene: " +
+                             scene_error.message());
+            } else {
+                LoadScene();
+            }
+        } else if (scene_error) {
+            SetLastError("Could not inspect startup scene: " +
+                         scene_error.message());
+        }
         return true;
     }
 
@@ -184,8 +196,10 @@ namespace Stratium::Editor {
         DrawMenuBar();
         const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
         constexpr ImGuiDockNodeFlags dock_flags = ImGuiDockNodeFlags_PassthruCentralNode;
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, {0.0f, 0.0f, 0.0f, 0.0f});
         const ImGuiID dockspace_id =
             ImGui::DockSpaceOverViewport(0, main_viewport, dock_flags);
+        ImGui::PopStyleColor();
 
         if (!m_layout_initialized) {
             ImGui::DockBuilderRemoveNode(dockspace_id);
@@ -264,7 +278,6 @@ namespace Stratium::Editor {
                     m_scene_viewport = {};
                 }
             } else {
-                Graphics::PerspectiveCamera camera;
                 const float cos_pitch = std::cos(m_3d_pitch);
                 const glm::vec3 camera_position = m_3d_camera_target +
                     glm::vec3{
@@ -273,16 +286,11 @@ namespace Stratium::Editor {
                         cos_pitch * std::cos(m_3d_yaw)} * m_3d_distance;
                 const glm::mat4 view = glm::lookAtRH(
                     camera_position, m_3d_camera_target, {0.0f, 1.0f, 0.0f});
-                const glm::quat camera_rotation =
-                    glm::quat_cast(glm::mat3(glm::inverse(view)));
-                if (!camera.BuildViewProjection(
-                        camera_position,
-                        camera_rotation,
-                        width,
-                        height,
-                        m_view_projection)) {
-                    m_scene_viewport = {};
-                }
+                const float aspect =
+                    static_cast<float>(width) / static_cast<float>(height);
+                const glm::mat4 projection = glm::perspectiveRH_ZO(
+                    glm::radians(48.0f), aspect, 0.1f, 1000.0f);
+                m_view_projection = projection * view;
             }
         }
     }
@@ -292,6 +300,14 @@ namespace Stratium::Editor {
         if (ImGui::IsKeyPressed(ImGuiKey_S) && ImGui::GetIO().KeyCtrl &&
             !ImGui::GetIO().WantTextInput) {
             SaveScene();
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_O) && ImGui::GetIO().KeyCtrl &&
+            !ImGui::GetIO().WantTextInput) {
+            RequestLoadScene();
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F) && !ImGui::GetIO().WantTextInput &&
+            ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow)) {
+            FrameSelection();
         }
         if (!ImGui::BeginMainMenuBar()) {
             return;
@@ -304,13 +320,8 @@ namespace Stratium::Editor {
             if (ImGui::MenuItem("Save Scene", "Ctrl+S")) {
                 SaveScene();
             }
-            if (ImGui::MenuItem("Load Scene")) {
-                if (m_dirty) {
-                    m_show_load_scene_confirmation = true;
-                    ImGui::OpenPopup("Load Scene and Discard Changes?");
-                } else {
-                    LoadScene();
-                }
+            if (ImGui::MenuItem("Load Scene", "Ctrl+O")) {
+                RequestLoadScene();
             }
             ImGui::EndMenu();
         }
@@ -394,6 +405,14 @@ namespace Stratium::Editor {
             SaveScene();
         }
         ImGui::SameLine();
+        if (ImGui::Button("Load")) {
+            RequestLoadScene();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Focus (F)")) {
+            FrameSelection();
+        }
+        ImGui::SameLine();
         ImGui::TextUnformatted(m_dirty ? "Unsaved changes" : "Saved");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(100.0f);
@@ -410,17 +429,19 @@ namespace Stratium::Editor {
     void Editor::DrawHierarchy()
     {
         ImGui::Begin("Hierarchy");
-        if (ImGui::Button("+ Entity") && m_engine.IsPaused()) {
+        ImGui::BeginDisabled(!m_engine.IsPaused());
+        if (ImGui::Button("+ Entity")) {
             const auto entity = m_engine.GetWorld().CreateEntity("Entity");
             m_engine.GetWorld().AddTransform(entity);
             m_selected_entity = entity;
             m_dirty = true;
         }
         ImGui::SameLine();
-        if (ImGui::Button("Delete") && m_engine.IsPaused() &&
+        if (ImGui::Button("Delete") &&
             m_engine.GetWorld().IsAlive(m_selected_entity)) {
             m_entity_to_delete = m_selected_entity;
         }
+        ImGui::EndDisabled();
         if (!m_engine.IsPaused()) {
             ImGui::TextDisabled("Pause simulation to edit the scene.");
         }
@@ -662,6 +683,9 @@ namespace Stratium::Editor {
 
     void Editor::DrawSceneView()
     {
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, {0.0f, 0.0f, 0.0f, 0.0f});
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, {0.0f, 0.0f, 0.0f, 0.0f});
+        ImGui::SetNextWindowBgAlpha(0.0f);
         ImGui::Begin("Scene", nullptr, ImGuiWindowFlags_NoBackground);
         if (ImGui::BeginChild(
                 "SceneCanvas", {0.0f, 0.0f}, ImGuiChildFlags_None,
@@ -674,7 +698,6 @@ namespace Stratium::Editor {
             const ImVec2 canvas_end{position.x + size.x, position.y + size.y};
             auto* draw_list = ImGui::GetWindowDrawList();
             draw_list->PushClipRect(position, canvas_end, true);
-            constexpr float GridSpacing = 48.0f;
             const ImVec2 grid_origin{
                 position.x + size.x * 0.5f,
                 position.y + size.y * 0.5f};
@@ -682,24 +705,60 @@ namespace Stratium::Editor {
                 ImGuiCol_Border, 0.22f);
             const ImU32 axis_color = ImGui::GetColorU32(
                 ImGuiCol_TextDisabled, 0.45f);
-            for (float x = std::fmod(grid_origin.x - position.x, GridSpacing);
-                 x < size.x; x += GridSpacing) {
-                const float line_x = position.x + x;
+            if (m_scene_mode == SceneMode::TwoD) {
+                constexpr float WorldGridSpacing = 48.0f;
+                const float world_per_pixel =
+                    (1280.0f * m_2d_zoom) / std::max(size.x, 1.0f);
+                const float grid_spacing =
+                    std::clamp(WorldGridSpacing / world_per_pixel, 12.0f, 160.0f);
+                const ImVec2 origin{
+                    grid_origin.x - m_2d_camera_position.x / world_per_pixel,
+                    grid_origin.y + m_2d_camera_position.y / world_per_pixel};
+                for (float x = origin.x - std::fmod(origin.x - position.x, grid_spacing);
+                     x < canvas_end.x; x += grid_spacing) {
+                    if (x >= position.x) {
+                        draw_list->AddLine(
+                            {x, position.y}, {x, canvas_end.y}, grid_color);
+                    }
+                }
+                for (float y = origin.y - std::fmod(origin.y - position.y, grid_spacing);
+                     y < canvas_end.y; y += grid_spacing) {
+                    if (y >= position.y) {
+                        draw_list->AddLine(
+                            {position.x, y}, {canvas_end.x, y}, grid_color);
+                    }
+                }
+                if (origin.x >= position.x && origin.x <= canvas_end.x) {
+                    draw_list->AddLine(
+                        {origin.x, position.y}, {origin.x, canvas_end.y},
+                        axis_color, 1.5f);
+                }
+                if (origin.y >= position.y && origin.y <= canvas_end.y) {
+                    draw_list->AddLine(
+                        {position.x, origin.y}, {canvas_end.x, origin.y},
+                        axis_color, 1.5f);
+                }
+            } else {
+                constexpr float GridSpacing = 48.0f;
+                for (float x = std::fmod(grid_origin.x - position.x, GridSpacing);
+                     x < size.x; x += GridSpacing) {
+                    draw_list->AddLine(
+                        {position.x + x, position.y},
+                        {position.x + x, canvas_end.y}, grid_color);
+                }
+                for (float y = std::fmod(grid_origin.y - position.y, GridSpacing);
+                     y < size.y; y += GridSpacing) {
+                    draw_list->AddLine(
+                        {position.x, position.y + y},
+                        {canvas_end.x, position.y + y}, grid_color);
+                }
                 draw_list->AddLine(
-                    {line_x, position.y}, {line_x, canvas_end.y}, grid_color);
-            }
-            for (float y = std::fmod(grid_origin.y - position.y, GridSpacing);
-                 y < size.y; y += GridSpacing) {
-                const float line_y = position.y + y;
+                    {grid_origin.x, position.y}, {grid_origin.x, canvas_end.y},
+                    axis_color, 1.5f);
                 draw_list->AddLine(
-                    {position.x, line_y}, {canvas_end.x, line_y}, grid_color);
+                    {position.x, grid_origin.y}, {canvas_end.x, grid_origin.y},
+                    axis_color, 1.5f);
             }
-            draw_list->AddLine(
-                {grid_origin.x, position.y}, {grid_origin.x, canvas_end.y},
-                axis_color, 1.5f);
-            draw_list->AddLine(
-                {position.x, grid_origin.y}, {canvas_end.x, grid_origin.y},
-                axis_color, 1.5f);
             draw_list->PopClipRect();
 
             if (ImGui::IsWindowHovered()) {
@@ -731,6 +790,21 @@ namespace Stratium::Editor {
                             -1.45f,
                             1.45f);
                     }
+                    if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+                        const float world_per_pixel =
+                            (2.0f * m_3d_distance *
+                             std::tan(0.7853981634f * 0.5f)) /
+                            std::max(size.y, 1.0f);
+                        const glm::vec3 right{
+                            std::cos(m_3d_yaw), 0.0f, -std::sin(m_3d_yaw)};
+                        const glm::vec3 up{
+                            -std::sin(m_3d_yaw) * std::sin(m_3d_pitch),
+                            std::cos(m_3d_pitch),
+                            -std::cos(m_3d_yaw) * std::sin(m_3d_pitch)};
+                        m_3d_camera_target -=
+                            (right * io.MouseDelta.x - up * io.MouseDelta.y) *
+                            world_per_pixel;
+                    }
                 }
             }
             ImGui::SetCursorPos({12.0f, 12.0f});
@@ -740,7 +814,7 @@ namespace Stratium::Editor {
             ImGui::TextDisabled(
                 m_scene_mode == SceneMode::TwoD
                     ? "Middle-drag: pan | Wheel: zoom"
-                    : "Right-drag: orbit | Wheel: zoom");
+                    : "Right-drag: orbit | Middle-drag: pan | Wheel: zoom");
             if (!m_engine.IsPaused()) {
                 ImGui::SameLine();
                 ImGui::TextColored({0.40f, 0.85f, 0.55f, 1.0f}, "RUNNING");
@@ -749,22 +823,46 @@ namespace Stratium::Editor {
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
                 ImGui::TextColored(
                     {1.0f, 0.72f, 0.35f, 1.0f},
-                    "Mesh asset references are unresolved; preview is paused.");
+                    "This view has unresolved mesh references; preview is paused.");
+            } else if (GetVisibleRenderableCount() == 0) {
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
+                ImGui::TextDisabled(
+                    m_scene_mode == SceneMode::TwoD
+                        ? "No visible 2D meshes. Create a Quad in the Content Browser."
+                        : "No visible 3D meshes. Create a Cube in the Content Browser.");
             }
         } else {
             m_scene_viewport = {};
         }
         ImGui::EndChild();
         ImGui::End();
+        ImGui::PopStyleColor(2);
     }
 
     void Editor::DrawContentBrowser()
     {
         ImGui::Begin("Content Browser");
-        ImGui::TextUnformatted("Project assets");
+        ImGui::TextUnformatted("Built-in primitives");
         ImGui::Separator();
-        ImGui::TextWrapped("Asset discovery and importing are not available yet.");
-        ImGui::TextWrapped("Scene mesh asset IDs are preserved, but GPU resources must be resolved by a future asset catalog.");
+        const bool can_edit = m_engine.IsPaused();
+        ImGui::BeginDisabled(!can_edit);
+        if (ImGui::Button("Create 2D Quad")) {
+            CreatePrimitive(SceneMode::TwoD);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Create 3D Cube")) {
+            CreatePrimitive(SceneMode::ThreeD);
+        }
+        ImGui::EndDisabled();
+        if (!can_edit) {
+            ImGui::TextDisabled("Pause simulation to create scene objects.");
+        }
+        ImGui::Separator();
+        ImGui::TextWrapped(
+            "Built-in primitive meshes are saved by stable asset ID and restored "
+            "when the scene is loaded.");
+        ImGui::TextDisabled(
+            "External mesh import and asset catalog support are not implemented yet.");
         ImGui::End();
     }
 
@@ -814,6 +912,9 @@ namespace Stratium::Editor {
     {
         m_light_theme = light;
         ApplyTheme(light);
+        m_engine.GetRenderer().SetClearColor(
+            light ? glm::vec4{0.91f, 0.92f, 0.94f, 1.0f}
+                  : glm::vec4{0.085f, 0.097f, 0.12f, 1.0f});
         const auto path = m_preferences_directory / "theme.ini";
         std::ofstream theme_file(path, std::ios::trunc);
         if (!theme_file) {
@@ -826,6 +927,79 @@ namespace Stratium::Editor {
             return;
         }
         m_last_error.clear();
+    }
+
+    void Editor::CreatePrimitive(SceneMode mode)
+    {
+        if (!m_engine.IsPaused()) {
+            SetLastError("Pause simulation before creating scene objects.");
+            return;
+        }
+
+        auto& world = m_engine.GetWorld();
+        const bool is_2d = mode == SceneMode::TwoD;
+        const std::string name = is_2d ? "Quad" : "Cube";
+        const auto entity = world.CreateEntity(name);
+        auto& transform = world.AddTransform(entity);
+        glm::vec3 position = is_2d
+            ? glm::vec3{m_2d_camera_position, 0.0f}
+            : m_3d_camera_target;
+        if (world.IsAlive(m_selected_entity)) {
+            if (const auto* selected_transform =
+                    world.TryGetTransform(m_selected_entity)) {
+                position = glm::vec3{selected_transform->GetWorldMatrix()[3]};
+                position.x += is_2d ? 120.0f : 2.5f;
+            }
+        }
+        transform.SetLocalPosition(position);
+
+        if (is_2d) {
+            world.GetRegistry().Emplace<Graphics::MeshRender2D>(
+                entity,
+                Graphics::MeshRender2D{
+                    m_builtin_2d_quad,
+                    0,
+                    true,
+                    std::string{Builtin2DQuadAssetId}});
+        } else {
+            world.GetRegistry().Emplace<Graphics::MeshRender>(
+                entity,
+                Graphics::MeshRender{
+                    m_builtin_3d_cube,
+                    true,
+                    std::string{Builtin3DCubeAssetId}});
+        }
+        m_selected_entity = entity;
+        m_scene_mode = mode;
+        m_dirty = true;
+        PushOutput("Created built-in " + name + ".");
+    }
+
+    void Editor::FrameSelection()
+    {
+        const auto* transform = m_engine.GetWorld().TryGetTransform(m_selected_entity);
+        if (!transform) {
+            SetLastError("Select an entity with a Transform to frame it.");
+            return;
+        }
+        const glm::vec3 position{transform->GetWorldMatrix()[3]};
+        if (m_scene_mode == SceneMode::TwoD) {
+            m_2d_camera_position = {position.x, position.y};
+            m_2d_zoom = 1.0f;
+        } else {
+            m_3d_camera_target = position;
+            m_3d_distance = 5.0f;
+        }
+    }
+
+    void Editor::RequestLoadScene()
+    {
+        if (m_dirty) {
+            m_show_load_scene_confirmation = true;
+            ImGui::OpenPopup("Load Scene and Discard Changes?");
+        } else {
+            LoadScene();
+        }
     }
 
     void Editor::LoadScene()
@@ -841,12 +1015,28 @@ namespace Stratium::Editor {
             return;
         }
         ResolveBuiltInMeshes();
+        bool has_2d_mesh = false;
+        bool has_3d_mesh = false;
+        auto& registry = m_engine.GetWorld().GetRegistry();
+        registry.Each<Transform, Graphics::MeshRender2D>(
+            [&has_2d_mesh](ECS::Entity, Transform&, Graphics::MeshRender2D& mesh) {
+                has_2d_mesh = has_2d_mesh || mesh.visible;
+            });
+        registry.Each<Transform, Graphics::MeshRender>(
+            [&has_3d_mesh](ECS::Entity, Transform&, Graphics::MeshRender& mesh) {
+                has_3d_mesh = has_3d_mesh || mesh.visible;
+            });
+        if (has_3d_mesh && !has_2d_mesh) {
+            m_scene_mode = SceneMode::ThreeD;
+        } else if (has_2d_mesh && !has_3d_mesh) {
+            m_scene_mode = SceneMode::TwoD;
+        }
         m_script_engine.Shutdown();
         m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
-        m_selected_entity = {};
+        const auto loaded_entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
+        m_selected_entity = loaded_entities.empty() ? ECS::Entity{} : loaded_entities.front();
         m_dirty = false;
         PushOutput("Loaded scene: " + path.string());
-        PushOutput("Mesh asset references may need resolution before preview rendering.");
         if (!m_lua_available) {
             SetLastError("Scene loaded, but Lua tools could not be reinitialized: " +
                          m_script_engine.GetLastError());
@@ -905,6 +1095,24 @@ namespace Stratium::Editor {
     {
         m_last_error = std::move(message);
         PushOutput(m_last_error);
+    }
+
+    std::size_t Editor::GetVisibleRenderableCount()
+    {
+        auto& registry = m_engine.GetWorld().GetRegistry();
+        std::size_t count = 0;
+        if (m_scene_mode == SceneMode::TwoD) {
+            registry.Each<Transform, Graphics::MeshRender2D>(
+                [&count](ECS::Entity, Transform&, Graphics::MeshRender2D& mesh) {
+                    count += mesh.visible ? 1 : 0;
+                });
+        } else {
+            registry.Each<Transform, Graphics::MeshRender>(
+                [&count](ECS::Entity, Transform&, Graphics::MeshRender& mesh) {
+                    count += mesh.visible ? 1 : 0;
+                });
+        }
+        return count;
     }
 
     void Editor::ResolveBuiltInMeshes()

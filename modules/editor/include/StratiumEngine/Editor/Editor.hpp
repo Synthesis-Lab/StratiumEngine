@@ -5,6 +5,7 @@
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -40,11 +41,15 @@ namespace Stratium::Editor {
         void DrawLuaConsole();
         void DrawOutput();
         void SetTheme(bool light);
+        void CreatePrimitive(SceneMode mode);
+        void FrameSelection();
+        void RequestLoadScene();
         void LoadScene();
         void SaveScene();
         void CreateNewScene();
         void PushOutput(std::string message);
         void SetLastError(std::string message);
+        std::size_t GetVisibleRenderableCount();
 
         Engine& m_engine;
         std::filesystem::path m_preferences_directory;
@@ -60,7 +65,7 @@ namespace Stratium::Editor {
         glm::vec3 m_3d_camera_target{0.0f};
         std::string m_last_error;
         float m_2d_zoom = 1.0f;
-        float m_3d_yaw = 0.0f;
+        float m_3d_yaw = 0.65f;
         float m_3d_pitch = 0.35f;
         float m_3d_distance = 8.0f;
         bool m_dirty = false;
