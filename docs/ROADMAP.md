@@ -15,16 +15,17 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **Assets başlangıç altyapısı:** Asset kök dizininden güvenli dosya yükleme, bellek içi cache ve generation-checked handle'lar.
 - **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
 - **Editör runtime temeli:** isimli entity'ler, sürümlü Transform/hiyerarşi ve kararlı mesh asset ID'leri, Engine Play/Pause, 2D/3D viewport çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
+- **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
 
 ## Sıradaki geliştirme hedefleri
 
-### 1. Editör öncesi runtime ve içerik sözleşmeleri
+### 1. Editör runtime ve içerik sözleşmelerini geliştirme
 
-- Dear ImGui'nin SDL3/SDL_GPU backend'ini ayrı editör hedefinde doğrulamak.
 - 2D/3D mesh asset ID'lerini Renderer kaynaklarıyla eşleyip sahne yükleme sonrası handle'ları yeniden kurmak.
 - Physics bileşenlerinin sahne formatında saklanıp saklanmayacağını ve desteklenmeyen verinin davranışını belirlemek.
+- Editor play mode için edit scene snapshot/restore yaklaşımını belirlemek.
 - Scene load/save, renderer kaynak sahipliği, resize/DPI ve World yaşam döngüsü için test kapsamını tamamlamak.
 
 ### 2. 2D ve 3D görsel iş akışını geliştirme
@@ -34,12 +35,11 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - 2D/3D asset'leri güvenilir biçimde yükleme, yeniden açma ve GPU kaynaklarını temizleme akışını oluşturmak.
 - Frame interpolation, görünürlük/culling ve büyük sahne performansını ölçmek.
 
-### 3. Editör ve içerik üretim araçları
+### 3. Editör ve içerik üretim araçlarını olgunlaştırma
 
-- Dear ImGui tabanlı Windows editör uygulamasını geliştirmek.
-- 2D/3D viewport modu, World/entity hiyerarşisi ve Transform düzenlemeyi bağlamak.
-- Scene save/load, Play/Pause ve hata/çıktı iş akışlarını uçtan uca doğrulamak.
-- Asset'leri inceleme ve sahne içeriğine yerleştirme akışını eklemek.
+- Viewport kamera etkileşimi, seçim araçları ve daha kapsamlı Transform/render düzenlemeyi eklemek.
+- Asset kataloğu, asset inceleme ve sahneye yerleştirme iş akışlarını oluşturmak.
+- Undo/redo, kısayollar, panellerin kullanılabilirliği ve editör otomasyon testlerini geliştirmek.
 
 ### 4. Lua scripting'i oyun geliştirmeye hazırlama
 

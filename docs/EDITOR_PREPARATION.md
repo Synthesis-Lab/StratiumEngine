@@ -1,6 +1,16 @@
-# Editör entegrasyonu için altyapı
+# Editör entegrasyonu ve mevcut ilk sürüm
 
-Bu belge editör uygulamasından önce tamamlanan runtime sözleşmelerini ve kalan entegrasyon sınırlarını açıklar. Stratium erken geliştirme aşamasındadır; hem 2D hem 3D temelleri vardır ancak bu iki iş akışı henüz özellik-paritesinde değildir.
+Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-paritesinde değildir. Dear ImGui tabanlı editör ayrı `StratiumEngine.Editor` hedefindedir ve varsayılan olarak etkin olduğundan CLion CMake hedeflerinde listelenir. Düzenlemelerden sonra CLion CMake profilini yenileyin.
+
+## Mevcut editör işlevleri
+
+- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri; koyu/açık tema ve panel düzeni kullanıcı tercihleri dizinine yazılır.
+- ECS entity oluşturma/silme/seçme, isim, parent, Transform ve desteklenen mesh render bileşenlerinin düzenlenmesi.
+- Dahili 2D quad ve 3D cube primitive'leri ekleme; bu primitive'ler sahneye kaydedilip tekrar yüklendiğinde GPU handle'ları yeniden bağlanır.
+- 2D/3D kamera projeksiyonlu sahne görünümü, sahne yükleme/kaydetme ve Engine Play/Pause.
+- 2D orta-tuş sürüklemeli pan/tekerlek zoom; 3D sağ-tuş sürüklemeli orbit/tekerlek zoom.
+- Lua konsolu, mevcut `ScriptEngine` World API'sini kullanır. Lua çalıştırma simülasyon duraklatılmışken yapılır; scriptler scene component/lifecycle değildir.
+- Event/renderer/UI, ayrı editor modülündedir; runtime Dear ImGui'ye bağlanmaz.
 
 ## Mevcut runtime bağlantı noktaları
 
@@ -12,15 +22,17 @@ Bu belge editör uygulamasından önce tamamlanan runtime sözleşmelerini ve ka
 
 ## Sahne kaydı v2
 
-SceneSerializer v2 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük ve 2D layer değerlerini saklar. GPU handle'ları process-local olduğundan dosyaya alınmaz. Scene yüklendikten sonra editörün asset ID'lerini kendi asset kataloğunda çözümleyip yeni GPU mesh'leri oluşturması ve `MeshRender`/`MeshRender2D` handle'larını bağlaması gerekir. v1 Transform-only dosyaları okunabilir.
+SceneSerializer v2 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük ve 2D layer değerlerini saklar. GPU handle'ları process-local olduğundan dosyaya alınmaz. Editör kendi dahili primitive ID'lerini yeni GPU mesh'lerine çözümler; diğer asset ID'leri için henüz asset kataloğu/import sistemi yoktur ve görünür çözümlenemeyen mesh'ler viewport çizimini durdurur. v1 Transform-only dosyaları okunabilir.
 
 `RigidBody`, `RigidBody2D` ve özel ECS component havuzları halen desteklenmez; kaydetme işlemi veriyi sessizce atmak yerine hata döndürür. Physics persistence ilk editör aşamasında kapsam dışıdır. Deserialize girdiyi parse edip doğrular ve replacement World'u staging Registry'de hazırladıktan sonra mevcut World'u değiştirir. Scene dosyasında 2D/3D asset referanslarının bulunması, asset kataloğu/Renderer çözümlemesinin motor tarafından otomatik yapıldığı anlamına gelmez.
 
-## Editör MVP'si için kalan kapılar
+## Sınırlamalar ve sonraki kapılar
 
-1. Dear ImGui sürümünü sabitleyip SDL3 platform ve SDL_GPU renderer backend'ini ayrı Windows Editor hedefinde entegre etmek.
-2. Gerçek ImGui çizimini aktif SDL_GPU render pass'inde; event yönlendirme, viewport etkileşimi, yeniden boyutlandırma, yüksek DPI ve temiz kapatma ile doğrulamak.
-3. Editörün 2D/3D viewport seçimini, asset ID -> GPU mesh çözümlemesini ve boş/eksik asset hatalarını test etmek.
-4. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
+1. Asset kataloğu/import ve asset ID -> GPU mesh çözümlemesini eklemek; çözümlenemeyen görünür mesh'ler şu an önizlemeyi durdurur.
+2. Viewport kamera etkileşimi, araçlar, asset sürükle-bırak ve görsel düzenleme iş akışlarını geliştirmek.
+3. Physics component kalıcılığı ve tüm ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek. Physics ve özel component içeren sahneler mevcut serializer tarafından reddedilir.
+4. Play mode için edit scene snapshot/restore; şu an Play/Pause yalnızca engine simülasyonunu durdurup başlatır, runtime değişiklikleri geri alınmaz.
+5. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
+6. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
 
 Texture/sprite çizimi, batching, Physics component kalıcılığı, gelişmiş asset import ve hot reload kapsam dışıdır; gerektiğinde ayrı sürümlerde eklenmelidir.

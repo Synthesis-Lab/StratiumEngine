@@ -55,7 +55,19 @@ Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik �
 
 Örnekleri derlememek için CMake yapılandırmasına `-DSTRATIUM_BUILD_EXAMPLES=OFF` ekleyin.
 
-Dear ImGui SDL3/SDL_GPU backend doğrulama uygulaması varsayılan olarak kapalıdır. Ayrı hedefi CMake ile etkinleştirip çalıştırabilirsiniz:
+Dear ImGui tabanlı editör varsayılan olarak etkindir ve CLion CMake hedefleri arasında `StratiumEngine.Editor` olarak görünür. CLion CMake profilini yeniden yükledikten sonra bu hedefi Build/Run yapılandırması olarak seçebilirsiniz. Komut satırından derleyip çalıştırmak için:
+
+```powershell
+& $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
+& $cmake --build --preset windows-debug --target StratiumEngine.Editor
+& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
+```
+
+Motoru editör olmadan yapılandırmak için `-DSTRATIUM_BUILD_EDITOR=OFF` kullanın.
+
+Editör ilk aşamadadır: ECS Hierarchy/Transform inspector, 2D/3D scene görünümü, scene load/save, Lua konsolu ve tema seçimi bulunur. Mesh asset kataloğu/GPU çözümleme henüz bulunmadığından eşleşmeyen asset referansları scene önizlemesini durdurur. Dear ImGui backend smoke uygulaması ayrıca şu şekilde etkinleştirilebilir:
+
+Scene görünümünde 2D pan için orta fare tuşuyla sürükleyin ve tekerlekle yakınlaştırın; 3D orbit için sağ fare tuşuyla sürükleyip tekerlekle yakınlaştırın/uzaklaştırın.
 
 ```powershell
 & $cmake --preset windows-debug -DSTRATIUM_BUILD_EDITOR_BACKEND_DEMO=ON -DCMAKE_MAKE_PROGRAM="$ninja"
@@ -63,7 +75,7 @@ Dear ImGui SDL3/SDL_GPU backend doğrulama uygulaması varsayılan olarak kapal�
 & .\out\build\windows-debug\examples\StratiumEngine.Editor.Backend.Demo.exe --frames=120
 ```
 
-Bu hedef Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend'lerini gerçek Vulkan render pass'inde test eder; tam editör uygulaması değildir.
+Her iki uygulama Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend'lerini gerçek Vulkan render pass'inde kullanır.
 
 ## Lua backend seçimi
 

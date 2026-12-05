@@ -15,16 +15,17 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **Initial asset infrastructure:** Root-restricted file loading, in-memory cache, and generation-checked handles.
 - **Initial scripting infrastructure:** LuaJIT/Lua 5.4 runtime selection through sol2, basic World/Transform bindings, and restricted standard-library access.
 - **Editor runtime foundation:** named entities, versioned Transform/hierarchy scenes and stable mesh asset IDs, Engine Play/Pause, 2D/3D viewport rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
+- **Initial editor slice:** a separate `modules/editor` Dear ImGui target with dockable panels, dark/light themes, ECS hierarchy/Transform editing, interactive 2D/3D scene view, scene load/save, Play/Pause, and a Lua console.
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
 
 ## Next development goals
 
-### 1. Complete editor-facing runtime and content contracts
+### 1. Improve editor runtime and content contracts
 
-- Validate Dear ImGui's SDL3/SDL_GPU backend in a separate editor target.
 - Resolve stable 2D/3D mesh asset IDs to Renderer resources and restore handles after scene loading.
 - Decide whether Physics components are persisted and define behavior for unsupported data.
+- Define edit-scene snapshot/restore for editor Play mode.
 - Complete tests for scene persistence, renderer resource ownership, resize/DPI, and World lifecycle.
 
 ### 2. Improve 2D and 3D visual workflows
@@ -34,12 +35,11 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - Build reliable loading/reopening workflows for 2D/3D assets and release GPU resources safely.
 - Measure frame interpolation, visibility/culling, and large-scene performance.
 
-### 3. Editor and content-authoring tools
+### 3. Mature the editor and content-authoring tools
 
-- Build the Windows Dear ImGui editor application.
-- Connect 2D/3D viewport modes, World/entity hierarchy, and Transform editing.
-- Validate scene save/load, Play/Pause, and error/output workflows end-to-end.
-- Add asset inspection and placement workflows.
+- Add viewport camera interaction, selection tools, and broader Transform/render editing.
+- Build an asset catalog with asset inspection and scene placement workflows.
+- Improve undo/redo, shortcuts, panel usability, and editor automation tests.
 
 ### 4. Prepare Lua scripting for game development
 

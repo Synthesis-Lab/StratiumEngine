@@ -33,7 +33,7 @@
 
 Stratium Engine, C++20 ile geliştirilen; **2D ve 3D oyun geliştirmeyi hedefleyen**, strateji ve gerçek zamanlı strateji oyunlarına odaklı açık kaynaklı bir oyun motorudur. MIT lisanslıdır ve şu anda Windows üzerinde erken geliştirme aşamasındadır.
 
-> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temellerine ve örneklerine sahiptir; henüz tamamlanmış veya üretime hazır bir oyun motoru değildir. 2D ve 3D iş akışları gelişmeye devam ediyor, editör henüz geliştirilmemiştir.
+> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temellerine ve örneklerine sahiptir; henüz tamamlanmış veya üretime hazır bir oyun motoru değildir. Dear ImGui editörü erken geliştirme aşamasındadır; 2D/3D, asset ve scripting iş akışları gelişmeye devam ediyor.
 
 ### 2D ve 3D temelleri
 
@@ -62,7 +62,7 @@ Windows geliştirme ortamını hazırlamak, motoru derlemek ve 2D/3D demoları �
 
 Stratium Engine is an open-source C++20 game engine **targeting both 2D and 3D game development**, with a focus on strategy and real-time strategy games. It is MIT-licensed and currently in early development for Windows.
 
-> **Status:** The engine has runnable 2D and 3D rendering/physics foundations and demos; it is not a finished or production-ready game engine. Both workflows are still evolving, and the editor has not been built yet.
+> **Status:** The engine has runnable 2D and 3D rendering/physics foundations and demos; it is not a finished or production-ready game engine. The Dear ImGui editor is in early development, and the 2D/3D, asset, and scripting workflows are still evolving.
 
 ### 2D and 3D foundations
 

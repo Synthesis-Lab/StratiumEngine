@@ -55,7 +55,19 @@ The 2D renderer example demonstrates alpha-blended colored shapes, Transform mat
 
 To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
 
-The Dear ImGui SDL3/SDL_GPU backend validation app is disabled by default. Enable and run the separate target with CMake:
+The Dear ImGui-based editor is enabled by default and appears in CLion's CMake targets as `StratiumEngine.Editor`. Reload the CLion CMake profile, then select this target in the Build/Run configuration. To build and run from the command line:
+
+```powershell
+& $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
+& $cmake --build --preset windows-debug --target StratiumEngine.Editor
+& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
+```
+
+Configure the engine without the editor with `-DSTRATIUM_BUILD_EDITOR=OFF`.
+
+The editor is an early increment with an ECS Hierarchy/Transform inspector, 2D/3D scene view, scene load/save, Lua console, and theme selection. A mesh asset catalog/GPU resolver is not available yet, so unresolved scene asset references pause scene preview. The Dear ImGui backend smoke app can be enabled separately:
+
+In the Scene view, use middle-drag to pan in 2D and the wheel to zoom; in 3D, right-drag to orbit and the wheel to zoom.
 
 ```powershell
 & $cmake --preset windows-debug -DSTRATIUM_BUILD_EDITOR_BACKEND_DEMO=ON -DCMAKE_MAKE_PROGRAM="$ninja"
@@ -63,7 +75,7 @@ The Dear ImGui SDL3/SDL_GPU backend validation app is disabled by default. Enabl
 & .\out\build\windows-debug\examples\StratiumEngine.Editor.Backend.Demo.exe --frames=120
 ```
 
-This target tests Dear ImGui v1.92.5's SDL3 platform and SDL_GPU renderer backends on a real Vulkan render pass; it is not the full editor application.
+Both applications use Dear ImGui v1.92.5's SDL3 platform and SDL_GPU renderer backends on a real Vulkan render pass.
 
 ## Selecting a Lua backend
 
