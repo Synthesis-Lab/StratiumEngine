@@ -129,37 +129,31 @@ add_subdirectory(modules/assets)
 add_subdirectory(modules/core)
 add_subdirectory(modules/scripting)
 
-option(STRATIUM_BUILD_EDITOR
-    "Build the Dear ImGui based Stratium Engine editor" ON)
 option(STRATIUM_BUILD_EDITOR_BACKEND_DEMO
     "Build the optional Dear ImGui SDL3/SDL_GPU backend validation app" OFF)
-if(STRATIUM_BUILD_EDITOR OR STRATIUM_BUILD_EDITOR_BACKEND_DEMO)
-    FetchContent_Declare(
-        DearImGuiDocking
-        GIT_REPOSITORY https://github.com/ocornut/imgui.git
-        GIT_TAG v1.92.5-docking
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_MakeAvailable(DearImGuiDocking)
+FetchContent_Declare(
+    DearImGuiDocking
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.92.5-docking
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(DearImGuiDocking)
 
-    add_library(StratiumDearImGui STATIC
-        "${dearimguidocking_SOURCE_DIR}/imgui.cpp"
-        "${dearimguidocking_SOURCE_DIR}/imgui_draw.cpp"
-        "${dearimguidocking_SOURCE_DIR}/imgui_tables.cpp"
-        "${dearimguidocking_SOURCE_DIR}/imgui_widgets.cpp"
-        "${dearimguidocking_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
-        "${dearimguidocking_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp"
-    )
-    target_include_directories(StratiumDearImGui PUBLIC
-        "${dearimguidocking_SOURCE_DIR}"
-        "${dearimguidocking_SOURCE_DIR}/backends"
-    )
-    target_link_libraries(StratiumDearImGui PUBLIC SDL3::SDL3)
-endif()
+add_library(StratiumDearImGui STATIC
+    "${dearimguidocking_SOURCE_DIR}/imgui.cpp"
+    "${dearimguidocking_SOURCE_DIR}/imgui_draw.cpp"
+    "${dearimguidocking_SOURCE_DIR}/imgui_tables.cpp"
+    "${dearimguidocking_SOURCE_DIR}/imgui_widgets.cpp"
+    "${dearimguidocking_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
+    "${dearimguidocking_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp"
+)
+target_include_directories(StratiumDearImGui PUBLIC
+    "${dearimguidocking_SOURCE_DIR}"
+    "${dearimguidocking_SOURCE_DIR}/backends"
+)
+target_link_libraries(StratiumDearImGui PUBLIC SDL3::SDL3)
 
-if(STRATIUM_BUILD_EDITOR)
-    add_subdirectory(modules/editor)
-endif()
+add_subdirectory(modules/editor)
 
 option(STRATIUM_BUILD_EXAMPLES "Build Stratium Engine examples" ON)
 if(STRATIUM_BUILD_EXAMPLES)

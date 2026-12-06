@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -196,6 +198,25 @@ namespace {
         std::string error;
         Check(Stratium::SceneSerializer::Save(source, path, error),
             "scene should save to a file");
+        std::ifstream original_file(path, std::ios::binary);
+        const std::string original_contents{
+            std::istreambuf_iterator<char>{original_file},
+            std::istreambuf_iterator<char>{}};
+        Check(original_file.is_open() && !original_file.bad(),
+            "saved scene should be readable");
+        original_file.close();
+        source.GetRegistry().Emplace<int>(entity, 42);
+        Check(!Stratium::SceneSerializer::Save(source, path, error),
+            "unsupported scene data should not be saved");
+        std::ifstream preserved_file(path, std::ios::binary);
+        const std::string preserved_contents{
+            std::istreambuf_iterator<char>{preserved_file},
+            std::istreambuf_iterator<char>{}};
+        Check(preserved_file.is_open() && !preserved_file.bad() &&
+              preserved_contents == original_contents,
+            "failed save should preserve the existing scene file");
+        preserved_file.close();
+        source.GetRegistry().Remove<int>(entity);
         source.TryGetTransform(entity)->SetLocalPosition({4.0f, 5.0f, 6.0f});
         Check(Stratium::SceneSerializer::Save(source, path, error),
             "saving over an existing scene file should replace it");

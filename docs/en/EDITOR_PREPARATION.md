@@ -6,7 +6,12 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 
 - Dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; dark/light themes and panel layout are stored in the user preferences directory.
 - Create/delete/select ECS entities; edit names, parents, Transforms, and supported mesh-render components.
+- Duplicate entities from the Hierarchy context menu or with `Ctrl+D`; press `Delete` to remove the selection. Transforms and supported 2D/3D render components are copied; entities with Physics bodies are rejected until safe Physics duplication is supported.
+- When creating or loading a scene with unsaved edits, choose to save, discard, or cancel. Saving/loading and creating scenes are disabled while simulation is running.
 - Create built-in 2D quads and 3D cubes from the Content Browser; an existing `scene.stratium` is loaded on startup and primitive GPU handles are re-bound.
+- The Content Browser lists the project `assets` folder and opens the selected asset or project in external VS Code through the `vscode://` protocol. There is no embedded code editor; VS Code and its URL handler must be installed.
+- The editor initializes the Engine `AssetManager` with the project `assets` root. The mesh catalog contains stable IDs for the built-in 2D Quad and 3D Cube, which are resolved to fresh GPU mesh handles after scene load. Unresolved mesh references are listed in the Content Browser and Scene view; only those meshes are skipped while resolved assets continue rendering.
+- `assets/StratiumIcon.png` is used for the SDL window icon, with an ICO generated from the same artwork embedded as the Windows application resource.
 - 2D/3D camera-projected scene view, Ctrl+S/Ctrl+O save/load, and Engine Play/Pause.
 - Frame the selected entity with F; 2D middle-drag pan/wheel zoom; 3D right-drag orbit, middle-drag pan, and wheel zoom.
 - Lua console using the existing `ScriptEngine` World API. Lua execution is available while simulation is paused; scripts are not scene components and have no lifecycle.
@@ -18,11 +23,11 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 - For 3D, use `PerspectiveCamera::BuildViewProjection()` and `Engine::BeginFrame(view_projection, viewport)`; for 2D, use `OrthographicCamera::BuildViewProjection()` and `Engine::BeginFrame2D(view_projection, viewport)`. Viewport coordinates are drawable pixels.
 - 3D `MeshRender` and 2D `MeshRender2D` provide World/Transform-based drawing. 2D renderables draw in ascending `layer` order. GPU mesh resources are owned by Renderer; `MeshHandle` values are not serialized.
 - `Renderer::RenderOverlay()` provides a callback seam for UI drawing on the active SDL_GPU render pass. `GetNativeWindow()`, `GetNativeDevice()`, and `GetSwapchainFormat()` can initialize a backend.
-- Engine owns the AssetManager instance; the application must explicitly initialize the project asset root.
+- Engine owns the AssetManager instance; the editor initializes it with the project `assets` root. Other applications must configure their asset root explicitly.
 
 ## Scene persistence v2
 
-SceneSerializer v2 stores entity names, local Transforms, parent links, 2D/3D renderable asset IDs, visibility, and 2D layer values. GPU handles are process-local and are not written to disk. The editor resolves its built-in primitive IDs to new GPU meshes; other asset IDs are not supported until an asset catalog/import pipeline is available, and visible unresolved meshes pause viewport rendering. Transform-only v1 files remain readable.
+SceneSerializer v2 stores entity names, local Transforms, parent links, 2D/3D renderable asset IDs, visibility, and 2D layer values. GPU handles are process-local and are not written to disk. The editor resolves supported built-in primitive IDs to new GPU meshes; other IDs are reported in the asset diagnostics and are not drawn. External mesh import and a general asset catalog are not implemented yet. Transform-only v1 files remain readable.
 
 `RigidBody`, `RigidBody2D`, and custom ECS component pools are still unsupported; serialization reports these rather than silently dropping data. Physics persistence is out of scope for the first editor phase. Deserialization parses and validates input and prepares a replacement World in a staging Registry before replacing the current World. Having 2D/3D asset references in a scene does not mean the engine automatically resolves them through an asset catalog or Renderer.
 

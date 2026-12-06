@@ -174,19 +174,13 @@ int main(int argc, char** argv)
         ImGui::Render();
         ImDrawData* draw_data = ImGui::GetDrawData();
         const auto& scene_viewport = editor.GetSceneViewport();
-        const bool render_scene = editor.CanRenderScene();
         const auto prepare_draw_data = [draw_data](SDL_GPUCommandBuffer* command_buffer) {
             ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, command_buffer);
             return true;
         };
         Stratium::Graphics::FrameResult frame;
-        if (scene_viewport.width > 0.0f && scene_viewport.height > 0.0f &&
-            render_scene) {
-            frame = editor.IsTwoDimensionalScene()
-                ? engine.BeginFrame2D(
-                      editor.GetViewProjection(), scene_viewport, prepare_draw_data)
-                : engine.BeginFrame(
-                      editor.GetViewProjection(), scene_viewport, prepare_draw_data);
+        if (scene_viewport.width > 0.0f && scene_viewport.height > 0.0f) {
+            frame = editor.BeginSceneFrame(prepare_draw_data);
         } else {
             frame = engine.GetRenderer().BeginFrame(prepare_draw_data);
         }

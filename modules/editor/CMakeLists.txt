@@ -9,13 +9,27 @@ target_include_directories(StratiumEngine.Editor.UI PUBLIC
 )
 
 target_compile_features(StratiumEngine.Editor.UI PUBLIC cxx_std_20)
+target_compile_definitions(StratiumEngine.Editor.UI PRIVATE
+    STRATIUM_PROJECT_ROOT="${PROJECT_SOURCE_DIR}"
+)
 target_link_libraries(StratiumEngine.Editor.UI
     PUBLIC Stratium::Core Stratium::Scripting
     PRIVATE StratiumDearImGui
 )
 
+file(TO_CMAKE_PATH
+    "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.ico"
+    STRATIUM_EDITOR_ICON_RC_PATH
+)
+configure_file(
+    app/StratiumEditor.rc.in
+    "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
+    @ONLY
+)
+
 add_executable(StratiumEngine.Editor
     app/EditorApp.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
 )
 target_link_libraries(StratiumEngine.Editor PRIVATE
     Stratium::Editor

@@ -7,7 +7,9 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Stratium::Editor {
@@ -27,7 +29,9 @@ namespace Stratium::Editor {
         const Graphics::Viewport& GetSceneViewport() const noexcept;
         const glm::mat4& GetViewProjection() const noexcept;
         bool IsTwoDimensionalScene() const noexcept;
-        bool CanRenderScene() const;
+        bool CanRenderScene();
+        Graphics::FrameResult BeginSceneFrame(
+            const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback);
         const std::string& GetLastError() const noexcept;
 
     private:
@@ -41,20 +45,30 @@ namespace Stratium::Editor {
         void DrawLuaConsole();
         void DrawOutput();
         void SetTheme(bool light);
+        bool OpenInVSCode(const std::filesystem::path& path);
+        void DuplicateSelectedEntity();
         void CreatePrimitive(SceneMode mode);
+        Graphics::MeshHandle ResolveMeshAsset(
+            std::string_view asset_id, SceneMode mode) const noexcept;
         void FrameSelection();
         void RequestLoadScene();
-        void LoadScene();
-        void SaveScene();
-        void CreateNewScene();
+        bool LoadScene();
+        bool SaveScene();
+        bool CreateNewScene();
         void PushOutput(std::string message);
         void SetLastError(std::string message);
         std::size_t GetVisibleRenderableCount();
 
         Engine& m_engine;
         std::filesystem::path m_preferences_directory;
+        std::filesystem::path m_project_root;
+        std::filesystem::path m_asset_directory;
+        std::filesystem::path m_selected_asset_path;
+        std::string m_asset_browser_error;
+        std::vector<std::string> m_scene_asset_diagnostics;
         ECS::Entity m_selected_entity;
         ECS::Entity m_entity_to_delete;
+        ECS::Entity m_entity_to_duplicate;
         std::array<char, 512> m_scene_path{};
         std::array<char, 2048> m_lua_source{};
         std::vector<std::string> m_output;

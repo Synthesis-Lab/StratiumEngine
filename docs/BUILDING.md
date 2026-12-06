@@ -55,15 +55,13 @@ Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik �
 
 Örnekleri derlememek için CMake yapılandırmasına `-DSTRATIUM_BUILD_EXAMPLES=OFF` ekleyin.
 
-Dear ImGui tabanlı editör varsayılan olarak etkindir ve CLion CMake hedefleri arasında `StratiumEngine.Editor` olarak görünür. CLion CMake profilini yeniden yükledikten sonra bu hedefi Build/Run yapılandırması olarak seçebilirsiniz. Komut satırından derleyip çalıştırmak için:
+Dear ImGui tabanlı editör her CMake yapılandırmasında bulunur; eski CLion profillerindeki `STRATIUM_BUILD_EDITOR=OFF` ayarı da hedefi gizlemez. CMake modelini yenileyin; `StratiumEngine.Editor` hedefi ve Run yapılandırması listelenir. Komut satırından derleyip çalıştırmak için:
 
 ```powershell
 & $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
 & $cmake --build --preset windows-debug --target StratiumEngine.Editor
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
 ```
-
-Motoru editör olmadan yapılandırmak için `-DSTRATIUM_BUILD_EDITOR=OFF` kullanın.
 
 Editör ilk aşamadadır: ECS Hierarchy/Transform inspector, 2D/3D scene görünümü, scene load/save, Lua konsolu ve tema seçimi bulunur. Mesh asset kataloğu/GPU çözümleme henüz bulunmadığından eşleşmeyen asset referansları scene önizlemesini durdurur. Dear ImGui backend smoke uygulaması ayrıca şu şekilde etkinleştirilebilir:
 

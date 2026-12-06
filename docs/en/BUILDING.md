@@ -55,15 +55,13 @@ The 2D renderer example demonstrates alpha-blended colored shapes, Transform mat
 
 To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
 
-The Dear ImGui-based editor is enabled by default and appears in CLion's CMake targets as `StratiumEngine.Editor`. Reload the CLion CMake profile, then select this target in the Build/Run configuration. To build and run from the command line:
+The Dear ImGui-based editor is included in every CMake configuration; stale `STRATIUM_BUILD_EDITOR=OFF` values in existing CLion profiles will not hide the target. Reload the CMake project and `StratiumEngine.Editor` will appear as a build target and run configuration. To build and run from the command line:
 
 ```powershell
 & $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
 & $cmake --build --preset windows-debug --target StratiumEngine.Editor
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
 ```
-
-Configure the engine without the editor with `-DSTRATIUM_BUILD_EDITOR=OFF`.
 
 The editor is an early increment with an ECS Hierarchy/Transform inspector, 2D/3D scene view, scene load/save, Lua console, and theme selection. A mesh asset catalog/GPU resolver is not available yet, so unresolved scene asset references pause scene preview. The Dear ImGui backend smoke app can be enabled separately:
 
