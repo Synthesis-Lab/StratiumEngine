@@ -43,6 +43,34 @@ namespace Stratium::Editor {
             "stratium://primitives/quad-2d";
         constexpr std::string_view Builtin3DCubeAssetId =
             "stratium://primitives/cube-3d";
+        constexpr std::string_view GltfAssetPrefix = "gltf://";
+        constexpr std::size_t MaximumGltfAssetBytes = 256u * 1024u * 1024u;
+        constexpr std::size_t MaximumGltfPrimitiveVertices = 5u * 1024u * 1024u;
+
+        std::string MakeGltfMeshAssetId(
+            std::string_view asset_path, std::size_t node_index,
+            std::size_t primitive_index)
+        {
+            return std::string{GltfAssetPrefix} + std::string{asset_path} + "#" +
+                   std::to_string(node_index) + "/" +
+                   std::to_string(primitive_index);
+        }
+
+        bool GetGltfAssetPath(
+            std::string_view asset_id, std::string_view& asset_path)
+        {
+            if (!asset_id.starts_with(GltfAssetPrefix)) {
+                return false;
+            }
+            const auto body = asset_id.substr(GltfAssetPrefix.size());
+            const auto separator = body.find('#');
+            if (separator == std::string_view::npos || separator == 0 ||
+                separator + 1 >= body.size()) {
+                return false;
+            }
+            asset_path = body.substr(0, separator);
+            return true;
+        }
 
         struct BuiltinMeshAsset {
             std::string_view id;
@@ -238,6 +266,14 @@ namespace Stratium::Editor {
                     "Could not release sprite texture: " + renderer.GetLastError());
             }
         }
+        for (const auto& [asset_id, mesh] : m_gltf_meshes) {
+            (void)asset_id;
+            if (renderer.IsMeshValid(mesh) && !renderer.DestroyMesh(mesh)) {
+                SetLastError(
+                    "Could not release imported glTF mesh: " +
+                    renderer.GetLastError());
+            }
+        }
     }
 
     bool Editor::Initialize()
@@ -343,9 +379,20 @@ namespace Stratium::Editor {
 
     void Editor::ProcessPendingResources()
     {
+        if (m_gltf_resolution_pending) {
+            ResolveGltfMeshes();
+        }
         if (m_sprite_resolution_pending) {
             m_sprite_resolution_pending = false;
             ResolveSpriteTextures();
+        }
+        if (!m_pending_gltf_asset_path.empty()) {
+            auto asset_path = std::move(m_pending_gltf_asset_path);
+            m_pending_gltf_asset_path.clear();
+            if (LoadGltfAsset(asset_path)) {
+                CreateEntitiesFromGltfAsset(
+                    asset_path, m_pending_gltf_position);
+            }
         }
         if (m_pending_sprite_asset_path.empty()) {
             return;
@@ -359,7 +406,7 @@ namespace Stratium::Editor {
         }
 
         const auto previously_selected = m_selected_entity;
-        CreatePrimitive(SceneMode::TwoD);
+        CreatePrimitive(SceneMode::TwoD, &m_pending_sprite_position);
         if (m_selected_entity == previously_selected ||
             !m_engine.GetWorld().IsAlive(m_selected_entity)) {
             return;
@@ -1537,6 +1584,82 @@ namespace Stratium::Editor {
                         }
                         CreatePrimitive(asset->mode, &placement_position);
                     }
+                } else if (const ImGuiPayload* payload =
+                               ImGui::AcceptDragDropPayload(
+                                   "STRATIUM_SPRITE_ASSET")) {
+                    if (!m_engine.IsPaused()) {
+                        SetLastError(
+                            "Pause simulation before placing a sprite.");
+                    } else if (m_scene_mode != SceneMode::TwoD) {
+                        SetLastError(
+                            "PNG sprites can only be placed in a 2D scene.");
+                    } else if (payload->DataSize > 1) {
+                        const std::string asset_path{
+                            static_cast<const char*>(payload->Data)};
+                        const glm::vec2 uv{
+                            (mouse_position.x - viewport_position.x) /
+                                std::max(viewport_size.x, 1.0f),
+                            (mouse_position.y - viewport_position.y) /
+                                std::max(viewport_size.y, 1.0f)};
+                        const glm::vec3 placement_position{
+                            m_2d_camera_position.x +
+                                (uv.x - 0.5f) * 1280.0f * m_2d_zoom,
+                            m_2d_camera_position.y -
+                                (uv.y - 0.5f) * 720.0f * m_2d_zoom,
+                            0.0f};
+                        QueueSpriteFromAsset(asset_path, placement_position);
+                    }
+                } else if (const ImGuiPayload* payload =
+                               ImGui::AcceptDragDropPayload(
+                                   "STRATIUM_GLTF_ASSET")) {
+                    if (!m_engine.IsPaused()) {
+                        SetLastError(
+                            "Pause simulation before placing a 3D model.");
+                    } else if (m_scene_mode != SceneMode::ThreeD) {
+                        SetLastError(
+                            "GLB models can only be placed in a 3D scene.");
+                    } else if (payload->DataSize > 1 &&
+                               static_cast<const char*>(payload->Data)
+                                       [payload->DataSize - 1] == '\0') {
+                        const std::string asset_path{
+                            static_cast<const char*>(payload->Data),
+                            static_cast<std::size_t>(payload->DataSize - 1)};
+                        const glm::vec2 uv{
+                            (mouse_position.x - viewport_position.x) /
+                                std::max(viewport_size.x, 1.0f),
+                            (mouse_position.y - viewport_position.y) /
+                                std::max(viewport_size.y, 1.0f)};
+                        glm::vec3 placement_position = m_3d_camera_target;
+                        const glm::vec4 near_clip{
+                            uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f,
+                            0.0f, 1.0f};
+                        const glm::vec4 far_clip{
+                            near_clip.x, near_clip.y, 1.0f, 1.0f};
+                        const glm::mat4 inverse_view_projection =
+                            glm::inverse(m_view_projection);
+                        const glm::vec4 near_world =
+                            inverse_view_projection * near_clip;
+                        const glm::vec4 far_world =
+                            inverse_view_projection * far_clip;
+                        if (std::abs(near_world.w) > 0.0001f &&
+                            std::abs(far_world.w) > 0.0001f) {
+                            const glm::vec3 ray_origin =
+                                glm::vec3{near_world} / near_world.w;
+                            const glm::vec3 ray_end =
+                                glm::vec3{far_world} / far_world.w;
+                            const glm::vec3 ray_direction =
+                                glm::normalize(ray_end - ray_origin);
+                            if (std::abs(ray_direction.y) > 0.0001f) {
+                                const float distance =
+                                    -ray_origin.y / ray_direction.y;
+                                if (distance >= 0.0f) {
+                                    placement_position =
+                                        ray_origin + ray_direction * distance;
+                                }
+                            }
+                        }
+                        QueueGltfFromAsset(asset_path, placement_position);
+                    }
                 }
                 ImGui::EndDragDropTarget();
             }
@@ -1577,6 +1700,8 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Content Browser");
         ImGui::TextWrapped("Project: %s", m_project_root.string().c_str());
+        ImGui::TextDisabled(
+            "Drag PNGs to a 2D Scene or GLB models to a 3D Scene.");
         if (ImGui::Button("Open Project in VS Code")) {
             OpenInVSCode(m_project_root);
         }
@@ -1670,12 +1795,47 @@ namespace Stratium::Editor {
                         ImGuiSelectableFlags_AllowDoubleClick);
                     if (clicked) {
                         m_selected_asset_path = path;
-                        if (is_directory && ImGui::IsMouseDoubleClicked(0)) {
-                            m_asset_directory = path;
-                            m_selected_asset_path.clear();
+                        if (is_directory) {
+                            m_asset_inspection_summary.clear();
+                            m_asset_inspection_error.clear();
+                            if (ImGui::IsMouseDoubleClicked(0)) {
+                                m_asset_directory = path;
+                                m_selected_asset_path.clear();
+                            }
                         } else if (!is_directory &&
                                    ImGui::IsMouseDoubleClicked(0)) {
                             OpenInVSCode(path);
+                        }
+                        if (!is_directory) {
+                            InspectSelectedAsset();
+                        }
+                    }
+                    std::error_code file_error;
+                    if (!is_directory &&
+                        entry.is_regular_file(file_error) && !file_error) {
+                        auto extension = path.extension().string();
+                        std::transform(
+                            extension.begin(), extension.end(), extension.begin(),
+                            [](unsigned char character) {
+                                return static_cast<char>(std::tolower(character));
+                            });
+                        if ((extension == ".png" || extension == ".glb") &&
+                            ImGui::BeginDragDropSource()) {
+                            const auto relative_path =
+                                path.lexically_relative(m_project_root / "assets")
+                                    .generic_string();
+                            const char* payload_type =
+                                extension == ".png"
+                                    ? "STRATIUM_SPRITE_ASSET"
+                                    : "STRATIUM_GLTF_ASSET";
+                            ImGui::SetDragDropPayload(
+                                payload_type, relative_path.c_str(),
+                                relative_path.size() + 1);
+                            ImGui::Text(
+                                "%s: %s",
+                                extension == ".png" ? "Sprite" : "3D Model",
+                                label.c_str());
+                            ImGui::EndDragDropSource();
                         }
                     }
                     ImGui::PopID();
@@ -1691,6 +1851,33 @@ namespace Stratium::Editor {
             }
         }
         ImGui::EndChild();
+        ImGui::Separator();
+        ImGui::TextUnformatted("Asset Inspector");
+        std::error_code inspector_file_error;
+        const bool inspector_has_file =
+            !m_selected_asset_path.empty() &&
+            std::filesystem::is_regular_file(
+                m_selected_asset_path, inspector_file_error);
+        if (!inspector_has_file) {
+            ImGui::TextDisabled("Select a file to inspect its metadata.");
+        } else {
+            if (ImGui::SmallButton("Refresh Metadata")) {
+                InspectSelectedAsset();
+            }
+            const auto asset_relative_path =
+                m_selected_asset_path.lexically_relative(m_project_root / "assets");
+            ImGui::TextWrapped(
+                "Asset ID: assets/%s",
+                asset_relative_path.generic_string().c_str());
+            if (!m_asset_inspection_summary.empty()) {
+                ImGui::TextWrapped("%s", m_asset_inspection_summary.c_str());
+            }
+            if (!m_asset_inspection_error.empty()) {
+                ImGui::TextColored(
+                    {1.0f, 0.43f, 0.40f, 1.0f}, "%s",
+                    m_asset_inspection_error.c_str());
+            }
+        }
         ImGui::Separator();
         ImGui::TextUnformatted("Project Scenes");
         const auto scenes_directory = m_project_root / "scenes";
@@ -2300,8 +2487,129 @@ namespace Stratium::Editor {
             return;
         }
         const auto asset_path = relative_path.generic_string();
+        QueueSpriteFromAsset(
+            asset_path, glm::vec3{m_2d_camera_position, 0.0f});
+    }
+
+    void Editor::QueueSpriteFromAsset(
+        std::string asset_path, const glm::vec3& placement_position)
+    {
+        const auto relative_path =
+            std::filesystem::path{asset_path}.lexically_normal();
+        auto extension = relative_path.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        if (relative_path.empty() || relative_path.is_absolute() ||
+            relative_path.has_root_name() ||
+            *relative_path.begin() == ".." || extension != ".png") {
+            SetLastError("Sprite asset must be a PNG inside the assets directory.");
+            return;
+        }
+        asset_path = relative_path.generic_string();
+        if (!m_engine.IsPaused()) {
+            SetLastError("Pause simulation before creating a sprite.");
+            return;
+        }
+        m_scene_mode = SceneMode::TwoD;
         m_pending_sprite_asset_path = asset_path;
+        m_pending_sprite_position = placement_position;
         PushOutput("Queued sprite creation from " + asset_path + ".");
+    }
+
+    void Editor::InspectSelectedAsset()
+    {
+        m_asset_inspection_summary.clear();
+        m_asset_inspection_error.clear();
+        if (m_selected_asset_path.empty()) {
+            return;
+        }
+
+        std::error_code file_error;
+        const auto file_size =
+            std::filesystem::file_size(m_selected_asset_path, file_error);
+        if (file_error) {
+            m_asset_inspection_error =
+                "Could not read asset file size: " + file_error.message();
+            return;
+        }
+
+        auto extension = m_selected_asset_path.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        const char* asset_type = "File";
+        if (extension == ".png") {
+            asset_type = "PNG Image";
+        } else if (extension == ".glb") {
+            asset_type = "glTF 2.0 Binary Model";
+        } else if (extension == ".lua") {
+            asset_type = "Lua Script";
+        } else if (extension == ".stratium") {
+            asset_type = "Scene";
+        }
+        m_asset_inspection_summary =
+            std::string{"Type: "} + asset_type + "\nSize: " +
+            std::to_string(file_size) + " bytes";
+        if (extension != ".png") {
+            return;
+        }
+
+        const auto relative_path =
+            m_selected_asset_path.lexically_relative(m_project_root / "assets");
+        if (relative_path.empty() || relative_path.is_absolute() ||
+            *relative_path.begin() == "..") {
+            m_asset_inspection_error =
+                "Selected PNG must be inside the project assets directory.";
+            return;
+        }
+        auto& assets = m_engine.GetAssets();
+        const auto asset = assets.Load(relative_path.generic_string());
+        if (!asset) {
+            m_asset_inspection_error =
+                "Could not load PNG metadata: " + assets.GetLastError();
+            return;
+        }
+        const auto* data = assets.Get(asset);
+        if (!data) {
+            const bool unloaded = assets.Unload(asset);
+            m_asset_inspection_error =
+                "Loaded PNG asset could not be accessed." +
+                (unloaded
+                     ? std::string{}
+                     : " Asset cleanup failed: " + assets.GetLastError());
+            return;
+        }
+        const auto& bytes = data->GetBytes();
+        SDL_IOStream* stream =
+            SDL_IOFromConstMem(bytes.data(), bytes.size());
+        SDL_Surface* surface = stream ? SDL_LoadPNG_IO(stream, true) : nullptr;
+        std::string decode_error;
+        if (surface) {
+            m_asset_inspection_summary +=
+                "\nResolution: " + std::to_string(surface->w) + " x " +
+                std::to_string(surface->h) + " px";
+            SDL_DestroySurface(surface);
+        } else {
+            decode_error =
+                std::string{"Could not decode PNG dimensions: "} +
+                SDL_GetError();
+        }
+        const bool unloaded = assets.Unload(asset);
+        if (!decode_error.empty()) {
+            m_asset_inspection_error = std::move(decode_error);
+        }
+        if (!unloaded) {
+            if (!m_asset_inspection_error.empty()) {
+                m_asset_inspection_error += " ";
+            }
+            m_asset_inspection_error +=
+                "Asset cleanup failed: " + assets.GetLastError();
+        }
     }
 
     Graphics::TextureHandle Editor::LoadSpriteTexture(
@@ -2782,6 +3090,9 @@ namespace Stratium::Editor {
                     world.GetRegistry().TryGet<Graphics::MeshRender>(entity);
                 mesh_3d) {
                 mesh_3d->mesh = ResolveMeshAsset(mesh_3d->asset_id, SceneMode::ThreeD);
+                if (mesh_3d->asset_id.starts_with(GltfAssetPrefix)) {
+                    m_gltf_resolution_pending = true;
+                }
             }
         }
     }

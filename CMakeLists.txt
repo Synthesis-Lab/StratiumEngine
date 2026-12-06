@@ -142,6 +142,13 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(DearImGuiDocking)
+FetchContent_Declare(
+    cgltf
+    GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+    GIT_TAG v1.14
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(cgltf)
 
 add_library(StratiumDearImGui STATIC
     "${dearimguidocking_SOURCE_DIR}/imgui.cpp"

@@ -1,11 +1,15 @@
 add_library(StratiumEngine.Editor.UI STATIC
     src/Editor.cpp
+    src/GltfImport.cpp
     include/StratiumEngine/Editor/Editor.hpp
 )
 add_library(Stratium::Editor ALIAS StratiumEngine.Editor.UI)
 
 target_include_directories(StratiumEngine.Editor.UI PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_include_directories(StratiumEngine.Editor.UI PRIVATE
+    "${cgltf_SOURCE_DIR}"
 )
 
 target_compile_features(StratiumEngine.Editor.UI PUBLIC cxx_std_20)

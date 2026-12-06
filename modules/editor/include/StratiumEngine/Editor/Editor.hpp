@@ -72,6 +72,15 @@ namespace Stratium::Editor {
         void CreateLuaScriptAsset();
         void RunSelectedLuaAsset();
         void CreateSpriteFromSelectedAsset();
+        void QueueSpriteFromAsset(
+            std::string asset_path, const glm::vec3& placement_position);
+        void QueueGltfFromAsset(
+            std::string asset_path, const glm::vec3& placement_position);
+        bool LoadGltfAsset(std::string_view asset_path);
+        void CreateEntitiesFromGltfAsset(
+            std::string_view asset_path, const glm::vec3& placement_position);
+        void ResolveGltfMeshes();
+        void InspectSelectedAsset();
         Graphics::TextureHandle LoadSpriteTexture(
             std::string_view asset_path);
         void ResolveSpriteTextures();
@@ -106,11 +115,18 @@ namespace Stratium::Editor {
         std::filesystem::path m_asset_directory;
         std::filesystem::path m_selected_asset_path;
         std::string m_pending_sprite_asset_path;
+        std::string m_pending_gltf_asset_path;
+        glm::vec3 m_pending_gltf_position{0.0f};
+        std::string m_asset_inspection_summary;
+        std::string m_asset_inspection_error;
+        glm::vec3 m_pending_sprite_position{0.0f};
         std::string m_pending_scene_path;
         std::string m_asset_browser_error;
         std::vector<std::string> m_scene_asset_diagnostics;
         std::string m_play_snapshot;
         std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
+        std::unordered_map<std::string, Graphics::MeshHandle> m_gltf_meshes;
+        std::vector<std::string> m_loaded_gltf_assets;
         ECS::Entity m_selected_entity;
         ECS::Entity m_entity_to_delete;
         ECS::Entity m_entity_to_duplicate;
@@ -138,6 +154,7 @@ namespace Stratium::Editor {
         bool m_lua_available = false;
         bool m_snap_enabled = false;
         bool m_sprite_resolution_pending = false;
+        bool m_gltf_resolution_pending = false;
         bool m_transform_dragging = false;
         ThemePreference m_theme_preference = ThemePreference::System;
         SceneMode m_play_saved_scene_mode = SceneMode::TwoD;

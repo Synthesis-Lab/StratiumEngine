@@ -12,7 +12,8 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 - Content Browser proje `assets` klasörünü listeler; seçili varlığı veya projeyi `vscode://` protokolüyle harici VS Code'da açar. Gömülü kod editörü yoktur; VS Code ve URL handler sistemde kurulu olmalıdır.
 - Editör, Engine `AssetManager`'ını proje `assets` köküne bağlar. Mesh kataloğunda kararlı ID'li dahili 2D Quad ve 3D Cube bulunur; sahne açılırken bu ID'ler yeni GPU mesh handle'larına çözülür. Çözümlenemeyen mesh referansları Content Browser ve Scene görünümünde listelenir; yalnızca bu mesh'ler atlanır, çözümlenen varlıklar çizilmeye devam eder.
 - Scene viewport'ta tıklayarak renderable entity seçilebilir. `W` taşıma, `E` döndürme, `R` ölçekleme aracını seçer; gizmo sürüklemeleri yalnızca simülasyon duraklatılmışken etkindir. Snap seçeneği taşıma ve ölçek adımlarını ızgaraya yaklaştırır. Content Browser'daki dahili mesh varlıkları Scene'e sürüklenebilir; 2D imleç koordinatına, 3D ise zemin düzlemindeki imleç ışını kesişimine yerleştirilir.
-- Content Browser'dan PNG seçip **Create Sprite from Selected PNG** ile statik sprite oluşturulabilir; texture'lar `AssetManager` üzerinden okunur ve GPU handle'ları editör ömrü boyunca önbelleğe alınır. Inspector sprite tint ve layer değerlerini düzenler.
+- Content Browser'daki `.glb` dosyaları 3D Scene viewport'una sürüklenerek eklenebilir. glTF 2.0 statik triangle/triangle-strip/triangle-fan geometrisi, node dönüşümleri ve materyal base-color faktörü içe aktarılır; dosya boyutu 256 MiB ile sınırlıdır. İçe aktarılan parça asset ID'leri sahneye kaydedilir ve sahne tekrar açıldığında AssetManager üzerinden GPU mesh'leri yeniden oluşturulur.
+- Content Browser PNG'lerinin türü, byte boyutu ve çözünürlüğü Asset Inspector'da gösterilir. PNG'ler 2D Scene viewport'una sürüklenip imlecin dünya koordinatında sprite oluşturabilir; alternatif olarak **Create Sprite from Selected PNG** seçili PNG'yi kamera merkezine yerleştirir. Texture'lar `AssetManager` üzerinden okunur ve GPU handle'ları editör ömrü boyunca önbelleğe alınır. Inspector sprite tint ve layer değerlerini düzenler.
 - Sahne yolları proje köküne göreli `.stratium` dosyalarıdır. `scenes` dizinindeki kayıtlı sahneler Content Browser'da listelenir; sahne açma, kaydetme ve yeni benzersiz sahne oluşturma proje başlangıç sahnesi ayarını günceller. Kaydetme eksik dizinleri oluşturur ve scene dosyasını atomik yazar.
 - `AssetManager::Write()` root içinde varlık dosyalarını atomik olarak kaydeder. Content Browser **Create Lua Script** ile `assets` altında dosya oluşturup VS Code'da açar; seçili `.lua` dosyası **Run Selected Lua** ile, simülasyon duraklatılmışken ve 1 MiB sınırıyla çalıştırılır.
 - `assets/StratiumIcon.png` SDL pencere ikonunda, aynı görselden üretilen ICO ise Windows uygulama kaynağında kullanılır.
@@ -29,7 +30,7 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 - `Renderer::RenderOverlay()` callback'i aktif SDL_GPU render pass'i üzerinde UI çizimi için seam sağlar. `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend kurulumu için kullanılabilir.
 - Engine, AssetManager örneğini sahiplenir; editör bunu proje `assets` köküyle başlatır. Diğer uygulamalar asset root'u açıkça yapılandırmalıdır.
 
-## Sahne kaydı v3
+## Sahne kaydı v4
 
 SceneSerializer v4 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük/layer ayarlarını, 2D sprite yol/tint'ini ve 2D/3D Physics shape, motion, collider ve material ayarlarını saklar. Runtime Physics handle ve hızları kaydedilmez; body'ler sahne yüklenince Transform'dan yeniden yaratılır. GPU handle'ları da dosyaya alınmaz. v1-v3 sahneleri okunabilir.
 
@@ -37,10 +38,10 @@ Physics body'leri root Transform gerektirir. Deserialize girdiyi doğrular, Phys
 
 ## Sınırlamalar ve sonraki kapılar
 
-1. Dahili primitive kataloğunun ötesinde asset import/metadata ve asset ID -> GPU mesh çözümlemesini eklemek.
+1. glTF materyal texture'ları, normal/roughness/metallic kanalları, skinning ve animation desteğini Renderer/import pipeline'ına eklemek.
 2. Viewport seçimi merkez-nokta tabanlıdır; 3D yerleştirme zemin düzlemine yapılır. Gelişmiş hit-test, düzlem/eksen kısıtları ve viewport otomasyonunu geliştirmek.
 3. Özel ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek; bu havuzlar mevcut serializer tarafından reddedilir.
 4. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
 5. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
 
-Play snapshot'ları Physics settings dahil SceneSerializer kapsamındadır; özel ECS component içeren sahnelerde Play başlatılmaz ve desteklenmeyen verinin hatası gösterilir. Physics hızları sahne dosyasında korunmaz. Asset persistence şu an dosya tabanlı yazma ve proje-asset köküne kısıtlı yollardır; metadata/GUID kataloğu, import pipeline ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon ve Lua scene lifecycle da kapsam dışıdır.
+Play snapshot'ları Physics settings dahil SceneSerializer kapsamındadır; özel ECS component içeren sahnelerde Play başlatılmaz ve desteklenmeyen verinin hatası gösterilir. Physics hızları sahne dosyasında korunmaz. GLB içe aktarımı şu an statik geometri ve materyal base-color faktörüyle sınırlıdır; modeller mevcut 3D renderer gibi ışıksız çizilir. Texture/alpha, normal/PBR aydınlatma, animasyon/skinning ve dış URI buffer'ları desteklenmez. Asset persistence dosya tabanlıdır ve proje-asset köküne kısıtlı yollar kullanır; metadata/GUID kataloğu ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon ve Lua scene lifecycle da kapsam dışıdır.
