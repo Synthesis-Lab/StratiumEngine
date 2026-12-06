@@ -60,6 +60,7 @@ namespace Stratium::Assets {
         void Shutdown();
 
         AssetHandle Load(std::string_view relative_path);
+        bool Write(std::string_view relative_path, std::string_view content);
         bool Unload(AssetHandle asset);
         const AssetData* Get(AssetHandle asset) const noexcept;
 

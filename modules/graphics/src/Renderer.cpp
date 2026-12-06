@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <cmath>
@@ -35,16 +36,27 @@ namespace Stratium::Graphics {
             std::uint32_t generation = 1;
         };
 
+        struct Texture {
+            SDL_GPUTexture* texture = nullptr;
+            std::uint32_t width = 0;
+            std::uint32_t height = 0;
+            std::uint32_t generation = 1;
+        };
+
         SDL_Window* window = nullptr;
         SDL_GPUDevice* device = nullptr;
         SDL_GPUCommandBuffer* command_buffer = nullptr;
         SDL_GPURenderPass* render_pass = nullptr;
         SDL_GPUTexture* swapchain_texture = nullptr;
         SDL_GPUTexture* depth_texture = nullptr;
+        SDL_GPUSampler* sprite_sampler = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_3d = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_2d = nullptr;
         std::vector<Mesh> meshes;
         std::vector<std::uint32_t> free_mesh_indices;
+        std::vector<Texture> textures;
+        std::vector<std::uint32_t> free_texture_indices;
+        TextureHandle white_texture;
         std::string last_error;
         std::string gpu_driver_name;
         glm::vec4 clear_color{0.08f, 0.10f, 0.14f, 1.0f};
@@ -204,6 +216,8 @@ namespace Stratium::Graphics {
             fragment_shader_info.entrypoint = "main";
             fragment_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
             fragment_shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+            fragment_shader_info.num_samplers = 1;
+            fragment_shader_info.num_uniform_buffers = 1;
             SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device, &fragment_shader_info);
             if (!fragment_shader) {
                 last_error = "Could not create 2D fragment shader: ";
@@ -220,7 +234,8 @@ namespace Stratium::Graphics {
             };
             const SDL_GPUVertexAttribute vertex_attributes[] = {
                 {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Vertex2D, position))},
-                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, static_cast<Uint32>(offsetof(Vertex2D, color))}
+                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, static_cast<Uint32>(offsetof(Vertex2D, color))},
+                {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Vertex2D, uv))}
             };
 
             SDL_GPUColorTargetDescription color_target_description{};
@@ -241,7 +256,7 @@ namespace Stratium::Graphics {
                 &vertex_buffer_description,
                 1,
                 vertex_attributes,
-                2
+                3
             };
             pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
             pipeline_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
@@ -370,6 +385,124 @@ namespace Stratium::Graphics {
             return {mesh_index, mesh.generation};
         }
 
+        TextureHandle CreateTexture(
+            std::uint32_t width, std::uint32_t height,
+            std::span<const std::byte> pixels)
+        {
+            constexpr std::uint64_t BytesPerPixel = 4;
+            const std::uint64_t texel_count =
+                static_cast<std::uint64_t>(width) * height;
+            if (texel_count >
+                std::numeric_limits<Uint32>::max() / BytesPerPixel) {
+                last_error = "Texture data exceeds SDL_GPU's supported upload size.";
+                return {};
+            }
+            const std::uint64_t expected_size = texel_count * BytesPerPixel;
+            if (!window || !device || command_buffer || width == 0 || height == 0 ||
+                expected_size > std::numeric_limits<Uint32>::max() ||
+                pixels.size() != expected_size) {
+                last_error =
+                    "Texture dimensions/data are invalid or texture creation was "
+                    "requested during a frame.";
+                return {};
+            }
+
+            SDL_GPUTextureCreateInfo texture_info{};
+            texture_info.type = SDL_GPU_TEXTURETYPE_2D;
+            texture_info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            texture_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            texture_info.width = width;
+            texture_info.height = height;
+            texture_info.layer_count_or_depth = 1;
+            texture_info.num_levels = 1;
+            texture_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            SDL_GPUTexture* gpu_texture =
+                SDL_CreateGPUTexture(device, &texture_info);
+            if (!gpu_texture) {
+                last_error = "Could not create GPU texture: ";
+                last_error += SDL_GetError();
+                return {};
+            }
+
+            const Uint32 byte_size = static_cast<Uint32>(expected_size);
+            SDL_GPUTransferBufferCreateInfo transfer_info{};
+            transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            transfer_info.size = byte_size;
+            SDL_GPUTransferBuffer* transfer_buffer =
+                SDL_CreateGPUTransferBuffer(device, &transfer_info);
+            if (!transfer_buffer) {
+                last_error = "Could not create texture upload buffer: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTexture(device, gpu_texture);
+                return {};
+            }
+            void* mapped_data =
+                SDL_MapGPUTransferBuffer(device, transfer_buffer, false);
+            if (!mapped_data) {
+                last_error = "Could not map texture upload buffer: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUTexture(device, gpu_texture);
+                return {};
+            }
+            std::memcpy(mapped_data, pixels.data(), pixels.size());
+            SDL_UnmapGPUTransferBuffer(device, transfer_buffer);
+
+            SDL_GPUCommandBuffer* upload_command_buffer =
+                SDL_AcquireGPUCommandBuffer(device);
+            if (!upload_command_buffer) {
+                last_error = "Could not acquire command buffer for texture upload: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUTexture(device, gpu_texture);
+                return {};
+            }
+            SDL_GPUCopyPass* copy_pass =
+                SDL_BeginGPUCopyPass(upload_command_buffer);
+            if (!copy_pass) {
+                last_error = "Could not begin texture upload copy pass: ";
+                last_error += SDL_GetError();
+                SDL_CancelGPUCommandBuffer(upload_command_buffer);
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUTexture(device, gpu_texture);
+                return {};
+            }
+            const SDL_GPUTextureTransferInfo source{
+                transfer_buffer, 0, width, height};
+            const SDL_GPUTextureRegion destination{
+                gpu_texture, 0, 0, 0, 0, 0, width, height, 1};
+            SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
+            SDL_EndGPUCopyPass(copy_pass);
+            if (!SDL_SubmitGPUCommandBuffer(upload_command_buffer)) {
+                last_error = "Could not submit texture upload: ";
+                last_error += SDL_GetError();
+                SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+                SDL_ReleaseGPUTexture(device, gpu_texture);
+                return {};
+            }
+            SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+
+            std::uint32_t texture_index;
+            if (free_texture_indices.empty()) {
+                if (textures.size() >= TextureHandle::InvalidIndex) {
+                    last_error = "Renderer texture handle capacity has been exhausted.";
+                    SDL_ReleaseGPUTexture(device, gpu_texture);
+                    return {};
+                }
+                texture_index = static_cast<std::uint32_t>(textures.size());
+                textures.emplace_back();
+            } else {
+                texture_index = free_texture_indices.back();
+                free_texture_indices.pop_back();
+            }
+            auto& slot = textures[texture_index];
+            slot.texture = gpu_texture;
+            slot.width = width;
+            slot.height = height;
+            last_error.clear();
+            return {texture_index, slot.generation};
+        }
+
         bool EnsureDepthTexture(Uint32 width, Uint32 height)
         {
             if (depth_texture && depth_width == width && depth_height == height) {
@@ -420,6 +553,26 @@ namespace Stratium::Graphics {
             }
         }
 
+        void ReleaseTextures()
+        {
+            free_texture_indices.clear();
+            for (std::uint32_t index = 0; index < textures.size(); ++index) {
+                auto& texture = textures[index];
+                if (texture.texture) {
+                    SDL_ReleaseGPUTexture(device, texture.texture);
+                    texture.texture = nullptr;
+                }
+                texture.width = 0;
+                texture.height = 0;
+                ++texture.generation;
+                if (texture.generation == 0) {
+                    ++texture.generation;
+                }
+                free_texture_indices.push_back(index);
+            }
+            white_texture = {};
+        }
+
         void Cleanup()
         {
             if (render_pass) {
@@ -443,6 +596,11 @@ namespace Stratium::Graphics {
 
             if (device) {
                 ReleaseMeshes();
+                ReleaseTextures();
+                if (sprite_sampler) {
+                    SDL_ReleaseGPUSampler(device, sprite_sampler);
+                    sprite_sampler = nullptr;
+                }
                 if (pipeline_3d) {
                     SDL_ReleaseGPUGraphicsPipeline(device, pipeline_3d);
                     pipeline_3d = nullptr;
@@ -554,6 +712,31 @@ namespace Stratium::Graphics {
                 SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
                 SDL_GPU_PRESENTMODE_VSYNC)) {
             return m_impl->Fail("SDL_GPU swapchain configuration failed");
+        }
+
+        SDL_GPUSamplerCreateInfo sampler_info{};
+        sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
+        sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
+        sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampler_info.max_anisotropy = 1.0f;
+        m_impl->sprite_sampler =
+            SDL_CreateGPUSampler(m_impl->device, &sampler_info);
+        if (!m_impl->sprite_sampler) {
+            return m_impl->Fail("SDL_GPU sprite sampler creation failed");
+        }
+        constexpr std::array<std::byte, 4> white_pixel{
+            std::byte{0xFF}, std::byte{0xFF},
+            std::byte{0xFF}, std::byte{0xFF}};
+        m_impl->white_texture =
+            m_impl->CreateTexture(1, 1, white_pixel);
+        if (!m_impl->white_texture) {
+            const std::string error = m_impl->last_error;
+            m_impl->Cleanup();
+            m_impl->last_error = error;
+            return false;
         }
 
         if (!m_impl->Create3DPipeline(config) || !m_impl->Create2DPipeline()) {
@@ -775,6 +958,80 @@ namespace Stratium::Graphics {
             true);
     }
 
+    TextureHandle Renderer::CreateTextureRGBA8(
+        std::uint32_t width, std::uint32_t height,
+        std::span<const std::byte> pixels)
+    {
+        return m_impl
+            ? m_impl->CreateTexture(width, height, pixels)
+            : TextureHandle{};
+    }
+
+    TextureHandle Renderer::CreateTextureFromPNG(
+        std::span<const std::byte> png_data)
+    {
+        if (!m_impl || png_data.empty()) {
+            if (m_impl) {
+                m_impl->last_error = "PNG texture data cannot be empty.";
+            }
+            return {};
+        }
+        SDL_IOStream* stream = SDL_IOFromConstMem(png_data.data(), png_data.size());
+        if (!stream) {
+            m_impl->last_error = "Could not open PNG texture data: ";
+            m_impl->last_error += SDL_GetError();
+            return {};
+        }
+        SDL_Surface* decoded = SDL_LoadPNG_IO(stream, true);
+        if (!decoded) {
+            m_impl->last_error = "Could not decode PNG texture: ";
+            m_impl->last_error += SDL_GetError();
+            return {};
+        }
+        SDL_Surface* rgba = SDL_ConvertSurface(decoded, SDL_PIXELFORMAT_RGBA32);
+        SDL_DestroySurface(decoded);
+        if (!rgba) {
+            m_impl->last_error = "Could not convert PNG texture to RGBA8: ";
+            m_impl->last_error += SDL_GetError();
+            return {};
+        }
+        if (rgba->w <= 0 || rgba->h <= 0 || rgba->pitch <= 0 ||
+            static_cast<std::uint64_t>(rgba->w) * 4u >
+                static_cast<std::uint64_t>(rgba->pitch)) {
+            m_impl->last_error = "Decoded PNG has invalid dimensions or row pitch.";
+            SDL_DestroySurface(rgba);
+            return {};
+        }
+
+        const auto width = static_cast<std::uint32_t>(rgba->w);
+        const auto height = static_cast<std::uint32_t>(rgba->h);
+        const std::size_t row_size = static_cast<std::size_t>(width) * 4;
+        if (static_cast<std::uint64_t>(width) * height >
+            std::numeric_limits<Uint32>::max() / 4u) {
+            m_impl->last_error = "Decoded PNG exceeds SDL_GPU's supported upload size.";
+            SDL_DestroySurface(rgba);
+            return {};
+        }
+        std::vector<std::byte> pixels(row_size * height);
+        if (!SDL_LockSurface(rgba)) {
+            m_impl->last_error = "Could not lock decoded PNG surface: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_DestroySurface(rgba);
+            return {};
+        }
+        const auto* source_pixels =
+            static_cast<const std::byte*>(rgba->pixels);
+        for (std::size_t row = 0; row < height; ++row) {
+            std::memcpy(
+                pixels.data() + row * row_size,
+                source_pixels + row * static_cast<std::size_t>(rgba->pitch),
+                row_size);
+        }
+        SDL_UnlockSurface(rgba);
+        SDL_DestroySurface(rgba);
+        return m_impl->CreateTexture(width, height, pixels);
+    }
+
     bool Renderer::DestroyMesh(MeshHandle mesh)
     {
         if (!m_impl || m_impl->command_buffer || !mesh ||
@@ -801,11 +1058,45 @@ namespace Stratium::Graphics {
         return true;
     }
 
+    bool Renderer::DestroyTexture(TextureHandle texture)
+    {
+        if (!m_impl || m_impl->command_buffer || !texture ||
+            texture == m_impl->white_texture ||
+            texture.index >= m_impl->textures.size() ||
+            !m_impl->textures[texture.index].texture ||
+            m_impl->textures[texture.index].generation != texture.generation) {
+            if (m_impl) {
+                m_impl->last_error =
+                    "Invalid texture handle or texture destruction during a frame.";
+            }
+            return false;
+        }
+        auto& slot = m_impl->textures[texture.index];
+        SDL_ReleaseGPUTexture(m_impl->device, slot.texture);
+        slot.texture = nullptr;
+        slot.width = 0;
+        slot.height = 0;
+        ++slot.generation;
+        if (slot.generation == 0) {
+            ++slot.generation;
+        }
+        m_impl->free_texture_indices.push_back(texture.index);
+        m_impl->last_error.clear();
+        return true;
+    }
+
     bool Renderer::IsMeshValid(MeshHandle mesh) const noexcept
     {
         return m_impl && mesh && mesh.index < m_impl->meshes.size() &&
                m_impl->meshes[mesh.index].vertex_buffer &&
                m_impl->meshes[mesh.index].generation == mesh.generation;
+    }
+
+    bool Renderer::IsTextureValid(TextureHandle texture) const noexcept
+    {
+        return m_impl && texture && texture.index < m_impl->textures.size() &&
+               m_impl->textures[texture.index].texture &&
+               m_impl->textures[texture.index].generation == texture.generation;
     }
 
     bool Renderer::DrawMesh(
@@ -849,6 +1140,13 @@ namespace Stratium::Graphics {
 
     bool Renderer::DrawMesh2D(MeshHandle mesh, const glm::mat4& projection)
     {
+        return DrawMesh2D(mesh, m_impl->white_texture, glm::vec4{1.0f}, projection);
+    }
+
+    bool Renderer::DrawMesh2D(
+        MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,
+        const glm::mat4& projection)
+    {
         if (!m_impl->render_pass || !m_impl->command_buffer) {
             m_impl->last_error = "DrawMesh2D must be called between BeginFrame and EndFrame.";
             return false;
@@ -860,10 +1158,25 @@ namespace Stratium::Graphics {
             m_impl->last_error = "DrawMesh2D received an invalid 2D mesh handle.";
             return false;
         }
+        if (!IsTextureValid(texture)) {
+            m_impl->last_error = "DrawMesh2D received an invalid texture handle.";
+            return false;
+        }
+        if (!std::isfinite(tint.r) || !std::isfinite(tint.g) ||
+            !std::isfinite(tint.b) || !std::isfinite(tint.a)) {
+            m_impl->last_error = "DrawMesh2D tint must contain finite values.";
+            return false;
+        }
 
         const Impl::Mesh& mesh_data = m_impl->meshes[mesh.index];
         const SDL_GPUBufferBinding vertex_binding{mesh_data.vertex_buffer, 0};
+        const SDL_GPUTextureSamplerBinding texture_binding{
+            m_impl->textures[texture.index].texture, m_impl->sprite_sampler};
         SDL_BindGPUGraphicsPipeline(m_impl->render_pass, m_impl->pipeline_2d);
+        SDL_BindGPUFragmentSamplers(m_impl->render_pass, 0, &texture_binding, 1);
+        SDL_PushGPUFragmentUniformData(
+            m_impl->command_buffer, 0, &tint,
+            static_cast<Uint32>(sizeof(tint)));
         SDL_PushGPUVertexUniformData(
             m_impl->command_buffer,
             0,

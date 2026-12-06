@@ -39,7 +39,7 @@ namespace {
         std::string error;
         Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
             "valid World should serialize");
-        Check(serialized.find("STRATIUM_SCENE 2") == 0,
+        Check(serialized.find("STRATIUM_SCENE 3") == 0,
             "scene file should contain the format identifier and version");
 
         Stratium::World target;
@@ -124,7 +124,7 @@ namespace {
         physics_world.GetRegistry().Emplace<Stratium::RigidBody2D>(physics_entity);
         Check(!Stratium::SceneSerializer::Serialize(
                 physics_world, serialized, error),
-            "scene v2 must reject unsupported Physics components");
+            "scene v3 must reject unsupported Physics components");
         Check(error.find("Physics") != std::string::npos,
             "unsupported Physics components should produce an explicit error");
 
@@ -149,7 +149,8 @@ namespace {
         source.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
             entity,
             Stratium::Graphics::MeshRender2D{
-                {9, 3}, 12, true, "mesh:ui-panel"});
+                {9, 3}, 12, true, "mesh:ui-panel", {},
+                "sprites/ui-panel.png", {0.8f, 0.9f, 1.0f, 0.75f}});
 
         std::string serialized;
         std::string error;
@@ -170,6 +171,12 @@ namespace {
         Check(mesh_2d.asset_id == "mesh:ui-panel" && mesh_2d.layer == 12 &&
               mesh_2d.visible,
             "2D stable asset ID, layer, and visibility should round-trip");
+        Check(mesh_2d.texture_asset_id == "sprites/ui-panel.png" &&
+              glm::length(mesh_2d.tint - glm::vec4{0.8f, 0.9f, 1.0f, 0.75f}) <
+                  0.0001f,
+            "sprite texture asset path and tint should round-trip");
+        Check(!mesh_2d.texture,
+            "GPU texture handles must not be persisted in the scene file");
         Check(!mesh_2d.mesh,
             "2D GPU mesh handles must not be persisted in the scene file");
     }
@@ -185,6 +192,18 @@ namespace {
             "version one Transform-only scenes should remain loadable");
         Check(world.EntityCount() == 1,
             "legacy scenes should restore their entity");
+
+        const std::string version_two =
+            "STRATIUM_SCENE 2\nentities 1\n"
+            "entity 0 \"Legacy Sprite\" 0 0 0 0 0 0 1 1 1 1 -1 "
+            "\"\" 1 \"mesh:quad\" 0 1\n";
+        Check(Stratium::SceneSerializer::Deserialize(world, version_two, error),
+            "version two mesh scenes should remain loadable");
+        const auto loaded_entity = world.GetRegistry().GetAliveEntities().front();
+        const auto& mesh = world.GetRegistry().Get<
+            Stratium::Graphics::MeshRender2D>(loaded_entity);
+        Check(mesh.asset_id == "mesh:quad" && mesh.texture_asset_id.empty(),
+            "version two 2D meshes should load without a sprite texture");
     }
 
     void TestSaveAndLoadFiles()

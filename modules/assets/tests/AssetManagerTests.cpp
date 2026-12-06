@@ -99,6 +99,47 @@ namespace {
         Check(!manager.Load(""), "empty paths should be rejected");
     }
 
+    void TestWritePersistsAndRefreshesCachedAssets()
+    {
+        TemporaryDirectory directory;
+        Stratium::Assets::AssetManager manager;
+        Check(manager.Initialize({directory.Path()}),
+            "asset manager should initialize for writes");
+
+        Check(manager.Write("scripts/startup.lua", "return 1\n"),
+            "writing a new asset should create nested asset directories");
+        const auto handle = manager.Load("scripts/startup.lua");
+        Check(static_cast<bool>(handle),
+            "a newly written asset should be loadable");
+        Check(manager.Get(handle)->GetText() == "return 1\n",
+            "loaded contents should match the written data");
+
+        Check(manager.Write("scripts/startup.lua", "return 2\n"),
+            "writing an existing asset should replace it");
+        Check(manager.Get(handle)->GetText() == "return 2\n",
+            "writing should refresh an already cached asset without invalidating its handle");
+        Check(manager.Unload(handle),
+            "the refreshed asset handle should remain unloadable");
+        manager.Shutdown();
+        Check(manager.Initialize({directory.Path()}),
+            "asset manager should reinitialize for disk persistence checks");
+        const auto persisted = manager.Load("scripts/startup.lua");
+        Check(static_cast<bool>(persisted) &&
+              manager.Get(persisted)->GetText() == "return 2\n",
+            "written asset bytes should persist across manager reinitialization");
+
+        Check(!manager.Write("../outside.lua", "return false"),
+            "writes escaping the asset root should be rejected");
+        Check(!std::filesystem::exists(directory.Path().parent_path() / "outside.lua"),
+            "rejected writes should not create files outside the asset root");
+        Check(manager.Write("scripts/startup.lua", std::string_view{"x\0y", 3}),
+            "asset writes should support embedded null bytes");
+        const auto binary = manager.Load("scripts/startup.lua");
+        Check(static_cast<bool>(binary) &&
+              manager.Get(binary)->GetBytes().size() == 3,
+            "asset writes should support binary content");
+    }
+
     void TestSymlinkCannotEscapeRoot()
     {
         TemporaryDirectory directory;
@@ -148,6 +189,7 @@ int main()
 {
     TestLoadCacheAndUnload();
     TestInvalidPathsAndMissingAssets();
+    TestWritePersistsAndRefreshesCachedAssets();
     TestSymlinkCannotEscapeRoot();
     TestShutdownInvalidatesHandles();
     std::cout << "Asset manager tests passed.\n";

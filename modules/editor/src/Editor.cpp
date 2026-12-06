@@ -10,10 +10,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -24,6 +27,14 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 namespace Stratium::Editor {
     namespace {
@@ -43,6 +54,28 @@ namespace Stratium::Editor {
             {Builtin2DQuadAssetId, "2D Quad", Editor::SceneMode::TwoD},
             {Builtin3DCubeAssetId, "3D Cube", Editor::SceneMode::ThreeD}
         }};
+
+        float DistanceToSegment(
+            const glm::vec2& point, const glm::vec2& start,
+            const glm::vec2& end)
+        {
+            const glm::vec2 segment = end - start;
+            const float length_squared = glm::dot(segment, segment);
+            const float projected_fraction = length_squared > 0.0f
+                ? std::clamp(glm::dot(point - start, segment) / length_squared,
+                             0.0f, 1.0f)
+                : 0.0f;
+            return glm::length(point - (start + segment * projected_fraction));
+        }
+
+        glm::vec3 NormalizeOr(
+            const glm::vec3& value, const glm::vec3& fallback)
+        {
+            const float length_squared = glm::dot(value, value);
+            return std::isfinite(length_squared) && length_squared > 1.0e-8f
+                ? value / std::sqrt(length_squared)
+                : fallback;
+        }
 
         std::string EncodePathForUrl(const std::filesystem::path& path)
         {
@@ -69,6 +102,22 @@ namespace Stratium::Editor {
                 }
             }
             return encoded;
+        }
+
+        bool IsPathInside(
+            const std::filesystem::path& root,
+            const std::filesystem::path& candidate,
+            bool allow_root = false)
+        {
+            if (candidate == root) {
+                return allow_root;
+            }
+            const auto relative = candidate.lexically_relative(root);
+            if (relative.empty() || relative.is_absolute()) {
+                return false;
+            }
+            const auto first = relative.begin();
+            return first != relative.end() && *first != "..";
         }
 
         std::vector<Graphics::Vertex3D> MakeCubeVertices()
@@ -166,13 +215,29 @@ namespace Stratium::Editor {
           m_project_root(STRATIUM_PROJECT_ROOT),
           m_asset_directory(m_project_root / "assets")
     {
-        constexpr char default_scene[] = "scene.stratium";
+        constexpr char default_scene[] = "scenes/main.stratium";
         std::copy(std::begin(default_scene), std::end(default_scene), m_scene_path.begin());
         constexpr char default_lua[] =
             "-- Create an entity and set its position:\n"
             "local entity = Stratium.create_entity()\n"
             "Stratium.set_position(entity, 0, 0, 0)";
         std::copy(std::begin(default_lua), std::end(default_lua), m_lua_source.begin());
+    }
+
+    Editor::~Editor()
+    {
+        auto& renderer = m_engine.GetRenderer();
+        if (!renderer.IsInitialized()) {
+            return;
+        }
+        for (const auto& [asset_path, texture] : m_sprite_textures) {
+            (void)asset_path;
+            if (renderer.IsTextureValid(texture) &&
+                !renderer.DestroyTexture(texture)) {
+                SetLastError(
+                    "Could not release sprite texture: " + renderer.GetLastError());
+            }
+        }
     }
 
     bool Editor::Initialize()
@@ -208,13 +273,17 @@ namespace Stratium::Editor {
             }
         }
 
+        if (!LoadProjectSettings()) {
+            return false;
+        }
+
         constexpr std::array<Graphics::Vertex2D, 6> quad_vertices{{
-            {{-50.0f, -50.0f}, {0.30f, 0.72f, 0.90f, 1.0f}},
-            {{50.0f, -50.0f}, {0.30f, 0.72f, 0.90f, 1.0f}},
-            {{50.0f, 50.0f}, {0.30f, 0.72f, 0.90f, 1.0f}},
-            {{-50.0f, -50.0f}, {0.30f, 0.72f, 0.90f, 1.0f}},
-            {{50.0f, 50.0f}, {0.30f, 0.72f, 0.90f, 1.0f}},
-            {{-50.0f, 50.0f}, {0.30f, 0.72f, 0.90f, 1.0f}}
+            {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
+            {{50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.0f}},
+            {{50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
+            {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
+            {{50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
+            {{-50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 1.0f}}
         }};
         m_builtin_2d_quad = m_engine.GetRenderer().CreateMesh2D(quad_vertices);
         const auto cube_vertices = MakeCubeVertices();
@@ -244,19 +313,62 @@ namespace Stratium::Editor {
                          m_script_engine.GetLastError());
         }
         std::error_code scene_error;
-        const std::filesystem::path scene_path{m_scene_path.data()};
+        std::filesystem::path scene_path;
+        std::string scene_relative_path;
+        if (!ResolveScenePath(
+                m_scene_path.data(), scene_path, scene_relative_path)) {
+            SetLastError("Project startup scene path is invalid.");
+            return false;
+        }
         if (std::filesystem::exists(scene_path, scene_error)) {
             if (scene_error) {
                 SetLastError("Could not inspect startup scene: " +
                              scene_error.message());
             } else {
-                LoadScene();
+                LoadScene(scene_relative_path);
             }
         } else if (scene_error) {
             SetLastError("Could not inspect startup scene: " +
                          scene_error.message());
         }
+        ProcessPendingResources();
         return true;
+    }
+
+    void Editor::ProcessPendingResources()
+    {
+        if (m_sprite_resolution_pending) {
+            m_sprite_resolution_pending = false;
+            ResolveSpriteTextures();
+        }
+        if (m_pending_sprite_asset_path.empty()) {
+            return;
+        }
+
+        auto asset_path = std::move(m_pending_sprite_asset_path);
+        m_pending_sprite_asset_path.clear();
+        const auto texture = LoadSpriteTexture(asset_path);
+        if (!m_engine.GetRenderer().IsTextureValid(texture)) {
+            return;
+        }
+
+        const auto previously_selected = m_selected_entity;
+        CreatePrimitive(SceneMode::TwoD);
+        if (m_selected_entity == previously_selected ||
+            !m_engine.GetWorld().IsAlive(m_selected_entity)) {
+            return;
+        }
+        auto* renderable = m_engine.GetWorld().GetRegistry()
+                              .TryGet<Graphics::MeshRender2D>(m_selected_entity);
+        if (!renderable) {
+            SetLastError("Could not create the sprite's 2D render component.");
+            return;
+        }
+        renderable->texture = texture;
+        renderable->texture_asset_id = std::move(asset_path);
+        renderable->tint = glm::vec4{1.0f};
+        m_dirty = true;
+        PushOutput("Created sprite from " + renderable->texture_asset_id + ".");
     }
 
     void Editor::Draw()
@@ -378,6 +490,16 @@ namespace Stratium::Editor {
             ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow)) {
             FrameSelection();
         }
+        if (!ImGui::GetIO().WantTextInput &&
+            ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow)) {
+            if (ImGui::IsKeyPressed(ImGuiKey_W)) {
+                m_transform_tool = TransformTool::Translate;
+            } else if (ImGui::IsKeyPressed(ImGuiKey_E)) {
+                m_transform_tool = TransformTool::Rotate;
+            } else if (ImGui::IsKeyPressed(ImGuiKey_R)) {
+                m_transform_tool = TransformTool::Scale;
+            }
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_D) && ImGui::GetIO().KeyCtrl &&
             !ImGui::GetIO().WantTextInput) {
             DuplicateSelectedEntity();
@@ -485,14 +607,14 @@ namespace Stratium::Editor {
                     "Save the current scene before loading the selected scene?");
                 ImGui::Spacing();
                 if (ImGui::Button("Save and Load")) {
-                    if (SaveScene() && LoadScene()) {
+                    if (SaveScene() && LoadScene(m_pending_scene_path)) {
                         m_show_load_scene_confirmation = false;
                         ImGui::CloseCurrentPopup();
                     }
                 }
                 ImGui::SameLine();
                 if (ImGui::Button("Discard and Load")) {
-                    if (LoadScene()) {
+                    if (LoadScene(m_pending_scene_path)) {
                         m_show_load_scene_confirmation = false;
                         ImGui::CloseCurrentPopup();
                     }
@@ -534,6 +656,16 @@ namespace Stratium::Editor {
             FrameSelection();
         }
         ImGui::SameLine();
+        const char* tool_names[] = {"Move (W)", "Rotate (E)", "Scale (R)"};
+        int tool_index = static_cast<int>(m_transform_tool);
+        ImGui::SetNextItemWidth(110.0f);
+        if (ImGui::Combo("Tool", &tool_index, tool_names, 3)) {
+            m_transform_tool = static_cast<TransformTool>(tool_index);
+            m_transform_dragging = false;
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("Snap", &m_snap_enabled);
+        ImGui::SameLine();
         ImGui::TextUnformatted(m_dirty ? "Unsaved changes" : "Saved");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(100.0f);
@@ -543,7 +675,9 @@ namespace Stratium::Editor {
             m_scene_mode = mode == 0 ? SceneMode::TwoD : SceneMode::ThreeD;
         }
         ImGui::SetNextItemWidth(260.0f);
-        ImGui::InputText("Scene file", m_scene_path.data(), m_scene_path.size());
+        ImGui::InputText(
+            "Scene Path (project-relative)",
+            m_scene_path.data(), m_scene_path.size());
         ImGui::End();
     }
 
@@ -809,6 +943,22 @@ namespace Stratium::Editor {
                     m_dirty = true;
                 }
                 ImGui::TextWrapped("Asset: %s", mesh->asset_id.c_str());
+                if (!mesh->texture_asset_id.empty()) {
+                    ImGui::TextWrapped(
+                        "Texture: %s", mesh->texture_asset_id.c_str());
+                    if (ImGui::ColorEdit4("Sprite Tint", &mesh->tint.x)) {
+                        if (std::isfinite(mesh->tint.r) &&
+                            std::isfinite(mesh->tint.g) &&
+                            std::isfinite(mesh->tint.b) &&
+                            std::isfinite(mesh->tint.a)) {
+                            m_dirty = true;
+                        } else {
+                            mesh->tint = glm::vec4{1.0f};
+                            SetLastError(
+                                "Sprite tint must contain finite values.");
+                        }
+                    }
+                }
                 remove_component = ImGui::Button("Remove##mesh2d");
             }
             if (remove_component) {
@@ -818,6 +968,90 @@ namespace Stratium::Editor {
         }
         ImGui::EndDisabled();
         ImGui::End();
+    }
+
+    bool Editor::ProjectWorldPoint(
+        const glm::vec3& world_position, const glm::vec2& viewport_position,
+        const glm::vec2& viewport_size, glm::vec2& screen_position) const
+    {
+        const glm::vec4 clip = m_view_projection * glm::vec4{world_position, 1.0f};
+        if (clip.w <= 0.0001f || viewport_size.x <= 0.0f ||
+            viewport_size.y <= 0.0f) {
+            return false;
+        }
+        const glm::vec3 ndc = glm::vec3{clip} / clip.w;
+        if (ndc.z < 0.0f || ndc.z > 1.0f ||
+            std::abs(ndc.x) > 1.5f || std::abs(ndc.y) > 1.5f) {
+            return false;
+        }
+        screen_position = {
+            viewport_position.x + (ndc.x + 1.0f) * 0.5f * viewport_size.x,
+            viewport_position.y + (1.0f - ndc.y) * 0.5f * viewport_size.y};
+        return true;
+    }
+
+    void Editor::DrawTransformGizmo(
+        ImDrawList* draw_list, const glm::vec2& viewport_position,
+        const glm::vec2& viewport_size)
+    {
+        if (!m_engine.IsPaused() ||
+            !m_engine.GetWorld().IsAlive(m_selected_entity)) {
+            return;
+        }
+        auto* transform = m_engine.GetWorld().TryGetTransform(m_selected_entity);
+        if (!transform) {
+            return;
+        }
+        const glm::vec3 world_position{transform->GetWorldMatrix()[3]};
+        m_transform_gizmo_world_length = m_scene_mode == SceneMode::TwoD
+            ? 100.0f
+            : std::max(0.5f, m_3d_distance * 0.25f);
+        glm::vec2 origin;
+        if (!ProjectWorldPoint(
+                world_position, viewport_position, viewport_size, origin)) {
+            return;
+        }
+        const ImVec2 origin_ui{origin.x, origin.y};
+        if (m_transform_tool == TransformTool::Rotate) {
+            draw_list->AddCircle(
+                origin_ui, 42.0f, IM_COL32(232, 190, 80, 230), 48, 2.0f);
+            draw_list->AddCircleFilled(
+                origin_ui, 5.0f, IM_COL32(245, 245, 245, 240));
+            return;
+        }
+
+        const std::array<glm::vec3, 3> axes = m_scene_mode == SceneMode::TwoD
+            ? std::array<glm::vec3, 3>{{
+                  {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                  {0.0f, 0.0f, 0.0f}}}
+            : std::array<glm::vec3, 3>{{
+                  {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                  {0.0f, 0.0f, 1.0f}}};
+        constexpr std::array<ImU32, 3> AxisColors{{
+            IM_COL32(235, 82, 82, 245),
+            IM_COL32(95, 220, 125, 245),
+            IM_COL32(90, 150, 245, 245)}};
+        for (std::size_t axis_index = 0; axis_index < axes.size(); ++axis_index) {
+            if (glm::length(axes[axis_index]) == 0.0f) {
+                continue;
+            }
+            const glm::vec3 fallback_axis = axes[axis_index];
+            const glm::vec3 world_axis = NormalizeOr(
+                glm::mat3{transform->GetWorldMatrix()} * axes[axis_index],
+                fallback_axis);
+            glm::vec2 endpoint;
+            if (!ProjectWorldPoint(
+                    world_position + world_axis * m_transform_gizmo_world_length,
+                    viewport_position, viewport_size, endpoint)) {
+                continue;
+            }
+            const ImVec2 end_ui{endpoint.x, endpoint.y};
+            const ImU32 color = AxisColors[axis_index];
+            draw_list->AddLine(origin_ui, end_ui, color, 3.0f);
+            draw_list->AddCircleFilled(end_ui, 6.0f, color);
+        }
+        draw_list->AddCircleFilled(
+            origin_ui, 5.0f, IM_COL32(245, 245, 245, 240));
     }
 
     void Editor::DrawSceneView()
@@ -900,9 +1134,262 @@ namespace Stratium::Editor {
             }
             draw_list->PopClipRect();
 
+            const glm::vec2 viewport_position{position.x, position.y};
+            const glm::vec2 viewport_size{size.x, size.y};
+            m_transform_gizmo_world_length = m_scene_mode == SceneMode::TwoD
+                ? 100.0f
+                : std::max(0.5f, m_3d_distance * 0.25f);
+            const ImVec2 mouse_ui = ImGui::GetIO().MousePos;
+            const glm::vec2 mouse_position{mouse_ui.x, mouse_ui.y};
+            bool gizmo_hovered = false;
+            if (ImGui::IsWindowHovered() && m_engine.IsPaused() &&
+                m_engine.GetWorld().IsAlive(m_selected_entity)) {
+                if (auto* selected_transform =
+                        m_engine.GetWorld().TryGetTransform(m_selected_entity)) {
+                    const glm::vec3 selected_world_position{
+                        selected_transform->GetWorldMatrix()[3]};
+                    glm::vec2 gizmo_origin;
+                    if (ProjectWorldPoint(
+                            selected_world_position, viewport_position,
+                            viewport_size, gizmo_origin)) {
+                        if (m_transform_tool == TransformTool::Rotate) {
+                            const float radius = glm::length(
+                                mouse_position - gizmo_origin);
+                            gizmo_hovered = std::abs(radius - 42.0f) <= 10.0f;
+                            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                                gizmo_hovered) {
+                                m_transform_dragging = true;
+                                m_transform_drag_axis = 2;
+                                m_transform_drag_start_mouse = mouse_position;
+                                m_transform_drag_start_position =
+                                    selected_transform->GetLocalPosition();
+                                m_transform_drag_start_scale =
+                                    selected_transform->GetLocalScale();
+                                m_transform_drag_start_rotation =
+                                    selected_transform->GetLocalRotation();
+                                if (m_scene_mode == SceneMode::TwoD) {
+                                    m_transform_drag_world_axis = {0.0f, 0.0f, 1.0f};
+                                } else {
+                                    const float cos_pitch = std::cos(m_3d_pitch);
+                                    m_transform_drag_world_axis = -glm::normalize(
+                                        glm::vec3{
+                                            cos_pitch * std::sin(m_3d_yaw),
+                                            std::sin(m_3d_pitch),
+                                            cos_pitch * std::cos(m_3d_yaw)});
+                                }
+                            }
+                        } else {
+                            const int axis_count =
+                                m_scene_mode == SceneMode::TwoD ? 2 : 3;
+                            const std::array<glm::vec3, 3> local_axes{{
+                                {1.0f, 0.0f, 0.0f},
+                                {0.0f, 1.0f, 0.0f},
+                                {0.0f, 0.0f, 1.0f}}};
+                            float closest_distance = 10.0f;
+                            int hovered_axis = -1;
+                            glm::vec3 hovered_world_axis{0.0f};
+                            glm::vec2 hovered_screen_direction{0.0f};
+                            float hovered_screen_length = 1.0f;
+                            for (int axis = 0; axis < axis_count; ++axis) {
+                                const glm::vec3 world_axis = NormalizeOr(
+                                    glm::mat3{selected_transform->GetWorldMatrix()} *
+                                        local_axes[static_cast<std::size_t>(axis)],
+                                    local_axes[static_cast<std::size_t>(axis)]);
+                                glm::vec2 endpoint;
+                                if (!ProjectWorldPoint(
+                                        selected_world_position +
+                                            world_axis * m_transform_gizmo_world_length,
+                                        viewport_position, viewport_size, endpoint)) {
+                                    continue;
+                                }
+                                const float distance = DistanceToSegment(
+                                    mouse_position, gizmo_origin, endpoint);
+                                if (distance < closest_distance) {
+                                    closest_distance = distance;
+                                    hovered_axis = axis;
+                                    hovered_world_axis = world_axis;
+                                    const glm::vec2 screen_axis =
+                                        endpoint - gizmo_origin;
+                                    hovered_screen_length =
+                                        std::max(glm::length(screen_axis), 1.0f);
+                                    hovered_screen_direction =
+                                        screen_axis / hovered_screen_length;
+                                }
+                            }
+                            gizmo_hovered = hovered_axis >= 0;
+                            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                                gizmo_hovered) {
+                                m_transform_dragging = true;
+                                m_transform_drag_axis = hovered_axis;
+                                m_transform_drag_start_mouse = mouse_position;
+                                m_transform_drag_screen_length =
+                                    hovered_screen_length;
+                                m_transform_drag_screen_direction =
+                                    hovered_screen_direction;
+                                m_transform_drag_start_position =
+                                    selected_transform->GetLocalPosition();
+                                m_transform_drag_start_scale =
+                                    selected_transform->GetLocalScale();
+                                m_transform_drag_start_rotation =
+                                    selected_transform->GetLocalRotation();
+                                m_transform_drag_world_axis = hovered_world_axis;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (m_transform_dragging) {
+                if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+                    !m_engine.IsPaused() ||
+                    !m_engine.GetWorld().IsAlive(m_selected_entity)) {
+                    m_transform_dragging = false;
+                    m_transform_drag_axis = -1;
+                } else if (auto* transform =
+                               m_engine.GetWorld().TryGetTransform(m_selected_entity)) {
+                    const glm::vec2 current_mouse{
+                        ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y};
+                    const glm::vec3 world_position{
+                        transform->GetWorldMatrix()[3]};
+                    glm::vec2 origin;
+                    glm::vec2 endpoint;
+                    if (ProjectWorldPoint(
+                            world_position, viewport_position, viewport_size, origin)) {
+                        if (m_transform_tool == TransformTool::Rotate) {
+                            const glm::vec2 current_vector = current_mouse - origin;
+                            const float start_angle = std::atan2(
+                                m_transform_drag_start_mouse.y - origin.y,
+                                m_transform_drag_start_mouse.x - origin.x);
+                            const float current_angle = std::atan2(
+                                current_vector.y, current_vector.x);
+                            const float delta_angle = std::atan2(
+                                std::sin(current_angle - start_angle),
+                                std::cos(current_angle - start_angle));
+                            glm::vec3 local_axis = m_transform_drag_world_axis;
+                            bool can_rotate = true;
+                            if (const auto* parent = transform->GetParent()
+                                    ? m_engine.GetWorld().TryGetTransform(
+                                          transform->GetParent())
+                                    : nullptr) {
+                                const glm::mat3 parent_basis{
+                                    parent->GetWorldMatrix()};
+                                if (std::abs(glm::determinant(parent_basis)) <=
+                                    1.0e-8f) {
+                                    SetLastError(
+                                        "Cannot rotate under a singular parent Transform.");
+                                    can_rotate = false;
+                                } else {
+                                    local_axis = NormalizeOr(
+                                        glm::inverse(parent_basis) * local_axis,
+                                        local_axis);
+                                }
+                            }
+                            if (can_rotate) {
+                                transform->SetLocalRotation(glm::normalize(
+                                    glm::angleAxis(delta_angle, local_axis) *
+                                    m_transform_drag_start_rotation));
+                                m_dirty = true;
+                            }
+                        } else {
+                            const float delta_pixels = glm::dot(
+                                current_mouse - m_transform_drag_start_mouse,
+                                m_transform_drag_screen_direction);
+                            const float delta_fraction = delta_pixels /
+                                m_transform_drag_screen_length;
+                            if (m_transform_tool == TransformTool::Translate) {
+                                float amount =
+                                    delta_fraction * m_transform_gizmo_world_length;
+                                const float snap_step =
+                                    m_scene_mode == SceneMode::TwoD ? 10.0f : 0.5f;
+                                if (m_snap_enabled) {
+                                    amount = std::round(amount / snap_step) * snap_step;
+                                }
+                                glm::vec3 local_delta =
+                                    m_transform_drag_world_axis * amount;
+                                bool can_translate = true;
+                                if (const auto parent_entity = transform->GetParent()) {
+                                    if (const auto* parent =
+                                            m_engine.GetWorld().TryGetTransform(
+                                                parent_entity)) {
+                                        const glm::mat4 parent_world =
+                                            parent->GetWorldMatrix();
+                                        if (std::abs(glm::determinant(parent_world)) <=
+                                            1.0e-8f) {
+                                            SetLastError(
+                                                "Cannot move under a singular parent Transform.");
+                                            can_translate = false;
+                                        } else {
+                                            local_delta = glm::vec3{
+                                                glm::inverse(parent_world) *
+                                                glm::vec4{local_delta, 0.0f}};
+                                        }
+                                    }
+                                }
+                                if (can_translate) {
+                                    transform->SetLocalPosition(
+                                        m_transform_drag_start_position + local_delta);
+                                    m_dirty = true;
+                                }
+                            } else {
+                                float amount = delta_fraction * 1.5f;
+                                if (m_snap_enabled) {
+                                    amount = std::round(amount / 0.1f) * 0.1f;
+                                }
+                                auto scale = m_transform_drag_start_scale;
+                                scale[static_cast<std::size_t>(
+                                    m_transform_drag_axis)] = std::max(
+                                    0.01f,
+                                    scale[static_cast<std::size_t>(
+                                        m_transform_drag_axis)] + amount);
+                                transform->SetLocalScale(scale);
+                            }
+                            if (m_transform_tool == TransformTool::Scale) {
+                                m_dirty = true;
+                            }
+                        }
+                    }
+                }
+            } else if (!gizmo_hovered && ImGui::IsWindowHovered() &&
+                       ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                auto& world = m_engine.GetWorld();
+                float closest_distance = 22.0f;
+                ECS::Entity closest_entity{};
+                for (const auto entity : world.GetRegistry().GetAliveEntities()) {
+                    const auto* transform = world.TryGetTransform(entity);
+                    if (!transform) {
+                        continue;
+                    }
+                    bool renderable = false;
+                    if (m_scene_mode == SceneMode::TwoD) {
+                        const auto* mesh = world.GetRegistry().TryGet<
+                            Graphics::MeshRender2D>(entity);
+                        renderable = mesh && mesh->visible &&
+                            m_engine.GetRenderer().IsMeshValid(mesh->mesh);
+                    } else {
+                        const auto* mesh = world.GetRegistry().TryGet<
+                            Graphics::MeshRender>(entity);
+                        renderable = mesh && mesh->visible &&
+                            m_engine.GetRenderer().IsMeshValid(mesh->mesh);
+                    }
+                    glm::vec2 screen_position;
+                    if (renderable && ProjectWorldPoint(
+                            glm::vec3{transform->GetWorldMatrix()[3]},
+                            viewport_position, viewport_size, screen_position)) {
+                        const float distance = glm::length(
+                            mouse_position - screen_position);
+                        if (distance < closest_distance) {
+                            closest_distance = distance;
+                            closest_entity = entity;
+                        }
+                    }
+                }
+                m_selected_entity = closest_entity;
+            }
+
             if (ImGui::IsWindowHovered()) {
                 const ImGuiIO& io = ImGui::GetIO();
-                if (m_scene_mode == SceneMode::TwoD) {
+                if (m_scene_mode == SceneMode::TwoD &&
+                    !m_transform_dragging) {
                     if (io.MouseWheel != 0.0f) {
                         m_2d_zoom = std::clamp(
                             m_2d_zoom * std::pow(0.88f, io.MouseWheel),
@@ -915,7 +1402,7 @@ namespace Stratium::Editor {
                         m_2d_camera_position.x -= io.MouseDelta.x * world_per_pixel;
                         m_2d_camera_position.y -= io.MouseDelta.y * world_per_pixel;
                     }
-                } else {
+                } else if (!m_transform_dragging) {
                     if (io.MouseWheel != 0.0f) {
                         m_3d_distance = std::clamp(
                             m_3d_distance * std::pow(0.88f, io.MouseWheel),
@@ -946,6 +1433,85 @@ namespace Stratium::Editor {
                     }
                 }
             }
+            if (!m_transform_dragging && !gizmo_hovered &&
+                ImGui::IsWindowHovered() &&
+                ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            } else if (gizmo_hovered || m_transform_dragging) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            }
+            DrawTransformGizmo(draw_list, viewport_position, viewport_size);
+
+            if (ImGui::BeginDragDropTargetCustom(
+                    ImRect(position, canvas_end),
+                    ImGui::GetID("SceneCanvasDropTarget"))) {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(
+                        "STRATIUM_MESH_ASSET")) {
+                    const std::string_view asset_id{
+                        static_cast<const char*>(payload->Data),
+                        payload->DataSize > 0
+                            ? static_cast<std::size_t>(payload->DataSize - 1)
+                            : 0};
+                    const auto asset = std::find_if(
+                        BuiltinMeshAssets.begin(), BuiltinMeshAssets.end(),
+                        [asset_id](const BuiltinMeshAsset& item) {
+                            return item.id == asset_id;
+                        });
+                    if (asset != BuiltinMeshAssets.end()) {
+                        glm::vec3 placement_position{0.0f};
+                        const glm::vec2 uv{
+                            (mouse_position.x - viewport_position.x) /
+                                std::max(viewport_size.x, 1.0f),
+                            (mouse_position.y - viewport_position.y) /
+                                std::max(viewport_size.y, 1.0f)};
+                        if (asset->mode == SceneMode::TwoD) {
+                            placement_position = {
+                                m_2d_camera_position.x +
+                                    (uv.x - 0.5f) * 1280.0f * m_2d_zoom,
+                                m_2d_camera_position.y -
+                                    (uv.y - 0.5f) * 720.0f * m_2d_zoom,
+                                0.0f};
+                        } else {
+                            const glm::vec4 near_clip{
+                                uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f,
+                                0.0f, 1.0f};
+                            const glm::vec4 far_clip{
+                                near_clip.x, near_clip.y, 1.0f, 1.0f};
+                            const glm::mat4 inverse_view_projection =
+                                glm::inverse(m_view_projection);
+                            const glm::vec4 near_world =
+                                inverse_view_projection * near_clip;
+                            const glm::vec4 far_world =
+                                inverse_view_projection * far_clip;
+                            if (std::abs(near_world.w) > 0.0001f &&
+                                std::abs(far_world.w) > 0.0001f) {
+                                const glm::vec3 ray_origin =
+                                    glm::vec3{near_world} / near_world.w;
+                                const glm::vec3 ray_end =
+                                    glm::vec3{far_world} / far_world.w;
+                                const glm::vec3 ray_direction =
+                                    glm::normalize(ray_end - ray_origin);
+                                if (std::abs(ray_direction.y) > 0.0001f) {
+                                    const float distance =
+                                        -ray_origin.y / ray_direction.y;
+                                    if (distance >= 0.0f) {
+                                        placement_position =
+                                            ray_origin + ray_direction * distance;
+                                    } else {
+                                        placement_position = m_3d_camera_target;
+                                    }
+                                } else {
+                                    placement_position = m_3d_camera_target;
+                                }
+                            } else {
+                                placement_position = m_3d_camera_target;
+                            }
+                        }
+                        CreatePrimitive(asset->mode, &placement_position);
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
             ImGui::SetCursorPos({12.0f, 12.0f});
             ImGui::TextColored({0.82f, 0.86f, 0.93f, 0.9f},
                                m_scene_mode == SceneMode::TwoD ? "2D Scene" : "3D Scene");
@@ -962,7 +1528,7 @@ namespace Stratium::Editor {
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
                 ImGui::TextColored(
                     {1.0f, 0.72f, 0.35f, 1.0f},
-                    "%zu unresolved mesh asset(s) are skipped; resolved meshes remain visible.",
+                    "%zu unresolved renderable asset(s) are skipped; resolved assets remain visible.",
                     m_scene_asset_diagnostics.size());
             } else if (GetVisibleRenderableCount() == 0) {
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
@@ -1001,6 +1567,28 @@ namespace Stratium::Editor {
             if (ImGui::Button("Open Selected in VS Code")) {
                 OpenInVSCode(m_selected_asset_path);
             }
+        }
+        if (ImGui::Button("Create Lua Script")) {
+            CreateLuaScriptAsset();
+        }
+        ImGui::SameLine();
+        std::string selected_lua_extension =
+            m_selected_asset_path.extension().string();
+        std::transform(
+            selected_lua_extension.begin(), selected_lua_extension.end(),
+            selected_lua_extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        ImGui::BeginDisabled(
+            !m_engine.IsPaused() || !m_lua_available ||
+            selected_lua_extension != ".lua");
+        if (ImGui::Button("Run Selected Lua")) {
+            RunSelectedLuaAsset();
+        }
+        ImGui::EndDisabled();
+        if (!m_engine.IsPaused()) {
+            ImGui::TextDisabled("Pause simulation before running Lua assets.");
         }
         if (ImGui::BeginChild("AssetList", {0.0f, 130.0f}, ImGuiChildFlags_Borders)) {
             std::error_code iterator_error;
@@ -1076,21 +1664,114 @@ namespace Stratium::Editor {
         }
         ImGui::EndChild();
         ImGui::Separator();
+        ImGui::TextUnformatted("Project Scenes");
+        const auto scenes_directory = m_project_root / "scenes";
+        std::error_code scenes_error;
+        if (std::filesystem::exists(scenes_directory, scenes_error) &&
+            !scenes_error) {
+            std::vector<std::filesystem::path> scene_paths;
+            std::filesystem::recursive_directory_iterator iterator{
+                scenes_directory, std::filesystem::directory_options::skip_permission_denied,
+                scenes_error};
+            const std::filesystem::recursive_directory_iterator end;
+            for (; !scenes_error && iterator != end; iterator.increment(scenes_error)) {
+                std::error_code entry_error;
+                if (!iterator->is_regular_file(entry_error) || entry_error) {
+                    continue;
+                }
+                auto extension = iterator->path().extension().string();
+                std::transform(
+                    extension.begin(), extension.end(), extension.begin(),
+                    [](unsigned char character) {
+                        return static_cast<char>(std::tolower(character));
+                    });
+                if (extension == ".stratium") {
+                    scene_paths.push_back(iterator->path());
+                }
+                if (scene_paths.size() >= 500) {
+                    break;
+                }
+            }
+            std::sort(scene_paths.begin(), scene_paths.end());
+            for (const auto& scene_path : scene_paths) {
+                const auto relative_path =
+                    scene_path.lexically_relative(m_project_root);
+                ImGui::PushID(relative_path.generic_string().c_str());
+                ImGui::TextUnformatted(relative_path.generic_string().c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Open")) {
+                    RequestLoadScene(relative_path);
+                }
+                ImGui::PopID();
+            }
+            if (scenes_error) {
+                ImGui::TextColored(
+                    {1.0f, 0.43f, 0.40f, 1.0f},
+                    "Could not read project scenes: %s",
+                    scenes_error.message().c_str());
+            }
+        } else if (scenes_error) {
+            ImGui::TextColored(
+                {1.0f, 0.43f, 0.40f, 1.0f},
+                "Could not inspect scene directory: %s",
+                scenes_error.message().c_str());
+        } else {
+            ImGui::TextDisabled("No saved scenes yet. Save using a scenes/*.stratium path.");
+        }
+        std::error_code selected_asset_error;
+        const bool selected_asset_is_file =
+            !m_selected_asset_path.empty() &&
+            std::filesystem::is_regular_file(
+                m_selected_asset_path, selected_asset_error);
+        const auto selected_extension =
+            m_selected_asset_path.extension().string();
+        std::string normalized_extension = selected_extension;
+        std::transform(
+            normalized_extension.begin(), normalized_extension.end(),
+            normalized_extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        const bool selected_asset_is_png = normalized_extension == ".png";
+        const bool can_edit = m_engine.IsPaused();
+        ImGui::BeginDisabled(!can_edit || !selected_asset_is_file ||
+                             !selected_asset_is_png);
+        if (ImGui::Button("Create Sprite from Selected PNG")) {
+            CreateSpriteFromSelectedAsset();
+        }
+        ImGui::EndDisabled();
+        if (selected_asset_error) {
+            ImGui::TextColored(
+                {1.0f, 0.43f, 0.40f, 1.0f},
+                "Could not inspect selected asset: %s",
+                selected_asset_error.message().c_str());
+        }
+        ImGui::Separator();
         ImGui::TextUnformatted("Mesh Asset Catalog");
         for (const auto& asset : BuiltinMeshAssets) {
             const auto mesh = ResolveMeshAsset(asset.id, asset.mode);
             const bool available = m_engine.GetRenderer().IsMeshValid(mesh);
-            ImGui::BulletText(
-                "%.*s  |  %.*s  |  %s",
-                static_cast<int>(asset.name.size()), asset.name.data(),
-                static_cast<int>(asset.id.size()), asset.id.data(),
-                available ? "Ready" : "Unavailable");
+            ImGui::PushID(static_cast<int>(&asset - BuiltinMeshAssets.data()));
+            ImGui::Button(
+                available
+                    ? std::string{asset.name}.c_str()
+                    : (std::string{asset.name} + " (unavailable)").c_str());
+            if (available && ImGui::BeginDragDropSource()) {
+                ImGui::SetDragDropPayload(
+                    "STRATIUM_MESH_ASSET", asset.id.data(), asset.id.size() + 1);
+                ImGui::TextUnformatted(asset.name.data());
+                ImGui::EndDragDropSource();
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%.*s",
+                                static_cast<int>(asset.id.size()), asset.id.data());
+            ImGui::PopID();
         }
         if (!m_scene_asset_diagnostics.empty()) {
             ImGui::Separator();
             ImGui::TextColored(
                 {1.0f, 0.72f, 0.35f, 1.0f},
-                "Unresolved scene mesh references: %zu",
+                "Unresolved scene renderable references: %zu",
                 m_scene_asset_diagnostics.size());
             for (std::size_t index = 0;
                  index < m_scene_asset_diagnostics.size() && index < 8;
@@ -1106,7 +1787,6 @@ namespace Stratium::Editor {
         ImGui::Separator();
         ImGui::TextUnformatted("Create built-in mesh");
         ImGui::Separator();
-        const bool can_edit = m_engine.IsPaused();
         ImGui::BeginDisabled(!can_edit);
         if (ImGui::Button("Create 2D Quad")) {
             CreatePrimitive(SceneMode::TwoD);
@@ -1214,6 +1894,130 @@ namespace Stratium::Editor {
         return true;
     }
 
+    void Editor::CreateLuaScriptAsset()
+    {
+        const auto asset_root = m_project_root / "assets";
+        const auto relative_directory =
+            m_asset_directory.lexically_relative(asset_root);
+        if (relative_directory.empty() || relative_directory.is_absolute() ||
+            *relative_directory.begin() == "..") {
+            SetLastError(
+                "Lua scripts can only be created inside the project assets directory.");
+            return;
+        }
+
+        const std::string source =
+            "-- Stratium Engine Lua script\n"
+            "-- Open this file in VS Code to edit it.\n\n"
+            "local entity = Stratium.create_entity()\n"
+            "Stratium.set_position(entity, 0, 0, 0)\n";
+        std::error_code filesystem_error;
+        std::filesystem::create_directories(m_asset_directory, filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not create Lua asset directory: " +
+                filesystem_error.message());
+            return;
+        }
+
+        std::filesystem::path script_path;
+        std::string asset_path;
+        for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
+            const auto filename = suffix == 1
+                ? "new_script.lua"
+                : "new_script_" + std::to_string(suffix) + ".lua";
+            script_path = m_asset_directory / filename;
+            const auto relative_path = script_path.lexically_relative(asset_root);
+            asset_path = relative_path.generic_string();
+            if (!std::filesystem::exists(script_path, filesystem_error)) {
+                if (filesystem_error) {
+                    SetLastError(
+                        "Could not inspect Lua script path: " +
+                        filesystem_error.message());
+                    return;
+                }
+                break;
+            }
+            if (suffix == 1000) {
+                SetLastError("Could not find an unused Lua script filename.");
+                return;
+            }
+        }
+
+        if (!m_engine.GetAssets().Write(asset_path, source)) {
+            SetLastError(
+                "Could not create Lua script asset: " +
+                m_engine.GetAssets().GetLastError());
+            return;
+        }
+        m_selected_asset_path = script_path;
+        PushOutput("Created Lua script asset: " + asset_path);
+        OpenInVSCode(script_path);
+    }
+
+    void Editor::RunSelectedLuaAsset()
+    {
+        if (!m_engine.IsPaused()) {
+            SetLastError("Pause simulation before executing a Lua asset.");
+            return;
+        }
+        if (!m_lua_available) {
+            SetLastError("Lua runtime is not available.");
+            return;
+        }
+        const auto asset_root = m_project_root / "assets";
+        const auto relative_path =
+            m_selected_asset_path.lexically_relative(asset_root);
+        if (relative_path.empty() || relative_path.is_absolute() ||
+            *relative_path.begin() == "..") {
+            SetLastError("Selected Lua script must be inside project assets.");
+            return;
+        }
+        const auto asset_path = relative_path.generic_string();
+        const auto asset = m_engine.GetAssets().Load(asset_path);
+        if (!asset) {
+            SetLastError(
+                "Could not load Lua script asset '" + asset_path + "': " +
+                m_engine.GetAssets().GetLastError());
+            return;
+        }
+        const auto* data = m_engine.GetAssets().Get(asset);
+        if (!data) {
+            const bool unloaded = m_engine.GetAssets().Unload(asset);
+            SetLastError(
+                "Loaded Lua script asset could not be accessed." +
+                (unloaded
+                     ? std::string{}
+                     : " Asset cleanup failed: " +
+                           m_engine.GetAssets().GetLastError()));
+            return;
+        }
+        constexpr std::size_t MaximumLuaAssetBytes = 1024u * 1024u;
+        bool executed = false;
+        std::string execution_error;
+        if (data->GetBytes().size() > MaximumLuaAssetBytes) {
+            execution_error = "Lua asset exceeds the 1 MiB editor execution limit.";
+        } else if (!m_script_engine.Execute(
+                       data->GetText(), "@" + asset_path)) {
+            execution_error = m_script_engine.GetLastError();
+        } else {
+            executed = true;
+        }
+        if (!m_engine.GetAssets().Unload(asset)) {
+            SetLastError(
+                "Could not release Lua script asset: " +
+                m_engine.GetAssets().GetLastError());
+            return;
+        }
+        if (!executed) {
+            SetLastError("Lua error in '" + asset_path + "': " + execution_error);
+            return;
+        }
+        m_dirty = true;
+        m_last_error.clear();
+        PushOutput("Executed Lua script: " + asset_path);
+    }
+
     void Editor::DuplicateSelectedEntity()
     {
         auto& world = m_engine.GetWorld();
@@ -1297,7 +2101,8 @@ namespace Stratium::Editor {
         PushOutput("Duplicated entity " + std::to_string(source_entity.index) + ".");
     }
 
-    void Editor::CreatePrimitive(SceneMode mode)
+    void Editor::CreatePrimitive(
+        SceneMode mode, const glm::vec3* placement_position)
     {
         if (!m_engine.IsPaused()) {
             SetLastError("Pause simulation before creating scene objects.");
@@ -1315,10 +2120,12 @@ namespace Stratium::Editor {
         const std::string name = is_2d ? "Quad" : "Cube";
         const auto entity = world.CreateEntity(name);
         auto& transform = world.AddTransform(entity);
-        glm::vec3 position = is_2d
-            ? glm::vec3{m_2d_camera_position, 0.0f}
-            : m_3d_camera_target;
-        if (world.IsAlive(m_selected_entity)) {
+        glm::vec3 position = placement_position
+            ? *placement_position
+            : is_2d
+                ? glm::vec3{m_2d_camera_position, 0.0f}
+                : m_3d_camera_target;
+        if (!placement_position && world.IsAlive(m_selected_entity)) {
             if (const auto* selected_transform =
                     world.TryGetTransform(m_selected_entity)) {
                 position = glm::vec3{selected_transform->GetWorldMatrix()[3]};
@@ -1349,6 +2156,91 @@ namespace Stratium::Editor {
         PushOutput("Created built-in " + name + ".");
     }
 
+    void Editor::CreateSpriteFromSelectedAsset()
+    {
+        if (!m_engine.IsPaused()) {
+            SetLastError("Pause simulation before creating a sprite.");
+            return;
+        }
+        const auto asset_root = m_project_root / "assets";
+        const auto relative_path =
+            m_selected_asset_path.lexically_relative(asset_root);
+        if (relative_path.empty() || *relative_path.begin() == "..") {
+            SetLastError("Selected sprite must be inside the project assets directory.");
+            return;
+        }
+        const auto asset_path = relative_path.generic_string();
+        m_pending_sprite_asset_path = asset_path;
+        PushOutput("Queued sprite creation from " + asset_path + ".");
+    }
+
+    Graphics::TextureHandle Editor::LoadSpriteTexture(
+        std::string_view asset_path)
+    {
+        if (const auto found = m_sprite_textures.find(std::string{asset_path});
+            found != m_sprite_textures.end() &&
+            m_engine.GetRenderer().IsTextureValid(found->second)) {
+            return found->second;
+        }
+
+        auto& assets = m_engine.GetAssets();
+        const auto asset = assets.Load(asset_path);
+        if (!asset) {
+            SetLastError(
+                "Could not load sprite asset '" + std::string{asset_path} +
+                "': " + assets.GetLastError());
+            return {};
+        }
+        const auto* data = assets.Get(asset);
+        if (!data) {
+            const bool released = assets.Unload(asset);
+            SetLastError(
+                "Could not access loaded sprite asset '" +
+                std::string{asset_path} + "'" +
+                (released
+                     ? "."
+                     : "; asset cleanup failed: " + assets.GetLastError()));
+            return {};
+        }
+
+        auto& renderer = m_engine.GetRenderer();
+        const auto texture = renderer.CreateTextureFromPNG(data->GetBytes());
+        const std::string renderer_error = renderer.GetLastError();
+        if (!assets.Unload(asset)) {
+            std::string cleanup_error;
+            if (renderer.IsTextureValid(texture)) {
+                if (!renderer.DestroyTexture(texture)) {
+                    cleanup_error = "; GPU texture cleanup failed: " +
+                                    renderer.GetLastError();
+                }
+            }
+            SetLastError(
+                "Could not release loaded sprite asset '" +
+                std::string{asset_path} + "': " + assets.GetLastError() +
+                cleanup_error);
+            return {};
+        }
+        if (!renderer.IsTextureValid(texture)) {
+            SetLastError(
+                "Could not create sprite texture '" + std::string{asset_path} +
+                "': " + renderer_error);
+            return {};
+        }
+        m_sprite_textures.insert_or_assign(std::string{asset_path}, texture);
+        return texture;
+    }
+
+    void Editor::ResolveSpriteTextures()
+    {
+        auto& registry = m_engine.GetWorld().GetRegistry();
+        registry.Each<Transform, Graphics::MeshRender2D>(
+            [this](ECS::Entity, Transform&, Graphics::MeshRender2D& mesh) {
+                mesh.texture = mesh.texture_asset_id.empty()
+                    ? Graphics::TextureHandle{}
+                    : LoadSpriteTexture(mesh.texture_asset_id);
+            });
+    }
+
     void Editor::FrameSelection()
     {
         const auto* transform = m_engine.GetWorld().TryGetTransform(m_selected_entity);
@@ -1366,29 +2258,217 @@ namespace Stratium::Editor {
         }
     }
 
-    void Editor::RequestLoadScene()
+    bool Editor::ResolveScenePath(
+        std::string_view relative_path,
+        std::filesystem::path& absolute_path,
+        std::string& normalized_relative_path) const
     {
+        if (relative_path.empty() ||
+            relative_path.find('\0') != std::string_view::npos) {
+            return false;
+        }
+        std::filesystem::path relative{std::string{relative_path}};
+        if (relative.is_absolute() || relative.has_root_name()) {
+            return false;
+        }
+        for (const auto& component : relative) {
+            if (component == "..") {
+                return false;
+            }
+        }
+        relative = relative.lexically_normal();
+        if (relative.empty() || relative == ".") {
+            return false;
+        }
+        if (relative.generic_string().size() >= m_scene_path.size()) {
+            return false;
+        }
+        auto extension = relative.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        if (extension != ".stratium") {
+            return false;
+        }
+
+        std::error_code error;
+        const auto root = std::filesystem::weakly_canonical(m_project_root, error);
+        if (error) {
+            return false;
+        }
+        const auto requested = root / relative;
+        auto resolved = std::filesystem::weakly_canonical(requested, error);
+        if (error || !IsPathInside(root, resolved)) {
+            return false;
+        }
+        absolute_path = std::move(resolved);
+        normalized_relative_path = relative.generic_string();
+        return true;
+    }
+
+    bool Editor::LoadProjectSettings()
+    {
+        const auto path = m_project_root / ".stratium" / "project.ini";
+        std::error_code filesystem_error;
+        if (!std::filesystem::exists(path, filesystem_error)) {
+            if (filesystem_error) {
+                SetLastError(
+                    "Could not inspect project settings: " +
+                    filesystem_error.message());
+                return false;
+            }
+            return true;
+        }
+
+        std::ifstream file(path, std::ios::binary);
+        std::string header;
+        std::string key;
+        std::string startup_scene;
+        unsigned int version = 0;
+        if (!file || !(file >> header >> version) ||
+            header != "STRATIUM_PROJECT" || version != 1 ||
+            !(file >> key >> std::quoted(startup_scene)) ||
+            key != "startup_scene") {
+            SetLastError("Project settings file is malformed: " + path.string());
+            return false;
+        }
+        file >> std::ws;
+        if (!file.eof()) {
+            SetLastError(
+                "Project settings contain unexpected data: " + path.string());
+            return false;
+        }
+
+        std::filesystem::path absolute_scene;
+        std::string normalized_scene;
+        if (!ResolveScenePath(startup_scene, absolute_scene, normalized_scene)) {
+            SetLastError("Project startup scene path is invalid: " + startup_scene);
+            return false;
+        }
+        std::copy(
+            normalized_scene.begin(), normalized_scene.end(),
+            m_scene_path.begin());
+        m_scene_path[normalized_scene.size()] = '\0';
+        return true;
+    }
+
+    bool Editor::SaveProjectSettings(std::string_view startup_scene)
+    {
+        std::filesystem::path absolute_scene;
+        std::string normalized_scene;
+        if (!ResolveScenePath(startup_scene, absolute_scene, normalized_scene)) {
+            SetLastError("Cannot persist an invalid project scene path.");
+            return false;
+        }
+
+        const auto settings_path = m_project_root / ".stratium" / "project.ini";
+        std::error_code filesystem_error;
+        std::filesystem::create_directories(
+            settings_path.parent_path(), filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not create project settings directory: " +
+                filesystem_error.message());
+            return false;
+        }
+        static std::atomic_uint64_t temporary_sequence{0};
+        auto temporary_path = settings_path;
+        temporary_path += ".tmp-" + std::to_string(
+            temporary_sequence.fetch_add(1, std::memory_order_relaxed));
+        std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            SetLastError(
+                "Could not write temporary project settings: " +
+                temporary_path.string());
+            return false;
+        }
+        file << "STRATIUM_PROJECT 1\nstartup_scene "
+             << std::quoted(normalized_scene) << '\n';
+        file.flush();
+        if (!file) {
+            SetLastError("Could not write project settings completely.");
+            file.close();
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+        file.close();
+        if (!file) {
+            SetLastError("Could not close temporary project settings.");
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+#ifdef _WIN32
+        if (!MoveFileExW(
+                temporary_path.c_str(), settings_path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            SetLastError(
+                "Could not replace project settings (Windows error " +
+                std::to_string(::GetLastError()) + ").");
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+#else
+        std::filesystem::rename(
+            temporary_path, settings_path, filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not replace project settings: " +
+                filesystem_error.message());
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+#endif
+        return true;
+    }
+
+    void Editor::RequestLoadScene(std::filesystem::path path)
+    {
+        if (path.empty()) {
+            path = m_scene_path.data();
+        }
+        std::filesystem::path absolute_path;
+        std::string normalized_path;
+        if (!ResolveScenePath(path.string(), absolute_path, normalized_path)) {
+            SetLastError("Scene paths must be valid project-relative .stratium files.");
+            return;
+        }
+        m_pending_scene_path = std::move(normalized_path);
         if (m_dirty) {
             m_show_load_scene_confirmation = true;
             ImGui::OpenPopup("Load Scene and Discard Changes?");
         } else {
-            LoadScene();
+            LoadScene(m_pending_scene_path);
         }
     }
 
-    bool Editor::LoadScene()
+    bool Editor::LoadScene(const std::filesystem::path& path)
     {
         if (!m_engine.IsPaused()) {
             SetLastError("Pause simulation before loading a scene.");
             return false;
         }
         std::string error;
-        const std::filesystem::path path{m_scene_path.data()};
-        if (!SceneSerializer::Load(m_engine.GetWorld(), path, error)) {
+        const auto requested_path =
+            path.empty() ? std::filesystem::path{m_scene_path.data()} : path;
+        std::filesystem::path absolute_path;
+        std::string normalized_path;
+        if (!ResolveScenePath(
+                requested_path.string(), absolute_path, normalized_path)) {
+            SetLastError(
+                "Scene paths must be valid project-relative .stratium files.");
+            return false;
+        }
+        if (!SceneSerializer::Load(
+                m_engine.GetWorld(), absolute_path, error)) {
             SetLastError("Could not load scene: " + error);
             return false;
         }
+        std::copy(normalized_path.begin(), normalized_path.end(), m_scene_path.begin());
+        m_scene_path[normalized_path.size()] = '\0';
         ResolveBuiltInMeshes();
+        m_sprite_resolution_pending = true;
         bool has_2d_mesh = false;
         bool has_3d_mesh = false;
         auto& registry = m_engine.GetWorld().GetRegistry();
@@ -1410,11 +2490,12 @@ namespace Stratium::Editor {
         const auto loaded_entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
         m_selected_entity = loaded_entities.empty() ? ECS::Entity{} : loaded_entities.front();
         m_dirty = false;
-        PushOutput("Loaded scene: " + path.string());
+        const bool settings_saved = SaveProjectSettings(normalized_path);
+        PushOutput("Loaded scene: " + absolute_path.string());
         if (!m_lua_available) {
             SetLastError("Scene loaded, but Lua tools could not be reinitialized: " +
                          m_script_engine.GetLastError());
-        } else {
+        } else if (settings_saved) {
             m_last_error.clear();
         }
         return true;
@@ -1427,14 +2508,33 @@ namespace Stratium::Editor {
             return false;
         }
         std::string error;
-        const std::filesystem::path path{m_scene_path.data()};
-        if (!SceneSerializer::Save(m_engine.GetWorld(), path, error)) {
+        std::filesystem::path absolute_path;
+        std::string normalized_path;
+        if (!ResolveScenePath(
+                m_scene_path.data(), absolute_path, normalized_path)) {
+            SetLastError(
+                "Scene paths must be valid project-relative .stratium files.");
+            return false;
+        }
+        std::error_code filesystem_error;
+        std::filesystem::create_directories(
+            absolute_path.parent_path(), filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not create scene directory: " +
+                filesystem_error.message());
+            return false;
+        }
+        if (!SceneSerializer::Save(m_engine.GetWorld(), absolute_path, error)) {
             SetLastError("Could not save scene: " + error);
             return false;
         }
         m_dirty = false;
+        if (!SaveProjectSettings(normalized_path)) {
+            return false;
+        }
         m_last_error.clear();
-        PushOutput("Saved scene: " + path.string());
+        PushOutput("Saved scene: " + absolute_path.string());
         return true;
     }
 
@@ -1444,6 +2544,33 @@ namespace Stratium::Editor {
             SetLastError("Pause simulation before creating a new scene.");
             return false;
         }
+        std::string new_scene_path;
+        std::error_code path_error;
+        for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
+            new_scene_path = suffix == 1
+                ? "scenes/new_scene.stratium"
+                : "scenes/new_scene_" + std::to_string(suffix) + ".stratium";
+            std::filesystem::path candidate;
+            std::string normalized_candidate;
+            if (!ResolveScenePath(
+                    new_scene_path, candidate, normalized_candidate)) {
+                SetLastError("Could not resolve a new project scene path.");
+                return false;
+            }
+            if (!std::filesystem::exists(candidate, path_error)) {
+                if (path_error) {
+                    SetLastError(
+                        "Could not inspect a new scene path: " +
+                        path_error.message());
+                    return false;
+                }
+                break;
+            }
+            if (suffix == 1000) {
+                SetLastError("Could not find an unused project scene filename.");
+                return false;
+            }
+        }
         if (!m_engine.GetWorld().Clear()) {
             SetLastError("Could not clear the current scene: " +
                          m_engine.GetWorld().GetLastError());
@@ -1451,8 +2578,10 @@ namespace Stratium::Editor {
         }
         m_script_engine.Shutdown();
         m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        std::copy(new_scene_path.begin(), new_scene_path.end(), m_scene_path.begin());
+        m_scene_path[new_scene_path.size()] = '\0';
         m_selected_entity = {};
-        m_dirty = false;
+        m_dirty = true;
         PushOutput("Created a new empty scene.");
         if (!m_lua_available) {
             SetLastError("Scene created, but Lua tools could not be reinitialized: " +
@@ -1553,6 +2682,10 @@ namespace Stratium::Editor {
             [&](ECS::Entity entity, Transform&, Graphics::MeshRender2D& mesh) {
                 if (!m_engine.GetRenderer().IsMeshValid(mesh.mesh)) {
                     describe_unresolved_asset(entity, "2D", mesh.asset_id);
+                } else if (!mesh.texture_asset_id.empty() &&
+                           !m_engine.GetRenderer().IsTextureValid(mesh.texture)) {
+                    describe_unresolved_asset(
+                        entity, "Sprite texture", mesh.texture_asset_id);
                 }
             });
         return m_scene_asset_diagnostics.empty();
@@ -1579,7 +2712,9 @@ namespace Stratium::Editor {
                 [this, &masked_2d](
                     ECS::Entity, Transform&, Graphics::MeshRender2D& mesh) {
                     if (mesh.visible &&
-                        !m_engine.GetRenderer().IsMeshValid(mesh.mesh)) {
+                        (!m_engine.GetRenderer().IsMeshValid(mesh.mesh) ||
+                         (!mesh.texture_asset_id.empty() &&
+                          !m_engine.GetRenderer().IsTextureValid(mesh.texture)))) {
                         masked_2d.push_back(&mesh);
                         mesh.visible = false;
                     }

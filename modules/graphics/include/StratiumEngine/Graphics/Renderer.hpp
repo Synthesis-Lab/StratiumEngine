@@ -8,6 +8,7 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -34,6 +35,7 @@ namespace Stratium::Graphics {
     struct Vertex2D {
         glm::vec2 position;
         glm::vec4 color;
+        glm::vec2 uv{0.0f};
     };
 
     struct MeshHandle {
@@ -46,6 +48,20 @@ namespace Stratium::Graphics {
         {
             return index != 0xFFFFFFFFu;
         }
+    };
+
+    struct TextureHandle {
+        static constexpr std::uint32_t InvalidIndex = 0xFFFFFFFFu;
+
+        std::uint32_t index = InvalidIndex;
+        std::uint32_t generation = 0;
+
+        explicit operator bool() const noexcept
+        {
+            return index != InvalidIndex;
+        }
+
+        friend bool operator==(const TextureHandle&, const TextureHandle&) = default;
     };
 
     enum class FrameResult {
@@ -81,10 +97,19 @@ namespace Stratium::Graphics {
             const std::function<bool(SDL_GPUCommandBuffer*, SDL_GPURenderPass*)>& render_callback);
         MeshHandle CreateMesh(std::span<const Vertex3D> vertices);
         MeshHandle CreateMesh2D(std::span<const Vertex2D> vertices);
+        TextureHandle CreateTextureRGBA8(
+            std::uint32_t width, std::uint32_t height,
+            std::span<const std::byte> pixels);
+        TextureHandle CreateTextureFromPNG(std::span<const std::byte> png_data);
         bool DestroyMesh(MeshHandle mesh);
+        bool DestroyTexture(TextureHandle texture);
         bool IsMeshValid(MeshHandle mesh) const noexcept;
+        bool IsTextureValid(TextureHandle texture) const noexcept;
         bool DrawMesh(MeshHandle mesh, const glm::mat4& model_view_projection);
         bool DrawMesh2D(MeshHandle mesh, const glm::mat4& projection);
+        bool DrawMesh2D(
+            MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,
+            const glm::mat4& projection);
         bool EndFrame();
         void Shutdown();
 

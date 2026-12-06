@@ -30,9 +30,9 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 2. Improve 2D and 3D visual workflows
 
-- Add 2D textures/sprites, batching, and texture-backed ECS rendering.
+- Extend the 2D texture/sprite foundation with batching, sprite sheets/animation, and more image importers.
 - Develop 3D materials, textures, and indexed geometry.
-- Build reliable loading/reopening workflows for 2D/3D assets and release GPU resources safely.
+- Extend reliable loading/reopening workflows for 2D/3D assets and safe GPU-resource cleanup.
 - Measure frame interpolation, visibility/culling, and large-scene performance.
 
 ### 3. Mature the editor and content-authoring tools

@@ -189,7 +189,9 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. Textures/sprites, batching, and texture import are not implemented yet. 2D shaders are compiled to Vulkan SPIR-V with `glslc` or loaded from the checked-in precompiled files.
+Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer v3 stores the asset path and tint, never GPU handles; v1/v2 scenes remain loadable.
+
+In the editor, select a PNG under `assets` in the Content Browser and click **Create Sprite from Selected PNG**. The editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. Support is currently limited to PNG and static sprites; sprite sheets/animation, batching, and importers for other image formats are not available.
 
 If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
@@ -286,7 +288,7 @@ if (sound) {
 
 ## 10. Assets
 
-`AssetManager` loads text or binary files under a configured asset root. Loading the same normalized path again returns the cached handle and acquires another reference:
+`AssetManager` loads text or binary files under a configured asset root and can create or replace persistent assets with `Write()` using atomic file replacement while keeping writes inside that root. Loading the same normalized path again returns the cached handle and acquires another reference:
 
 ```cpp
 #include "StratiumEngine/Assets/AssetManager.hpp"
@@ -313,7 +315,9 @@ assets.Shutdown();
 
 Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. `Engine` owns an AssetManager and shuts it down with the Engine; explicitly initialize the project asset root using `engine.GetAssets().Initialize(config)`. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
 
-`SceneSerializer` v2 stores names, local Transform values, parent links, visibility/layer settings, and stable `asset_id` references for 2D/3D renderables. GPU `MeshHandle` values are not written to disk; after loading, the application must resolve asset IDs to GPU meshes and bind the resulting handles to the components. Each entity must have a Transform. Transform-only v1 files remain readable. Physics bodies and custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
+`Write(relative_path, content)` atomically persists an asset under the root, rejects invalid or escaping paths, and refreshes cached contents for that path without invalidating existing handles. This API persists file-based asset contents, not serialized ECS/Renderer objects.
+
+`SceneSerializer` v3 stores names, local Transform values, parent links, visibility/layer settings, stable `asset_id` references, and 2D sprite paths/tints. GPU handles are not written to disk; v1/v2 files remain readable. Physics bodies and custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
 
 ## 11. Lua scripting
 

@@ -189,7 +189,9 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. Bu temel 2D yolda texture/sprite, batch renderer ve texture importer henüz yoktur. 2D shader'lar Vulkan SPIR-V olarak `glslc` ile derlenir veya depodaki precompiled dosyalardan alınır.
+2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture ve PNG yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler; texture'sız mesh'ler beyaz fallback texture ile çizilir. `MeshRender2D` içindeki `TextureHandle` GPU kaynağını, `texture_asset_id` ise yeniden yükleme ve kalıcılık için assets köküne göreli yolu taşır. SceneSerializer v3 asset yolunu ve tint'i kaydeder, GPU handle'larını kaydetmez; v1/v2 sahneleri de yüklenebilir.
+
+Editörde Content Browser'dan `assets` altındaki bir PNG'yi seçip **Create Sprite from Selected PNG** düğmesine basın. Texture `AssetManager` üzerinden yüklenir, GPU kaynağı editör boyunca önbelleğe alınır ve yeni 2D Quad'a atanır. Inspector'dan layer ve tint düzenlenebilir. Destek şu an PNG ve temel statik sprite çizimiyle sınırlıdır; sprite sheet/animasyon, batching ve diğer görsel formatları için importer yoktur.
 
 Shader'lar için `glslc` kullanılabiliyorsa GLSL, build sırasında SPIR-V'e çevrilir; değilse repodaki önceden derlenmiş shader'lar kullanılır. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 
@@ -286,7 +288,7 @@ if (sound) {
 
 ## 10. Assets
 
-`AssetManager`, verilen asset root altından metin veya binary dosyaları yükler. Aynı normalize edilmiş yol tekrar yüklenirse cache'deki handle döner ve her yükleme bir referans edinir:
+`AssetManager`, verilen asset root altından metin veya binary dosyaları yükler ve root içinde kalacak şekilde atomik dosya değiştirme ile `Write()` üzerinden kalıcı varlık oluşturup güncelleyebilir. Aynı normalize edilmiş yol tekrar yüklenirse cache'deki handle döner ve her yükleme bir referans edinir:
 
 ```cpp
 #include "StratiumEngine/Assets/AssetManager.hpp"
@@ -313,7 +315,9 @@ assets.Shutdown();
 
 Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedilir. Son referans `Unload()` ile bırakılınca içerik bellekten çıkar; slot tekrar kullanılınca generation değişir ve eski handle geçersiz kalır. Dosyalar şu an bütünüyle belleğe yüklenir. `Engine` bir AssetManager örneğinin sahibidir ve kapatırken onu temizler; proje asset root'unu `engine.GetAssets().Initialize(config)` ile açıkça başlatın. GPU/Audio importer'ları, streaming ve async yükleme henüz eklenmemiştir.
 
-`SceneSerializer` v2 isimleri, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını ve 2D/3D renderable'ların kararlı `asset_id` referanslarını kaydeder. GPU `MeshHandle` değerleri dosyaya yazılmaz; sahne yüklendikten sonra uygulama asset ID'lerini GPU mesh'lerine çözümleyip bileşen handle'larını bağlamalıdır. Her entity Transform taşımalıdır. v1 Transform-only dosyaları okunabilir. Physics body'leri ve özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
+`Write(relative_path, content)` varlığı assets root altına atomik olarak kaydeder; geçersiz/root dışına çıkan yollar reddedilir ve daha önce cache'e alınmış aynı varlığın içeriği mevcut handle'lar korunarak yenilenir. Bu API, AssetManager'ın serialize edilmiş ECS/Renderer nesnelerini değil dosya tabanlı asset içeriğini kalıcılaştırır.
+
+`SceneSerializer` v3 isimleri, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını, kararlı `asset_id` referanslarını ve 2D sprite yolu/tint'ini kaydeder. GPU handle'ları dosyaya yazılmaz; sahne yüklendikten sonra uygulama asset ID'lerini Renderer kaynaklarına çözümlemelidir. Her entity Transform taşımalıdır. v1/v2 dosyaları okunabilir. Physics body'leri ve özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
 
 ## 11. Lua scripting
 

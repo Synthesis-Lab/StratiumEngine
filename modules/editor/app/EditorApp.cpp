@@ -166,6 +166,7 @@ int main(int argc, char** argv)
             running = false;
             break;
         }
+        editor.ProcessPendingResources();
 
         ImGui_ImplSDLGPU3_NewFrame();
         ImGui_ImplSDL3_NewFrame();

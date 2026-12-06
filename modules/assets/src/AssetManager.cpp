@@ -1,6 +1,7 @@
 #include "StratiumEngine/Assets/AssetManager.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cwctype>
 #include <fstream>
 #include <limits>
@@ -8,6 +9,14 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 namespace Stratium::Assets {
     namespace {
@@ -47,6 +56,21 @@ namespace Stratium::Assets {
                 }
             }
             return candidate_part != candidate.end();
+        }
+
+        bool IsWithinOrEqualRoot(
+            const std::filesystem::path& root,
+            const std::filesystem::path& candidate)
+        {
+            auto root_part = root.begin();
+            auto candidate_part = candidate.begin();
+            for (; root_part != root.end(); ++root_part, ++candidate_part) {
+                if (candidate_part == candidate.end() ||
+                    !PathComponentEqual(*root_part, *candidate_part)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         std::filesystem::path Utf8Path(std::string_view path)
@@ -211,6 +235,79 @@ namespace Stratium::Assets {
             return {index, slot.generation};
         }
 
+        bool Write(std::string_view relative_path, std::string_view content)
+        {
+            if (content.size() >
+                static_cast<std::size_t>(
+                    std::numeric_limits<std::streamsize>::max())) {
+                m_last_error = "Asset content exceeds the supported write size.";
+                return false;
+            }
+            std::string cache_key;
+            std::filesystem::path target_path;
+            if (!ResolveWritePath(relative_path, cache_key, target_path)) {
+                return false;
+            }
+
+            static std::atomic_uint64_t temporary_sequence{0};
+            auto temporary_path = target_path;
+            temporary_path += ".tmp-" + std::to_string(
+                temporary_sequence.fetch_add(1, std::memory_order_relaxed));
+            std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
+            if (!file) {
+                m_last_error = "Could not open temporary asset file for writing: " +
+                               temporary_path.string();
+                return false;
+            }
+            file.write(content.data(), static_cast<std::streamsize>(content.size()));
+            file.flush();
+            if (!file) {
+                m_last_error = "Could not write complete asset file: " +
+                               temporary_path.string();
+                file.close();
+                std::error_code cleanup_error;
+                std::filesystem::remove(temporary_path, cleanup_error);
+                return false;
+            }
+            file.close();
+            if (!file) {
+                m_last_error = "Could not close asset file: " +
+                               temporary_path.string();
+                std::error_code cleanup_error;
+                std::filesystem::remove(temporary_path, cleanup_error);
+                return false;
+            }
+
+#ifdef _WIN32
+            if (!MoveFileExW(
+                    temporary_path.c_str(), target_path.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                m_last_error = "Could not replace asset file (Windows error " +
+                        std::to_string(::GetLastError()) + "): " + target_path.string();
+                std::error_code cleanup_error;
+                std::filesystem::remove(temporary_path, cleanup_error);
+                return false;
+            }
+#else
+            std::error_code replace_error;
+            std::filesystem::rename(temporary_path, target_path, replace_error);
+            if (replace_error) {
+                m_last_error = "Could not replace asset file: " +
+                               replace_error.message();
+                std::error_code cleanup_error;
+                std::filesystem::remove(temporary_path, cleanup_error);
+                return false;
+            }
+#endif
+
+            const auto cached = m_path_to_index.find(cache_key);
+            if (cached != m_path_to_index.end()) {
+                m_slots[cached->second].data.content.assign(content);
+            }
+            m_last_error.clear();
+            return true;
+        }
+
         bool Unload(AssetHandle asset)
         {
             auto* slot = FindSlot(asset);
@@ -256,6 +353,89 @@ namespace Stratium::Assets {
         }
 
     private:
+        bool ResolveWritePath(
+            std::string_view relative_path, std::string& cache_key,
+            std::filesystem::path& target_path)
+        {
+            if (!m_initialized) {
+                m_last_error = "Asset manager is not initialized.";
+                return false;
+            }
+            if (relative_path.empty() ||
+                relative_path.find('\0') != std::string_view::npos) {
+                m_last_error = "Asset path is empty or contains null characters.";
+                return false;
+            }
+
+            std::filesystem::path relative;
+            try {
+                relative = Utf8Path(relative_path);
+            } catch (const std::exception&) {
+                m_last_error = "Asset path is not valid UTF-8.";
+                return false;
+            }
+            if (relative.is_absolute() || relative.has_root_name()) {
+                m_last_error = "Asset path must be relative to the asset root.";
+                return false;
+            }
+            for (const auto& component : relative) {
+                if (component == "..") {
+                    m_last_error = "Asset path cannot escape the asset root.";
+                    return false;
+                }
+            }
+
+            relative = relative.lexically_normal();
+            cache_key = relative.generic_string();
+            if (cache_key.empty() || cache_key == ".") {
+                m_last_error = "Asset path must identify a file.";
+                return false;
+            }
+            const auto requested_path = m_root_directory / relative;
+            std::error_code error;
+            const auto canonical_parent = std::filesystem::weakly_canonical(
+                requested_path.parent_path(), error);
+            if (error ||
+                !IsWithinOrEqualRoot(m_root_directory, canonical_parent)) {
+                m_last_error = "Asset path resolves outside the asset root.";
+                return false;
+            }
+            std::filesystem::create_directories(canonical_parent, error);
+            if (error) {
+                m_last_error = "Could not create asset directory: " +
+                               error.message();
+                return false;
+            }
+            const auto verified_parent = std::filesystem::canonical(
+                canonical_parent, error);
+            if (error ||
+                !IsWithinOrEqualRoot(m_root_directory, verified_parent)) {
+                m_last_error = "Asset directory resolves outside the asset root.";
+                return false;
+            }
+
+            target_path = verified_parent / requested_path.filename();
+            if (std::filesystem::exists(target_path, error)) {
+                if (error) {
+                    m_last_error = "Could not inspect existing asset: " +
+                                   error.message();
+                    return false;
+                }
+                const auto canonical_target =
+                    std::filesystem::weakly_canonical(target_path, error);
+                if (error || !IsWithinRoot(m_root_directory, canonical_target)) {
+                    m_last_error = "Existing asset resolves outside the asset root.";
+                    return false;
+                }
+                if (std::filesystem::is_directory(canonical_target, error) || error) {
+                    m_last_error = "Asset write target must be a file.";
+                    return false;
+                }
+                target_path = canonical_target;
+            }
+            return true;
+        }
+
         static void AdvanceGeneration(Slot& slot)
         {
             ++slot.generation;
@@ -326,6 +506,12 @@ namespace Stratium::Assets {
     AssetHandle AssetManager::Load(std::string_view relative_path)
     {
         return m_impl ? m_impl->Load(relative_path) : AssetHandle{};
+    }
+
+    bool AssetManager::Write(
+        std::string_view relative_path, std::string_view content)
+    {
+        return m_impl && m_impl->Write(relative_path, content);
     }
 
     bool AssetManager::Unload(AssetHandle asset)

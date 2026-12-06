@@ -4,13 +4,18 @@
 #include "StratiumEngine/Graphics/Renderer.hpp"
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
+#include <glm/gtc/quaternion.hpp>
+
 #include <array>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
+
+struct ImDrawList;
 
 namespace Stratium::Editor {
 
@@ -21,10 +26,18 @@ namespace Stratium::Editor {
             ThreeD
         };
 
+        enum class TransformTool {
+            Translate,
+            Rotate,
+            Scale
+        };
+
         Editor(Engine& engine, std::filesystem::path preferences_directory);
+        ~Editor();
 
         bool Initialize();
         void Draw();
+        void ProcessPendingResources();
 
         const Graphics::Viewport& GetSceneViewport() const noexcept;
         const glm::mat4& GetViewProjection() const noexcept;
@@ -47,14 +60,33 @@ namespace Stratium::Editor {
         void SetTheme(bool light);
         bool OpenInVSCode(const std::filesystem::path& path);
         void DuplicateSelectedEntity();
-        void CreatePrimitive(SceneMode mode);
+        void CreateLuaScriptAsset();
+        void RunSelectedLuaAsset();
+        void CreateSpriteFromSelectedAsset();
+        Graphics::TextureHandle LoadSpriteTexture(
+            std::string_view asset_path);
+        void ResolveSpriteTextures();
+        void CreatePrimitive(
+            SceneMode mode, const glm::vec3* placement_position = nullptr);
+        void DrawTransformGizmo(
+            ImDrawList* draw_list, const glm::vec2& viewport_position,
+            const glm::vec2& viewport_size);
+        bool ProjectWorldPoint(
+            const glm::vec3& world_position, const glm::vec2& viewport_position,
+            const glm::vec2& viewport_size, glm::vec2& screen_position) const;
         Graphics::MeshHandle ResolveMeshAsset(
             std::string_view asset_id, SceneMode mode) const noexcept;
         void FrameSelection();
-        void RequestLoadScene();
-        bool LoadScene();
+        void RequestLoadScene(std::filesystem::path path = {});
+        bool LoadScene(const std::filesystem::path& path = {});
         bool SaveScene();
         bool CreateNewScene();
+        bool LoadProjectSettings();
+        bool SaveProjectSettings(std::string_view startup_scene);
+        bool ResolveScenePath(
+            std::string_view relative_path,
+            std::filesystem::path& absolute_path,
+            std::string& normalized_relative_path) const;
         void PushOutput(std::string message);
         void SetLastError(std::string message);
         std::size_t GetVisibleRenderableCount();
@@ -64,8 +96,11 @@ namespace Stratium::Editor {
         std::filesystem::path m_project_root;
         std::filesystem::path m_asset_directory;
         std::filesystem::path m_selected_asset_path;
+        std::string m_pending_sprite_asset_path;
+        std::string m_pending_scene_path;
         std::string m_asset_browser_error;
         std::vector<std::string> m_scene_asset_diagnostics;
+        std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
         ECS::Entity m_selected_entity;
         ECS::Entity m_entity_to_delete;
         ECS::Entity m_entity_to_duplicate;
@@ -88,6 +123,19 @@ namespace Stratium::Editor {
         bool m_show_load_scene_confirmation = false;
         bool m_layout_initialized = false;
         bool m_lua_available = false;
+        bool m_snap_enabled = false;
+        bool m_sprite_resolution_pending = false;
+        bool m_transform_dragging = false;
+        int m_transform_drag_axis = -1;
+        TransformTool m_transform_tool = TransformTool::Translate;
+        glm::vec3 m_transform_drag_start_position{0.0f};
+        glm::vec3 m_transform_drag_start_scale{1.0f};
+        glm::vec3 m_transform_drag_world_axis{0.0f};
+        glm::vec2 m_transform_drag_screen_direction{0.0f};
+        glm::quat m_transform_drag_start_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec2 m_transform_drag_start_mouse{0.0f};
+        float m_transform_gizmo_world_length = 1.5f;
+        float m_transform_drag_screen_length = 1.0f;
         Graphics::MeshHandle m_builtin_2d_quad;
         Graphics::MeshHandle m_builtin_3d_cube;
         SceneMode m_scene_mode = SceneMode::TwoD;

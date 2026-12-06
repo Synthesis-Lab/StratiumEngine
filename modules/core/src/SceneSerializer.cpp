@@ -40,6 +40,8 @@ namespace Stratium {
             std::string mesh_2d_asset_id;
             std::int32_t mesh_2d_layer = 0;
             bool mesh_2d_visible = true;
+            std::string texture_2d_asset_id;
+            glm::vec4 sprite_tint{1.0f};
         };
 
         bool IsFinite(const glm::vec3& value)
@@ -77,7 +79,7 @@ namespace Stratium {
             static_cast<std::size_t>(
                 registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0);
         if (registry.ActiveComponentPoolCount() > known_active_pool_count) {
-            error = "Scene version 2 cannot serialize custom ECS component types.";
+            error = "Scene version 3 cannot serialize custom ECS component types.";
             return false;
         }
         std::unordered_map<std::uint32_t, std::uint32_t> scene_ids;
@@ -91,12 +93,12 @@ namespace Stratium {
         for (const auto entity : entities) {
             const auto* transform = world.TryGetTransform(entity);
             if (!transform) {
-                error = "Scene version 2 requires every entity to have a Transform.";
+                error = "Scene version 3 requires every entity to have a Transform.";
                 return false;
             }
             if (registry.Has<RigidBody>(entity) ||
                 registry.Has<RigidBody2D>(entity)) {
-                error = "Scene version 2 cannot serialize Physics body settings or runtime state.";
+                error = "Scene version 3 cannot serialize Physics body settings or runtime state.";
                 return false;
             }
 
@@ -125,6 +127,8 @@ namespace Stratium {
                 record.mesh_2d_asset_id = mesh_2d->asset_id;
                 record.mesh_2d_layer = mesh_2d->layer;
                 record.mesh_2d_visible = mesh_2d->visible;
+                record.texture_2d_asset_id = mesh_2d->texture_asset_id;
+                record.sprite_tint = mesh_2d->tint;
             }
             const auto parent = transform->GetParent();
             if (parent) {
@@ -144,6 +148,13 @@ namespace Stratium {
                 !std::isfinite(rotation_length) ||
                 rotation_length <= std::numeric_limits<float>::epsilon()) {
                 error = "Scene contains a non-finite Transform or invalid rotation.";
+                return false;
+            }
+            if (!std::isfinite(record.sprite_tint.r) ||
+                !std::isfinite(record.sprite_tint.g) ||
+                !std::isfinite(record.sprite_tint.b) ||
+                !std::isfinite(record.sprite_tint.a)) {
+                error = "Scene contains a non-finite 2D sprite tint.";
                 return false;
             }
             records.push_back(std::move(record));
@@ -166,7 +177,10 @@ namespace Stratium {
                    << std::quoted(record.mesh_3d_asset_id) << ' '
                    << record.mesh_3d_visible << ' '
                    << std::quoted(record.mesh_2d_asset_id) << ' '
-                   << record.mesh_2d_layer << ' ' << record.mesh_2d_visible << '\n';
+                   << record.mesh_2d_layer << ' ' << record.mesh_2d_visible << ' '
+                   << std::quoted(record.texture_2d_asset_id) << ' '
+                   << record.sprite_tint.r << ' ' << record.sprite_tint.g << ' '
+                   << record.sprite_tint.b << ' ' << record.sprite_tint.a << '\n';
         }
         if (!stream) {
             error = "Failed to serialize scene data.";
@@ -204,7 +218,7 @@ namespace Stratium {
             error = "Scene header is missing or invalid.";
             return false;
         }
-        if (version != 1 && version != CurrentVersion) {
+        if (version != 1 && version != 2 && version != CurrentVersion) {
             error = "Unsupported scene format version: " + std::to_string(version);
             return false;
         }
@@ -238,6 +252,13 @@ namespace Stratium {
                 error = "Scene contains malformed renderable asset references.";
                 return false;
             }
+            if (version >= 3 &&
+                !(stream >> std::quoted(record.texture_2d_asset_id) >>
+                    record.sprite_tint.r >> record.sprite_tint.g >>
+                    record.sprite_tint.b >> record.sprite_tint.a)) {
+                error = "Scene contains malformed 2D sprite settings.";
+                return false;
+            }
             ids_seen[id] = true;
             records[id] = std::move(record);
         }
@@ -255,6 +276,10 @@ namespace Stratium {
             const float rotation_length = glm::dot(record.rotation, record.rotation);
             if (record.name.empty() || !IsFinite(record.position) ||
                 !IsFinite(record.scale) ||
+                !std::isfinite(record.sprite_tint.r) ||
+                !std::isfinite(record.sprite_tint.g) ||
+                !std::isfinite(record.sprite_tint.b) ||
+                !std::isfinite(record.sprite_tint.a) ||
                 !std::isfinite(record.rotation.x) ||
                 !std::isfinite(record.rotation.y) ||
                 !std::isfinite(record.rotation.z) ||
@@ -315,7 +340,10 @@ namespace Stratium {
                             {},
                             record.mesh_2d_layer,
                             record.mesh_2d_visible,
-                            record.mesh_2d_asset_id});
+                            record.mesh_2d_asset_id,
+                            {},
+                            record.texture_2d_asset_id,
+                            record.sprite_tint});
                 }
                 loaded_entities.push_back(entity);
             }

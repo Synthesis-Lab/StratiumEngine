@@ -30,9 +30,9 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ### 2. 2D ve 3D görsel iş akışını geliştirme
 
-- 2D texture/sprite, batch renderer ve ECS üzerinden texture'lı çizimi eklemek.
+- Texture/sprite temelini geliştirmek: batching, sprite sheet/animasyon ve daha fazla image importer eklemek.
 - 3D materyal, texture ve indeksli geometri desteğini geliştirmek.
-- 2D/3D asset'leri güvenilir biçimde yükleme, yeniden açma ve GPU kaynaklarını temizleme akışını oluşturmak.
+- 2D/3D asset'leri güvenilir biçimde yükleme, yeniden açma ve GPU kaynaklarını temizleme akışını genişletmek.
 - Frame interpolation, görünürlük/culling ve büyük sahne performansını ölçmek.
 
 ### 3. Editör ve içerik üretim araçlarını olgunlaştırma

@@ -39,13 +39,13 @@ Stratium Engine, C++20 ile geliştirilen; **2D ve 3D oyun geliştirmeyi hedefley
 
 | Alan | Mevcut durum |
 | --- | --- |
-| **2D grafik** | SDL_GPU/Vulkan tabanlı renkli mesh çizimi, alfa karıştırma, orthographic camera ve ECS Transform/layer üzerinden 2D mesh çizimi |
+| **2D grafik** | SDL_GPU/Vulkan textured mesh çizimi, PNG/RGBA8 texture'lar, UV, tint/alpha, orthographic camera ve ECS Transform/layer üzerinden 2D sprite çizimi |
 | **2D fizik** | Box2D rigid body'leri ve World/Transform senkronizasyonu |
 | **3D grafik** | SDL_GPU/Vulkan mesh pipeline'ı, perspektif kamera ve ECS `MeshRender` çizimi |
 | **3D fizik** | Jolt Physics ve World/Transform senkronizasyonu |
 | **Ortak sistemler** | C++20 Core, ECS, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 tabanlı Lua scripting |
 
-Texture/sprite, batching, tam asset import/persistence ve editör iş akışları henüz tamamlanmış özellikler değildir. Ayrıntılar ve sınırlamalar [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
+Temel PNG sprite yükleme, ECS çizimi ve sahne kalıcılığı vardır; batching, sprite sheet/animasyon, geniş formatlı asset import ve tam editör iş akışları henüz yoktur. Ayrıntılar ve sınırlamalar [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
 
 ### Başlangıç ve proje rehberi
 
@@ -68,13 +68,13 @@ Stratium Engine is an open-source C++20 game engine **targeting both 2D and 3D g
 
 | Area | Current status |
 | --- | --- |
-| **2D graphics** | SDL_GPU/Vulkan colored-mesh rendering, alpha blending, orthographic camera, and ECS Transform/layer-driven 2D mesh drawing |
+| **2D graphics** | SDL_GPU/Vulkan textured-mesh rendering, PNG/RGBA8 textures, UVs, tint/alpha, orthographic camera, and ECS Transform/layer-driven 2D sprites |
 | **2D physics** | Box2D rigid bodies with World/Transform synchronization |
 | **3D graphics** | SDL_GPU/Vulkan mesh pipeline, perspective camera, and ECS `MeshRender` drawing |
 | **3D physics** | Jolt Physics with World/Transform synchronization |
 | **Shared systems** | C++20 Core, ECS, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
 
-Textures/sprites, batching, complete asset import/persistence, and editor workflows are not finished features. See the [user guide](docs/en/USER_GUIDE.md) and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
+Basic PNG sprite loading, ECS rendering, and scene persistence are available; batching, sprite sheets/animation, broad asset import, and complete editor workflows are not. See the [user guide](docs/en/USER_GUIDE.md) and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
 
 ### Getting started and project guides
 

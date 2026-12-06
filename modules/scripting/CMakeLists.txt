@@ -43,11 +43,10 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/ThePhD/sol2.git
     GIT_TAG v3.5.0
     GIT_SHALLOW TRUE
+    # Stratium consumes sol2 headers only; do not configure its standalone project.
+    SOURCE_SUBDIR stratium-headers-only
 )
-FetchContent_GetProperties(sol2)
-if(NOT sol2_POPULATED)
-    FetchContent_Populate(sol2)
-endif()
+FetchContent_MakeAvailable(sol2)
 
 add_library(StratiumEngine.sol2 INTERFACE)
 add_library(Stratium::sol2 ALIAS StratiumEngine.sol2)
@@ -72,10 +71,7 @@ if(STRATIUM_LUA_BACKEND_SELECTED STREQUAL "LUAJIT")
         GIT_REPOSITORY https://github.com/LuaJIT/LuaJIT.git
         GIT_TAG b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
     )
-    FetchContent_GetProperties(LuaJIT)
-    if(NOT luajit_POPULATED)
-        FetchContent_Populate(LuaJIT)
-    endif()
+    FetchContent_MakeAvailable(LuaJIT)
 
     set(_stratium_luajit_dll "${luajit_SOURCE_DIR}/src/lua51.dll")
     set(_stratium_luajit_implib "${luajit_SOURCE_DIR}/src/libluajit-5.1.dll.a")
@@ -124,10 +120,7 @@ else()
         GIT_TAG v5.4.8
         GIT_SHALLOW TRUE
     )
-    FetchContent_GetProperties(Lua54)
-    if(NOT lua54_POPULATED)
-        FetchContent_Populate(Lua54)
-    endif()
+    FetchContent_MakeAvailable(Lua54)
 
     file(GLOB _stratium_lua54_sources CONFIGURE_DEPENDS
         "${lua54_SOURCE_DIR}/*.c")

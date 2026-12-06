@@ -12,6 +12,9 @@ namespace Stratium::Graphics {
         std::int32_t layer = 0;
         bool visible = true;
         std::string asset_id;
+        TextureHandle texture;
+        std::string texture_asset_id;
+        glm::vec4 tint{1.0f};
     };
 
 } // namespace Stratium::Graphics

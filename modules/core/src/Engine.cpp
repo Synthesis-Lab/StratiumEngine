@@ -287,6 +287,8 @@ namespace Stratium {
             ECS::Entity entity;
             std::int32_t layer;
             Graphics::MeshHandle mesh;
+            Graphics::TextureHandle texture;
+            glm::vec4 tint;
         };
         std::vector<DrawItem> draw_items;
         m_world.GetRegistry().Each<Transform, Graphics::MeshRender2D>(
@@ -294,7 +296,9 @@ namespace Stratium {
                           Transform&,
                           Graphics::MeshRender2D& renderable) {
                 if (renderable.visible) {
-                    draw_items.push_back({entity, renderable.layer, renderable.mesh});
+                    draw_items.push_back({
+                        entity, renderable.layer, renderable.mesh,
+                        renderable.texture, renderable.tint});
                 }
             });
         std::stable_sort(
@@ -306,8 +310,15 @@ namespace Stratium {
 
         for (const auto& item : draw_items) {
             const auto* transform = m_world.TryGetTransform(item.entity);
-            if (!transform || !m_renderer.DrawMesh2D(
-                    item.mesh, view_projection * transform->GetWorldMatrix())) {
+            const bool draw_succeeded = transform &&
+                (item.texture
+                    ? m_renderer.DrawMesh2D(
+                          item.mesh, item.texture, item.tint,
+                          view_projection * transform->GetWorldMatrix())
+                    : m_renderer.DrawMesh2D(
+                          item.mesh,
+                          view_projection * transform->GetWorldMatrix()));
+            if (!draw_succeeded) {
                 m_last_error = transform
                     ? m_renderer.GetLastError()
                     : "2D renderable entity lost its Transform during drawing.";

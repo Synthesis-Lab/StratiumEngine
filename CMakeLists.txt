@@ -99,6 +99,9 @@ FetchContent_MakeAvailable(JoltPhysics)
 set(BOX2D_BUILD_TESTBED OFF CACHE BOOL "" FORCE)
 set(BOX2D_BUILD_UNIT_TESTS OFF CACHE BOOL "" FORCE)
 set(BOX2D_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# Box2D 2.4.1 declares a pre-3.10 minimum. Apply this project's supported
+# baseline to the dependency without editing its fetched source.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.21)
 FetchContent_Declare(
     Box2D
     GIT_REPOSITORY https://github.com/erincatto/box2d.git
@@ -106,6 +109,7 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(Box2D)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 FetchContent_Declare(
     miniaudio
