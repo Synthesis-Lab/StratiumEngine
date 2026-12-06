@@ -16,6 +16,7 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
 - **Editör runtime temeli:** isimli entity'ler, sürümlü Transform/hiyerarşi ve kararlı mesh asset ID'leri, Engine Play/Pause, 2D/3D viewport çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
 - **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
+- **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
 
@@ -25,7 +26,7 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 - 2D/3D mesh asset ID'lerini Renderer kaynaklarıyla eşleyip sahne yükleme sonrası handle'ları yeniden kurmak.
 - Physics bileşenlerinin sahne formatında saklanıp saklanmayacağını ve desteklenmeyen verinin davranışını belirlemek.
-- Editor play mode için edit scene snapshot/restore yaklaşımını belirlemek.
+- Physics component'leri henüz SceneSerializer tarafından desteklenmediğinden, Physics sahneleri için snapshot/restore kapsamını tanımlamak.
 - Scene load/save, renderer kaynak sahipliği, resize/DPI ve World yaşam döngüsü için test kapsamını tamamlamak.
 
 ### 2. 2D ve 3D görsel iş akışını geliştirme

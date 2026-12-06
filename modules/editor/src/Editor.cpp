@@ -304,9 +304,15 @@ namespace Stratium::Editor {
         std::ifstream theme_file(theme_path);
         std::string theme;
         if (theme_file && std::getline(theme_file, theme)) {
-            m_light_theme = theme == "light";
+            if (theme == "light") {
+                m_theme_preference = ThemePreference::Light;
+            } else if (theme == "dark") {
+                m_theme_preference = ThemePreference::Dark;
+            } else {
+                m_theme_preference = ThemePreference::System;
+            }
         }
-        SetTheme(m_light_theme);
+        RefreshSystemTheme();
         m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
         if (!m_lua_available) {
             SetLastError("Could not initialize Lua tools: " +
@@ -373,6 +379,7 @@ namespace Stratium::Editor {
 
     void Editor::Draw()
     {
+        RefreshSystemTheme();
         DrawMenuBar();
         CanRenderScene();
         const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
@@ -513,7 +520,8 @@ namespace Stratium::Editor {
             return;
         }
         if (ImGui::BeginMenu("File")) {
-            const bool can_edit_scene = m_engine.IsPaused();
+            const bool can_edit_scene =
+                m_engine.IsPaused() && !m_play_session_active;
             if (ImGui::MenuItem("New Scene", nullptr, false, can_edit_scene)) {
                 m_show_new_scene_confirmation = true;
                 ImGui::OpenPopup("Create New Scene?");
@@ -537,12 +545,20 @@ namespace Stratium::Editor {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View")) {
-            bool light = m_light_theme;
-            if (ImGui::MenuItem("Dark Theme", nullptr, !light)) {
-                SetTheme(false);
+            if (ImGui::MenuItem(
+                    "Use Device Theme", nullptr,
+                    m_theme_preference == ThemePreference::System)) {
+                SetTheme(ThemePreference::System);
             }
-            if (ImGui::MenuItem("Light Theme", nullptr, light)) {
-                SetTheme(true);
+            if (ImGui::MenuItem(
+                    "Dark Theme", nullptr,
+                    m_theme_preference == ThemePreference::Dark)) {
+                SetTheme(ThemePreference::Dark);
+            }
+            if (ImGui::MenuItem(
+                    "Light Theme", nullptr,
+                    m_theme_preference == ThemePreference::Light)) {
+                SetTheme(ThemePreference::Light);
             }
             ImGui::EndMenu();
         }
@@ -633,16 +649,26 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Toolbar");
         const bool paused = m_engine.IsPaused();
-        if (ImGui::Button(paused ? "Play" : "Pause")) {
-            if (!m_engine.SetPaused(!paused)) {
-                SetLastError("Could not change simulation state: " +
-                             m_engine.GetLastError());
-            } else {
-                PushOutput(paused ? "Simulation started." : "Simulation paused.");
+        if (!m_play_session_active) {
+            if (ImGui::Button("Play")) {
+                StartPlaySession();
+            }
+        } else {
+            if (ImGui::Button(paused ? "Resume" : "Pause")) {
+                if (!m_engine.SetPaused(!paused)) {
+                    SetLastError("Could not change simulation state: " +
+                                 m_engine.GetLastError());
+                } else {
+                    PushOutput(paused ? "Simulation resumed." : "Simulation paused.");
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Stop")) {
+                StopPlaySession();
             }
         }
         ImGui::SameLine();
-        ImGui::BeginDisabled(!paused);
+        ImGui::BeginDisabled(!paused || m_play_session_active);
         if (ImGui::Button("Save")) {
             SaveScene();
         }
@@ -675,9 +701,11 @@ namespace Stratium::Editor {
             m_scene_mode = mode == 0 ? SceneMode::TwoD : SceneMode::ThreeD;
         }
         ImGui::SetNextItemWidth(260.0f);
+        ImGui::BeginDisabled(m_play_session_active);
         ImGui::InputText(
             "Scene Path (project-relative)",
             m_scene_path.data(), m_scene_path.size());
+        ImGui::EndDisabled();
         ImGui::End();
     }
 
@@ -1850,10 +1878,16 @@ namespace Stratium::Editor {
         ImGui::End();
     }
 
-    void Editor::SetTheme(bool light)
+    void Editor::SetTheme(ThemePreference preference)
     {
+        m_theme_preference = preference;
+        const auto system_theme = SDL_GetSystemTheme();
+        const bool light = preference == ThemePreference::Light ||
+            (preference == ThemePreference::System &&
+             system_theme == SDL_SYSTEM_THEME_LIGHT);
         m_light_theme = light;
         ApplyTheme(light);
+        m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(
             light ? glm::vec4{0.91f, 0.92f, 0.94f, 1.0f}
                   : glm::vec4{0.085f, 0.097f, 0.12f, 1.0f});
@@ -1863,12 +1897,108 @@ namespace Stratium::Editor {
             SetLastError("Could not save editor theme preference: " + path.string());
             return;
         }
-        theme_file << (light ? "light\n" : "dark\n");
+        switch (preference) {
+        case ThemePreference::System:
+            theme_file << "system\n";
+            break;
+        case ThemePreference::Dark:
+            theme_file << "dark\n";
+            break;
+        case ThemePreference::Light:
+            theme_file << "light\n";
+            break;
+        }
         if (!theme_file) {
             SetLastError("Could not write editor theme preference: " + path.string());
             return;
         }
         m_last_error.clear();
+    }
+
+    void Editor::RefreshSystemTheme()
+    {
+        const auto system_theme = SDL_GetSystemTheme();
+        const bool light = m_theme_preference == ThemePreference::Light ||
+            (m_theme_preference == ThemePreference::System &&
+             system_theme == SDL_SYSTEM_THEME_LIGHT);
+        if (m_theme_initialized && light == m_light_theme) {
+            return;
+        }
+        m_light_theme = light;
+        ApplyTheme(light);
+        m_theme_initialized = true;
+        m_engine.GetRenderer().SetClearColor(
+            light ? glm::vec4{0.91f, 0.92f, 0.94f, 1.0f}
+                  : glm::vec4{0.085f, 0.097f, 0.12f, 1.0f});
+    }
+
+    bool Editor::StartPlaySession()
+    {
+        if (m_play_session_active || !m_engine.IsPaused()) {
+            SetLastError(
+                "The editor can only start Play mode from a paused edit scene.");
+            return false;
+        }
+        std::string error;
+        if (!SceneSerializer::Serialize(
+                m_engine.GetWorld(), m_play_snapshot, error)) {
+            SetLastError(
+                "Play mode is unavailable because the current scene cannot be "
+                "snapshotted: " + error);
+            return false;
+        }
+        m_play_saved_dirty = m_dirty;
+        m_play_saved_scene_mode = m_scene_mode;
+        if (!m_engine.SetPaused(false)) {
+            m_play_snapshot.clear();
+            SetLastError(
+                "Could not start Play mode: " + m_engine.GetLastError());
+            return false;
+        }
+        m_play_session_active = true;
+        PushOutput("Play mode started; Stop will restore the edit scene.");
+        m_last_error.clear();
+        return true;
+    }
+
+    bool Editor::StopPlaySession()
+    {
+        if (!m_play_session_active) {
+            return true;
+        }
+        if (!m_engine.SetPaused(true)) {
+            SetLastError(
+                "Could not pause Play mode before restoring the edit scene: " +
+                m_engine.GetLastError());
+            return false;
+        }
+        std::string error;
+        if (!SceneSerializer::Deserialize(
+                m_engine.GetWorld(), m_play_snapshot, error)) {
+            SetLastError(
+                "Play mode stopped, but the edit scene snapshot could not be "
+                "restored: " + error);
+            return false;
+        }
+        m_play_snapshot.clear();
+        m_play_session_active = false;
+        m_dirty = m_play_saved_dirty;
+        m_scene_mode = m_play_saved_scene_mode;
+        ResolveBuiltInMeshes();
+        m_sprite_resolution_pending = true;
+        m_script_engine.Shutdown();
+        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        const auto entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
+        m_selected_entity = entities.empty() ? ECS::Entity{} : entities.front();
+        if (!m_lua_available) {
+            SetLastError(
+                "Edit scene restored, but Lua tools could not be reinitialized: " +
+                m_script_engine.GetLastError());
+            return false;
+        }
+        PushOutput("Play mode stopped; edit scene restored.");
+        m_last_error.clear();
+        return true;
     }
 
     bool Editor::OpenInVSCode(const std::filesystem::path& path)
@@ -2445,8 +2575,8 @@ namespace Stratium::Editor {
 
     bool Editor::LoadScene(const std::filesystem::path& path)
     {
-        if (!m_engine.IsPaused()) {
-            SetLastError("Pause simulation before loading a scene.");
+        if (!m_engine.IsPaused() || m_play_session_active) {
+            SetLastError("Stop Play mode before loading a scene.");
             return false;
         }
         std::string error;
@@ -2503,8 +2633,8 @@ namespace Stratium::Editor {
 
     bool Editor::SaveScene()
     {
-        if (!m_engine.IsPaused()) {
-            SetLastError("Pause simulation before saving the scene.");
+        if (!m_engine.IsPaused() || m_play_session_active) {
+            SetLastError("Stop Play mode before saving the edit scene.");
             return false;
         }
         std::string error;

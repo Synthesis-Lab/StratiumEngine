@@ -16,6 +16,7 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **Initial scripting infrastructure:** LuaJIT/Lua 5.4 runtime selection through sol2, basic World/Transform bindings, and restricted standard-library access.
 - **Editor runtime foundation:** named entities, versioned Transform/hierarchy scenes and stable mesh asset IDs, Engine Play/Pause, 2D/3D viewport rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
 - **Initial editor slice:** a separate `modules/editor` Dear ImGui target with dockable panels, dark/light themes, ECS hierarchy/Transform editing, interactive 2D/3D scene view, scene load/save, Play/Pause, and a Lua console.
+- **Editor workflow:** device-theme following and edit-scene snapshot/restore when entering and stopping Play mode.
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
 
@@ -25,7 +26,7 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 - Resolve stable 2D/3D mesh asset IDs to Renderer resources and restore handles after scene loading.
 - Decide whether Physics components are persisted and define behavior for unsupported data.
-- Define edit-scene snapshot/restore for editor Play mode.
+- Define snapshot/restore support for Physics scenes, which are not yet supported by SceneSerializer.
 - Complete tests for scene persistence, renderer resource ownership, resize/DPI, and World lifecycle.
 
 ### 2. Improve 2D and 3D visual workflows

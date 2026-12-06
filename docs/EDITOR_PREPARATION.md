@@ -4,7 +4,7 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 
 ## Mevcut editör işlevleri
 
-- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri; koyu/açık tema ve panel düzeni kullanıcı tercihleri dizinine yazılır.
+- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri; koyu/açık/cihaz teması seçimi ve panel düzeni kullanıcı tercihleri dizinine yazılır. Cihaz teması değişikliği çalışırken izlenir.
 - ECS entity oluşturma/silme/seçme, isim, parent, Transform ve desteklenen mesh render bileşenlerinin düzenlenmesi.
 - Hierarchy üzerinde sağ tık veya `Ctrl+D` ile entity kopyalama; `Delete` ile seçili entity'yi silme. Transform ve desteklenen 2D/3D render bileşenleri kopyalanır; fizik gövdeli entity'ler kayıpsız kopyalama desteklenene kadar reddedilir.
 - Kaydedilmemiş değişikliklerle sahne oluşturma/yükleme seçildiğinde kaydetme, değişiklikleri atma veya iptal seçenekleri sunulur. Simülasyon çalışırken sahne kaydetme/yükleme ve yeni sahne oluşturma engellenir.
@@ -16,7 +16,7 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 - Sahne yolları proje köküne göreli `.stratium` dosyalarıdır. `scenes` dizinindeki kayıtlı sahneler Content Browser'da listelenir; sahne açma, kaydetme ve yeni benzersiz sahne oluşturma proje başlangıç sahnesi ayarını günceller. Kaydetme eksik dizinleri oluşturur ve scene dosyasını atomik yazar.
 - `AssetManager::Write()` root içinde varlık dosyalarını atomik olarak kaydeder. Content Browser **Create Lua Script** ile `assets` altında dosya oluşturup VS Code'da açar; seçili `.lua` dosyası **Run Selected Lua** ile, simülasyon duraklatılmışken ve 1 MiB sınırıyla çalıştırılır.
 - `assets/StratiumIcon.png` SDL pencere ikonunda, aynı görselden üretilen ICO ise Windows uygulama kaynağında kullanılır.
-- 2D/3D kamera projeksiyonlu sahne görünümü, Ctrl+S/Ctrl+O ile kaydetme/yükleme ve Engine Play/Pause.
+- 2D/3D kamera projeksiyonlu sahne görünümü, Ctrl+S/Ctrl+O ile kaydetme/yükleme ve Play/Pause/Stop. Play başlangıcında edit sahnesi snapshot alınır; Stop simülasyonu durdurup sahne durumunu geri yükler.
 - Seçili varlığı F ile kadraja alma; 2D orta-tuş sürüklemeli pan/tekerlek zoom; 3D sağ-tuş orbit, orta-tuş pan ve tekerlek zoom.
 - Lua konsolu ve seçili Lua asset'ini çalıştırma, mevcut `ScriptEngine` World API'sini kullanır. Lua çalıştırma simülasyon duraklatılmışken yapılır; scriptler henüz scene component/lifecycle değildir.
 - Event/renderer/UI, ayrı editor modülündedir; runtime Dear ImGui'ye bağlanmaz.
@@ -40,8 +40,7 @@ SceneSerializer v3 entity adlarını, local Transform'ları, parent ilişkilerin
 1. Dahili primitive kataloğunun ötesinde asset import/metadata ve asset ID -> GPU mesh çözümlemesini eklemek.
 2. Viewport seçimi merkez-nokta tabanlıdır; 3D yerleştirme zemin düzlemine yapılır. Gelişmiş hit-test, düzlem/eksen kısıtları ve viewport otomasyonunu geliştirmek.
 3. Physics component kalıcılığı ve tüm ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek. Physics ve özel component içeren sahneler mevcut serializer tarafından reddedilir.
-4. Play mode için edit scene snapshot/restore; şu an Play/Pause yalnızca engine simülasyonunu durdurup başlatır, runtime değişiklikleri geri alınmaz.
-5. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
-6. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
+4. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
+5. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
 
-Asset persistence şu an dosya tabanlı yazma ve proje-asset köküne kısıtlı yollardır; metadata/GUID kataloğu, import pipeline ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon, Physics component kalıcılığı ve Lua scene lifecycle da kapsam dışıdır.
+Play snapshot'ları mevcut SceneSerializer kapsamındadır; Physics veya özel component içeren sahnelerde Play başlatılmaz ve desteklenmeyen verinin hatası gösterilir. Asset persistence şu an dosya tabanlı yazma ve proje-asset köküne kısıtlı yollardır; metadata/GUID kataloğu, import pipeline ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon, Physics component kalıcılığı ve Lua scene lifecycle da kapsam dışıdır.

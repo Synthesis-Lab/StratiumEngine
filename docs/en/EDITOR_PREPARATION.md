@@ -4,7 +4,7 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 
 ## Current editor features
 
-- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; dark/light themes and panel layout are stored in the user preferences directory.
+- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; dark/light/device theme preference and panel layout are stored in the user preferences directory. Device theme changes are tracked while the editor runs.
 - Create/delete/select ECS entities; edit names, parents, Transforms, and supported mesh-render components.
 - Duplicate entities from the Hierarchy context menu or with `Ctrl+D`; press `Delete` to remove the selection. Transforms and supported 2D/3D render components are copied; entities with Physics bodies are rejected until safe Physics duplication is supported.
 - When creating or loading a scene with unsaved edits, choose to save, discard, or cancel. Saving/loading and creating scenes are disabled while simulation is running.
@@ -16,7 +16,7 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 - Scene paths are project-root-relative `.stratium` files. Saved scenes under `scenes` appear in the Content Browser; loading, saving, or creating a unique new scene updates the project's startup-scene setting. Saving creates missing directories and atomically writes the scene.
 - `AssetManager::Write()` atomically persists files inside the asset root. Use **Create Lua Script** in the Content Browser to create a file under `assets` and open it in VS Code; run the selected `.lua` through **Run Selected Lua** while simulation is paused (1 MiB limit).
 - `assets/StratiumIcon.png` is used for the SDL window icon, with an ICO generated from the same artwork embedded as the Windows application resource.
-- 2D/3D camera-projected scene view, Ctrl+S/Ctrl+O save/load, and Engine Play/Pause.
+- 2D/3D camera-projected scene view, Ctrl+S/Ctrl+O save/load, and Play/Pause/Stop. Play snapshots the edit scene; Stop pauses simulation and restores that snapshot.
 - Frame the selected entity with F; 2D middle-drag pan/wheel zoom; 3D right-drag orbit, middle-drag pan, and wheel zoom.
 - Lua console and selected Lua asset execution use the existing `ScriptEngine` World API. Lua execution is available while simulation is paused; scripts are not scene components and have no lifecycle yet.
 - Event, renderer, and UI integration live in a separate editor module; the runtime does not depend on Dear ImGui.
@@ -40,8 +40,7 @@ SceneSerializer v3 stores entity names, local Transforms, parent links, 2D/3D re
 1. Extend asset import/metadata and asset-ID-to-GPU-mesh resolution beyond the built-in primitive catalog.
 2. Viewport selection is center-point based and 3D placement targets the ground plane; improve hit testing, plane/axis constraints, and viewport automation.
 3. Define Physics persistence and suitable reflection/metadata for all ECS components. The current serializer rejects scenes with Physics or custom components.
-4. Add edit-scene snapshot/restore for Play mode; currently Play/Pause only pauses/resumes engine simulation and does not roll back runtime changes.
-5. Design Lua Script component lifecycle, script-file editing/hot reload, and safe deferred ECS changes.
-6. Run Debug/Release and CTest, plus 2D/3D renderer, Physics, and GUI smoke checks.
+4. Design Lua Script component lifecycle, script-file editing/hot reload, and safe deferred ECS changes.
+5. Run Debug/Release and CTest, plus 2D/3D renderer, Physics, and GUI smoke checks.
 
-Asset persistence currently provides file-based writes and project/asset-root-restricted paths; metadata/GUID catalogs, import pipelines, and hot reload remain future work. Batching, sprite sheets/animation, Physics component persistence, and Lua scene lifecycle are also out of scope for this increment.
+Play snapshots use the existing SceneSerializer; Play is rejected for scenes with Physics or custom components and reports the unsupported data. Asset persistence currently provides file-based writes and project/asset-root-restricted paths; metadata/GUID catalogs, import pipelines, and hot reload remain future work. Batching, sprite sheets/animation, Physics component persistence, and Lua scene lifecycle are also out of scope for this increment.

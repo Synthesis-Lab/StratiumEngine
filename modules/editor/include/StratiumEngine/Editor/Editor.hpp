@@ -32,6 +32,12 @@ namespace Stratium::Editor {
             Scale
         };
 
+        enum class ThemePreference {
+            System,
+            Dark,
+            Light
+        };
+
         Editor(Engine& engine, std::filesystem::path preferences_directory);
         ~Editor();
 
@@ -57,7 +63,10 @@ namespace Stratium::Editor {
         void DrawContentBrowser();
         void DrawLuaConsole();
         void DrawOutput();
-        void SetTheme(bool light);
+        void SetTheme(ThemePreference preference);
+        void RefreshSystemTheme();
+        bool StartPlaySession();
+        bool StopPlaySession();
         bool OpenInVSCode(const std::filesystem::path& path);
         void DuplicateSelectedEntity();
         void CreateLuaScriptAsset();
@@ -100,6 +109,7 @@ namespace Stratium::Editor {
         std::string m_pending_scene_path;
         std::string m_asset_browser_error;
         std::vector<std::string> m_scene_asset_diagnostics;
+        std::string m_play_snapshot;
         std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
         ECS::Entity m_selected_entity;
         ECS::Entity m_entity_to_delete;
@@ -119,6 +129,9 @@ namespace Stratium::Editor {
         float m_3d_distance = 8.0f;
         bool m_dirty = false;
         bool m_light_theme = false;
+        bool m_theme_initialized = false;
+        bool m_play_session_active = false;
+        bool m_play_saved_dirty = false;
         bool m_show_new_scene_confirmation = false;
         bool m_show_load_scene_confirmation = false;
         bool m_layout_initialized = false;
@@ -126,6 +139,8 @@ namespace Stratium::Editor {
         bool m_snap_enabled = false;
         bool m_sprite_resolution_pending = false;
         bool m_transform_dragging = false;
+        ThemePreference m_theme_preference = ThemePreference::System;
+        SceneMode m_play_saved_scene_mode = SceneMode::TwoD;
         int m_transform_drag_axis = -1;
         TransformTool m_transform_tool = TransformTool::Translate;
         glm::vec3 m_transform_drag_start_position{0.0f};
