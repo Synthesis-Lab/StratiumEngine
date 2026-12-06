@@ -5,6 +5,7 @@
 namespace Stratium {
 
     class World;
+    class SceneSerializer;
 
     class RigidBody2D {
     public:
@@ -13,6 +14,7 @@ namespace Stratium {
 
     private:
         friend class World;
+        friend class SceneSerializer;
 
         Physics::Body2DSettings m_settings;
         Physics::Body2DHandle m_handle;

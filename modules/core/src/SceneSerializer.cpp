@@ -42,12 +42,80 @@ namespace Stratium {
             bool mesh_2d_visible = true;
             std::string texture_2d_asset_id;
             glm::vec4 sprite_tint{1.0f};
+            bool has_rigid_body = false;
+            Physics::BodySettings rigid_body;
+            bool has_rigid_body_2d = false;
+            Physics::Body2DSettings rigid_body_2d;
         };
 
         bool IsFinite(const glm::vec3& value)
         {
             return std::isfinite(value.x) && std::isfinite(value.y) &&
                    std::isfinite(value.z);
+        }
+
+        bool IsFinite(const glm::vec2& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y);
+        }
+
+        bool IsValid(const Physics::BodySettings& settings)
+        {
+            if (settings.shape != Physics::ShapeType::Box &&
+                settings.shape != Physics::ShapeType::Sphere) {
+                return false;
+            }
+            if (settings.motion != Physics::BodyMotion::Static &&
+                settings.motion != Physics::BodyMotion::Kinematic &&
+                settings.motion != Physics::BodyMotion::Dynamic) {
+                return false;
+            }
+            if (!std::isfinite(settings.friction) || settings.friction < 0.0f ||
+                !std::isfinite(settings.restitution) ||
+                settings.restitution < 0.0f || settings.restitution > 1.0f ||
+                !std::isfinite(settings.radius) ||
+                !std::isfinite(settings.mass) ||
+                !IsFinite(settings.half_extents) ||
+                (settings.motion == Physics::BodyMotion::Dynamic &&
+                 (!std::isfinite(settings.mass) || settings.mass <= 0.0f))) {
+                return false;
+            }
+            return settings.shape == Physics::ShapeType::Box
+                ? IsFinite(settings.half_extents) &&
+                      settings.half_extents.x > 0.0f &&
+                      settings.half_extents.y > 0.0f &&
+                      settings.half_extents.z > 0.0f
+                : std::isfinite(settings.radius) && settings.radius > 0.0f;
+        }
+
+        bool IsValid(const Physics::Body2DSettings& settings)
+        {
+            if (settings.shape != Physics::Shape2DType::Box &&
+                settings.shape != Physics::Shape2DType::Circle) {
+                return false;
+            }
+            if (settings.motion != Physics::Body2DMotion::Static &&
+                settings.motion != Physics::Body2DMotion::Kinematic &&
+                settings.motion != Physics::Body2DMotion::Dynamic) {
+                return false;
+            }
+            if (!std::isfinite(settings.density) || settings.density < 0.0f ||
+                !std::isfinite(settings.friction) || settings.friction < 0.0f ||
+                !std::isfinite(settings.restitution) ||
+                settings.restitution < 0.0f || settings.restitution > 1.0f ||
+                !std::isfinite(settings.gravity_scale) ||
+                settings.gravity_scale < 0.0f ||
+                !std::isfinite(settings.radius) ||
+                !IsFinite(settings.half_extents) ||
+                (settings.motion == Physics::Body2DMotion::Dynamic &&
+                 settings.density <= 0.0f)) {
+                return false;
+            }
+            return settings.shape == Physics::Shape2DType::Box
+                ? IsFinite(settings.half_extents) &&
+                      settings.half_extents.x > 0.0f &&
+                      settings.half_extents.y > 0.0f
+                : std::isfinite(settings.radius) && settings.radius > 0.0f;
         }
 
     } // namespace
@@ -79,7 +147,7 @@ namespace Stratium {
             static_cast<std::size_t>(
                 registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0);
         if (registry.ActiveComponentPoolCount() > known_active_pool_count) {
-            error = "Scene version 3 cannot serialize custom ECS component types.";
+            error = "Scene version 4 cannot serialize custom ECS component types.";
             return false;
         }
         std::unordered_map<std::uint32_t, std::uint32_t> scene_ids;
@@ -93,15 +161,9 @@ namespace Stratium {
         for (const auto entity : entities) {
             const auto* transform = world.TryGetTransform(entity);
             if (!transform) {
-                error = "Scene version 3 requires every entity to have a Transform.";
+                error = "Scene version 4 requires every entity to have a Transform.";
                 return false;
             }
-            if (registry.Has<RigidBody>(entity) ||
-                registry.Has<RigidBody2D>(entity)) {
-                error = "Scene version 3 cannot serialize Physics body settings or runtime state.";
-                return false;
-            }
-
             SerializedEntity record;
             record.name = std::string{world.GetEntityName(entity)};
             if (record.name.empty()) {
@@ -129,6 +191,26 @@ namespace Stratium {
                 record.mesh_2d_visible = mesh_2d->visible;
                 record.texture_2d_asset_id = mesh_2d->texture_asset_id;
                 record.sprite_tint = mesh_2d->tint;
+            }
+            if (const auto* rigid_body = registry.TryGet<RigidBody>(entity)) {
+                record.has_rigid_body = true;
+                record.rigid_body = rigid_body->GetSettings();
+                if (!IsValid(record.rigid_body)) {
+                    error = "Scene contains invalid 3D Physics body settings.";
+                    return false;
+                }
+            }
+            if (const auto* rigid_body_2d = registry.TryGet<RigidBody2D>(entity)) {
+                record.has_rigid_body_2d = true;
+                record.rigid_body_2d = rigid_body_2d->GetSettings();
+                if (!IsValid(record.rigid_body_2d)) {
+                    error = "Scene contains invalid 2D Physics body settings.";
+                    return false;
+                }
+            }
+            if (record.has_rigid_body && record.has_rigid_body_2d) {
+                error = "An entity cannot have both 2D and 3D Physics bodies.";
+                return false;
             }
             const auto parent = transform->GetParent();
             if (parent) {
@@ -180,7 +262,29 @@ namespace Stratium {
                    << record.mesh_2d_layer << ' ' << record.mesh_2d_visible << ' '
                    << std::quoted(record.texture_2d_asset_id) << ' '
                    << record.sprite_tint.r << ' ' << record.sprite_tint.g << ' '
-                   << record.sprite_tint.b << ' ' << record.sprite_tint.a << '\n';
+                   << record.sprite_tint.b << ' ' << record.sprite_tint.a << ' '
+                   << record.has_rigid_body;
+            if (record.has_rigid_body) {
+                const auto& body = record.rigid_body;
+                stream << ' ' << static_cast<unsigned int>(body.shape)
+                       << ' ' << static_cast<unsigned int>(body.motion)
+                       << ' ' << body.half_extents.x << ' '
+                       << body.half_extents.y << ' ' << body.half_extents.z
+                       << ' ' << body.radius << ' ' << body.mass << ' '
+                       << body.friction << ' ' << body.restitution;
+            }
+            stream << ' ' << record.has_rigid_body_2d;
+            if (record.has_rigid_body_2d) {
+                const auto& body = record.rigid_body_2d;
+                stream << ' ' << static_cast<unsigned int>(body.shape)
+                       << ' ' << static_cast<unsigned int>(body.motion)
+                       << ' ' << body.half_extents.x << ' '
+                       << body.half_extents.y << ' ' << body.radius << ' '
+                       << body.density << ' ' << body.friction << ' '
+                       << body.restitution << ' ' << body.gravity_scale << ' '
+                       << body.fixed_rotation;
+            }
+            stream << '\n';
         }
         if (!stream) {
             error = "Failed to serialize scene data.";
@@ -218,7 +322,8 @@ namespace Stratium {
             error = "Scene header is missing or invalid.";
             return false;
         }
-        if (version != 1 && version != 2 && version != CurrentVersion) {
+        if (version != 1 && version != 2 && version != 3 &&
+            version != CurrentVersion) {
             error = "Unsupported scene format version: " + std::to_string(version);
             return false;
         }
@@ -258,6 +363,65 @@ namespace Stratium {
                     record.sprite_tint.b >> record.sprite_tint.a)) {
                 error = "Scene contains malformed 2D sprite settings.";
                 return false;
+            }
+            if (version >= 4) {
+                unsigned int shape = 0;
+                unsigned int motion = 0;
+                if (!(stream >> record.has_rigid_body)) {
+                    error = "Scene contains malformed 3D Physics component data.";
+                    return false;
+                }
+                if (record.has_rigid_body) {
+                    auto& body = record.rigid_body;
+                    if (!(stream >> shape >> motion >>
+                            body.half_extents.x >> body.half_extents.y >>
+                            body.half_extents.z >> body.radius >> body.mass >>
+                            body.friction >> body.restitution)) {
+                        error = "Scene contains malformed 3D Physics body settings.";
+                        return false;
+                    }
+                    if (shape > static_cast<unsigned int>(Physics::ShapeType::Sphere) ||
+                        motion > static_cast<unsigned int>(Physics::BodyMotion::Dynamic)) {
+                        error = "Scene contains unsupported 3D Physics enum values.";
+                        return false;
+                    }
+                    body.shape = static_cast<Physics::ShapeType>(shape);
+                    body.motion = static_cast<Physics::BodyMotion>(motion);
+                    if (!IsValid(body)) {
+                        error = "Scene contains invalid 3D Physics body settings.";
+                        return false;
+                    }
+                }
+                if (!(stream >> record.has_rigid_body_2d)) {
+                    error = "Scene contains malformed 2D Physics component data.";
+                    return false;
+                }
+                if (record.has_rigid_body_2d) {
+                    auto& body = record.rigid_body_2d;
+                    if (!(stream >> shape >> motion >>
+                            body.half_extents.x >> body.half_extents.y >>
+                            body.radius >> body.density >> body.friction >>
+                            body.restitution >> body.gravity_scale >>
+                            body.fixed_rotation)) {
+                        error = "Scene contains malformed 2D Physics body settings.";
+                        return false;
+                    }
+                    if (shape > static_cast<unsigned int>(Physics::Shape2DType::Circle) ||
+                        motion > static_cast<unsigned int>(Physics::Body2DMotion::Dynamic)) {
+                        error = "Scene contains unsupported 2D Physics enum values.";
+                        return false;
+                    }
+                    body.shape = static_cast<Physics::Shape2DType>(shape);
+                    body.motion = static_cast<Physics::Body2DMotion>(motion);
+                    if (!IsValid(body)) {
+                        error = "Scene contains invalid 2D Physics body settings.";
+                        return false;
+                    }
+                }
+                if (record.has_rigid_body && record.has_rigid_body_2d) {
+                    error = "An entity cannot have both 2D and 3D Physics bodies.";
+                    return false;
+                }
             }
             ids_seen[id] = true;
             records[id] = std::move(record);
@@ -318,6 +482,8 @@ namespace Stratium {
         }
 
         World staging_world;
+        staging_world.m_physics = world.m_physics;
+        staging_world.m_physics_2d = world.m_physics_2d;
         std::vector<ECS::Entity> loaded_entities;
         loaded_entities.reserve(entity_count);
         try {
@@ -345,6 +511,16 @@ namespace Stratium {
                             record.texture_2d_asset_id,
                             record.sprite_tint});
                 }
+                if (record.has_rigid_body) {
+                    auto& rigid_body =
+                        staging_world.GetRegistry().Emplace<RigidBody>(entity);
+                    rigid_body.m_settings = record.rigid_body;
+                }
+                if (record.has_rigid_body_2d) {
+                    auto& rigid_body =
+                        staging_world.GetRegistry().Emplace<RigidBody2D>(entity);
+                    rigid_body.m_settings = record.rigid_body_2d;
+                }
                 loaded_entities.push_back(entity);
             }
         } catch (const std::exception& exception) {
@@ -366,11 +542,38 @@ namespace Stratium {
                 staging_world.GetLastError();
             return false;
         }
+        bool physics_bodies_created = true;
+        for (std::size_t index = 0; index < records.size(); ++index) {
+            const auto entity = loaded_entities[index];
+            if (auto* rigid_body =
+                    staging_world.GetRegistry().TryGet<RigidBody>(entity);
+                rigid_body && staging_world.m_physics &&
+                !staging_world.CreatePhysicsBody(entity, *rigid_body)) {
+                error = "Could not restore 3D Physics body: " +
+                    staging_world.GetLastError();
+                physics_bodies_created = false;
+                break;
+            }
+            if (auto* rigid_body =
+                    staging_world.GetRegistry().TryGet<RigidBody2D>(entity);
+                rigid_body && staging_world.m_physics_2d &&
+                !staging_world.CreatePhysics2DBody(entity, *rigid_body)) {
+                error = "Could not restore 2D Physics body: " +
+                    staging_world.GetLastError();
+                physics_bodies_created = false;
+                break;
+            }
+        }
+        if (!physics_bodies_created) {
+            return false;
+        }
         if (!world.Clear()) {
             error = "Could not replace the current World: " + world.GetLastError();
             return false;
         }
         world.GetRegistry() = std::move(staging_world.GetRegistry());
+        staging_world.m_physics = nullptr;
+        staging_world.m_physics_2d = nullptr;
         error.clear();
         return true;
     }

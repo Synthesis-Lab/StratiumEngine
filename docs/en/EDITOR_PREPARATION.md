@@ -31,16 +31,16 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 
 ## Scene persistence v3
 
-SceneSerializer v3 stores entity names, local Transforms, parent links, 2D/3D renderable asset IDs, visibility, and 2D layer values; it also stores 2D sprite asset paths and tints. GPU handles are process-local and are not written to disk. The editor resolves supported built-in primitive IDs to new GPU meshes; other IDs are reported in the asset diagnostics and are not drawn. v1/v2 scenes remain readable.
+SceneSerializer v4 stores entity names, local Transforms, parent links, 2D/3D renderable asset IDs, visibility/layer values, 2D sprite paths/tints, and 2D/3D Physics shape, motion, collider, and material settings. Runtime Physics handles and velocities are not persisted; bodies are recreated from the loaded Transforms. GPU handles are not written to disk. v1-v3 scenes remain readable.
 
-`RigidBody`, `RigidBody2D`, and custom ECS component pools are still unsupported; serialization reports these rather than silently dropping data. Physics persistence is out of scope for the first editor phase. Deserialization parses and validates input and prepares a replacement World in a staging Registry before replacing the current World. Having 2D/3D asset references in a scene does not mean the engine automatically resolves them through an asset catalog or Renderer.
+Physics bodies require root Transforms. Deserialization validates input and builds Physics bodies in a staging World before replacing the current World; invalid scenes preserve existing ECS entities and Physics bodies. Physics settings serialize, but custom ECS component pools remain unsupported and are reported as errors.
 
 ## Limitations and next gates
 
 1. Extend asset import/metadata and asset-ID-to-GPU-mesh resolution beyond the built-in primitive catalog.
 2. Viewport selection is center-point based and 3D placement targets the ground plane; improve hit testing, plane/axis constraints, and viewport automation.
-3. Define Physics persistence and suitable reflection/metadata for all ECS components. The current serializer rejects scenes with Physics or custom components.
+3. Define a suitable reflection/metadata contract for custom ECS components; the current serializer rejects these component pools.
 4. Design Lua Script component lifecycle, script-file editing/hot reload, and safe deferred ECS changes.
 5. Run Debug/Release and CTest, plus 2D/3D renderer, Physics, and GUI smoke checks.
 
-Play snapshots use the existing SceneSerializer; Play is rejected for scenes with Physics or custom components and reports the unsupported data. Asset persistence currently provides file-based writes and project/asset-root-restricted paths; metadata/GUID catalogs, import pipelines, and hot reload remain future work. Batching, sprite sheets/animation, Physics component persistence, and Lua scene lifecycle are also out of scope for this increment.
+Play snapshots use SceneSerializer, including Physics settings; Play is rejected for scenes with custom ECS components and reports the unsupported data. Physics velocities are not stored in scene files. Asset persistence currently provides file-based writes and project/asset-root-restricted paths; metadata/GUID catalogs, import pipelines, and hot reload remain future work. Batching, sprite sheets/animation, and Lua scene lifecycle are also out of scope for this increment.

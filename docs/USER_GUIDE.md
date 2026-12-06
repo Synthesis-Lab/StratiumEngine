@@ -189,7 +189,7 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture ve PNG yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler; texture'sız mesh'ler beyaz fallback texture ile çizilir. `MeshRender2D` içindeki `TextureHandle` GPU kaynağını, `texture_asset_id` ise yeniden yükleme ve kalıcılık için assets köküne göreli yolu taşır. SceneSerializer v3 asset yolunu ve tint'i kaydeder, GPU handle'larını kaydetmez; v1/v2 sahneleri de yüklenebilir.
+2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture ve PNG yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler; texture'sız mesh'ler beyaz fallback texture ile çizilir. `MeshRender2D` içindeki `TextureHandle` GPU kaynağını, `texture_asset_id` ise yeniden yükleme ve kalıcılık için assets köküne göreli yolu taşır. SceneSerializer v4 asset yolunu, tint'i ve Physics body ayarlarını kaydeder, GPU handle'larını ve simülasyon hızlarını kaydetmez; v1-v3 sahneleri de yüklenebilir.
 
 Editörde Content Browser'dan `assets` altındaki bir PNG'yi seçip **Create Sprite from Selected PNG** düğmesine basın. Texture `AssetManager` üzerinden yüklenir, GPU kaynağı editör boyunca önbelleğe alınır ve yeni 2D Quad'a atanır. Inspector'dan layer ve tint düzenlenebilir. Destek şu an PNG ve temel statik sprite çizimiyle sınırlıdır; sprite sheet/animasyon, batching ve diğer görsel formatları için importer yoktur.
 
@@ -317,7 +317,7 @@ Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedil
 
 `Write(relative_path, content)` varlığı assets root altına atomik olarak kaydeder; geçersiz/root dışına çıkan yollar reddedilir ve daha önce cache'e alınmış aynı varlığın içeriği mevcut handle'lar korunarak yenilenir. Bu API, AssetManager'ın serialize edilmiş ECS/Renderer nesnelerini değil dosya tabanlı asset içeriğini kalıcılaştırır.
 
-`SceneSerializer` v3 isimleri, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını, kararlı `asset_id` referanslarını ve 2D sprite yolu/tint'ini kaydeder. GPU handle'ları dosyaya yazılmaz; sahne yüklendikten sonra uygulama asset ID'lerini Renderer kaynaklarına çözümlemelidir. Her entity Transform taşımalıdır. v1/v2 dosyaları okunabilir. Physics body'leri ve özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
+`SceneSerializer` v4 entity adlarını, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını, kararlı `asset_id` referanslarını, 2D sprite yolu/tint'ini ve 2D/3D Physics collider/motion/malzeme ayarlarını kaydeder. Runtime handle'ları ve Physics hızları process-local/çalışma zamanı verileridir, saklanmaz; yükleme body'leri Transform'dan yeniden oluşturur. Physics body'leri Transform hiyerarşisinin kökünde olmalıdır. Her entity Transform taşımalıdır; v1-v3 dosyaları okunabilir. Özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
 
 ## 11. Lua scripting
 

@@ -26,10 +26,17 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
     @ONLY
 )
+set_source_files_properties(
+    "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
+    PROPERTIES OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.ico"
+)
 
 add_executable(StratiumEngine.Editor
     app/EditorApp.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
+)
+set_property(TARGET StratiumEngine.Editor APPEND PROPERTY LINK_DEPENDS
+    "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.png"
 )
 target_link_libraries(StratiumEngine.Editor PRIVATE
     Stratium::Editor

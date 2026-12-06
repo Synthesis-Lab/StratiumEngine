@@ -31,16 +31,16 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 
 ## Sahne kaydı v3
 
-SceneSerializer v3 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük ve 2D layer değerlerini saklar; ayrıca 2D sprite asset yolu ve tint değerini kaydeder. GPU handle'ları process-local olduğundan dosyaya alınmaz. Editör desteklenen dahili primitive ID'lerini yeni GPU mesh'lerine çözümler; diğer ID'ler tanılama panelinde görünür ve çizilmez. v1/v2 sahneleri okunabilir.
+SceneSerializer v4 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük/layer ayarlarını, 2D sprite yol/tint'ini ve 2D/3D Physics shape, motion, collider ve material ayarlarını saklar. Runtime Physics handle ve hızları kaydedilmez; body'ler sahne yüklenince Transform'dan yeniden yaratılır. GPU handle'ları da dosyaya alınmaz. v1-v3 sahneleri okunabilir.
 
-`RigidBody`, `RigidBody2D` ve özel ECS component havuzları halen desteklenmez; kaydetme işlemi veriyi sessizce atmak yerine hata döndürür. Physics persistence ilk editör aşamasında kapsam dışıdır. Deserialize girdiyi parse edip doğrular ve replacement World'u staging Registry'de hazırladıktan sonra mevcut World'u değiştirir. Scene dosyasında 2D/3D asset referanslarının bulunması, asset kataloğu/Renderer çözümlemesinin motor tarafından otomatik yapıldığı anlamına gelmez.
+Physics body'leri root Transform gerektirir. Deserialize girdiyi doğrular, Physics body'lerini staging World'de kurar ve ancak başarılı olunca mevcut World'u değiştirir; hatalı sahne mevcut ECS ve Physics body'lerini korur. Physics component ayarları Serialize edilebilir, ancak özel ECS component havuzları desteklenmez ve hata olarak raporlanır.
 
 ## Sınırlamalar ve sonraki kapılar
 
 1. Dahili primitive kataloğunun ötesinde asset import/metadata ve asset ID -> GPU mesh çözümlemesini eklemek.
 2. Viewport seçimi merkez-nokta tabanlıdır; 3D yerleştirme zemin düzlemine yapılır. Gelişmiş hit-test, düzlem/eksen kısıtları ve viewport otomasyonunu geliştirmek.
-3. Physics component kalıcılığı ve tüm ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek. Physics ve özel component içeren sahneler mevcut serializer tarafından reddedilir.
+3. Özel ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek; bu havuzlar mevcut serializer tarafından reddedilir.
 4. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
 5. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
 
-Play snapshot'ları mevcut SceneSerializer kapsamındadır; Physics veya özel component içeren sahnelerde Play başlatılmaz ve desteklenmeyen verinin hatası gösterilir. Asset persistence şu an dosya tabanlı yazma ve proje-asset köküne kısıtlı yollardır; metadata/GUID kataloğu, import pipeline ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon, Physics component kalıcılığı ve Lua scene lifecycle da kapsam dışıdır.
+Play snapshot'ları Physics settings dahil SceneSerializer kapsamındadır; özel ECS component içeren sahnelerde Play başlatılmaz ve desteklenmeyen verinin hatası gösterilir. Physics hızları sahne dosyasında korunmaz. Asset persistence şu an dosya tabanlı yazma ve proje-asset köküne kısıtlı yollardır; metadata/GUID kataloğu, import pipeline ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon ve Lua scene lifecycle da kapsam dışıdır.

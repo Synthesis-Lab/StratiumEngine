@@ -25,8 +25,8 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 ### 1. Improve editor runtime and content contracts
 
 - Resolve stable 2D/3D mesh asset IDs to Renderer resources and restore handles after scene loading.
-- Decide whether Physics components are persisted and define behavior for unsupported data.
-- Define snapshot/restore support for Physics scenes, which are not yet supported by SceneSerializer.
+- Persist Physics collider/motion/material settings; separately evaluate whether runtime velocities need persistence.
+- Define a SceneSerializer reflection/metadata contract for custom ECS components.
 - Complete tests for scene persistence, renderer resource ownership, resize/DPI, and World lifecycle.
 
 ### 2. Improve 2D and 3D visual workflows

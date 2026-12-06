@@ -14,6 +14,8 @@
 
 namespace Stratium {
 
+    class SceneSerializer;
+
     namespace Physics {
         class PhysicsWorld;
     }
@@ -51,6 +53,8 @@ namespace Stratium {
         const ECS::Registry& GetRegistry() const noexcept;
 
     private:
+        friend class SceneSerializer;
+
         bool UpdateTransform(
             ECS::Entity entity,
             std::unordered_map<std::uint32_t, std::uint8_t>& visit_states);

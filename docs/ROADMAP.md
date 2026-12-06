@@ -25,8 +25,8 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 ### 1. Editör runtime ve içerik sözleşmelerini geliştirme
 
 - 2D/3D mesh asset ID'lerini Renderer kaynaklarıyla eşleyip sahne yükleme sonrası handle'ları yeniden kurmak.
-- Physics bileşenlerinin sahne formatında saklanıp saklanmayacağını ve desteklenmeyen verinin davranışını belirlemek.
-- Physics component'leri henüz SceneSerializer tarafından desteklenmediğinden, Physics sahneleri için snapshot/restore kapsamını tanımlamak.
+- Physics collider/motion/malzeme ayarlarını sahnede saklamak; runtime hızlarının kalıcılık gereksinimini ayrı değerlendirmek.
+- Özel ECS component'leri için SceneSerializer reflection/metadata sözleşmesini belirlemek.
 - Scene load/save, renderer kaynak sahipliği, resize/DPI ve World yaşam döngüsü için test kapsamını tamamlamak.
 
 ### 2. 2D ve 3D görsel iş akışını geliştirme

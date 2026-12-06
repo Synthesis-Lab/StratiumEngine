@@ -39,7 +39,7 @@ namespace {
         std::string error;
         Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
             "valid World should serialize");
-        Check(serialized.find("STRATIUM_SCENE 3") == 0,
+        Check(serialized.find("STRATIUM_SCENE 4") == 0,
             "scene file should contain the format identifier and version");
 
         Stratium::World target;
@@ -122,11 +122,9 @@ namespace {
         const auto physics_entity = physics_world.CreateEntity("Physics");
         physics_world.AddTransform(physics_entity);
         physics_world.GetRegistry().Emplace<Stratium::RigidBody2D>(physics_entity);
-        Check(!Stratium::SceneSerializer::Serialize(
+        Check(Stratium::SceneSerializer::Serialize(
                 physics_world, serialized, error),
-            "scene v3 must reject unsupported Physics components");
-        Check(error.find("Physics") != std::string::npos,
-            "unsupported Physics components should produce an explicit error");
+            "scene v4 should persist supported Physics component settings");
 
         Stratium::World custom_world;
         const auto custom_entity = custom_world.CreateEntity("Custom");
@@ -136,6 +134,176 @@ namespace {
             "unknown ECS component pools must not be silently omitted");
         Check(error.find("custom ECS") != std::string::npos,
             "unsupported custom components should produce an explicit error");
+    }
+
+    void TestPhysicsSettingsRoundTripAndTransactionalLoad()
+    {
+        Stratium::Physics::PhysicsWorld source_physics;
+        Stratium::Physics::PhysicsConfig physics_config;
+        physics_config.worker_threads = 1;
+        Check(source_physics.Initialize(physics_config),
+            "source 3D Physics world should initialize");
+        Stratium::Physics::Physics2DWorld source_physics_2d;
+        Check(source_physics_2d.Initialize(),
+            "source 2D Physics world should initialize");
+
+        Stratium::World source;
+        Check(source.AttachPhysicsWorld(source_physics),
+            "source World should attach to 3D Physics");
+        Check(source.AttachPhysics2DWorld(source_physics_2d),
+            "source World should attach to 2D Physics");
+        const auto entity_3d = source.CreateEntity("3D Body");
+        source.AddTransform(entity_3d).SetLocalPosition({2.0f, 4.0f, 6.0f});
+        Stratium::Physics::BodySettings settings_3d;
+        settings_3d.shape = Stratium::Physics::ShapeType::Sphere;
+        settings_3d.motion = Stratium::Physics::BodyMotion::Dynamic;
+        settings_3d.radius = 0.625f;
+        settings_3d.mass = 3.25f;
+        settings_3d.friction = 0.35f;
+        settings_3d.restitution = 0.45f;
+        Check(source.AddRigidBody(entity_3d, settings_3d) != nullptr,
+            "source World should create a configured 3D Physics body");
+        const auto source_handle_3d =
+            source.GetRegistry().Get<Stratium::RigidBody>(entity_3d).GetHandle();
+        Check(source_physics.SetLinearVelocity(source_handle_3d, {7.0f, 8.0f, 9.0f}),
+            "source 3D body should accept a runtime velocity");
+
+        const auto entity_2d = source.CreateEntity("2D Body");
+        source.AddTransform(entity_2d).SetLocalPosition({-3.0f, 5.0f, 0.0f});
+        Stratium::Physics::Body2DSettings settings_2d;
+        settings_2d.shape = Stratium::Physics::Shape2DType::Circle;
+        settings_2d.motion = Stratium::Physics::Body2DMotion::Dynamic;
+        settings_2d.radius = 1.375f;
+        settings_2d.density = 2.25f;
+        settings_2d.friction = 0.55f;
+        settings_2d.restitution = 0.65f;
+        settings_2d.gravity_scale = 0.75f;
+        settings_2d.fixed_rotation = true;
+        Check(source.AddRigidBody2D(entity_2d, settings_2d) != nullptr,
+            "source World should create a configured 2D Physics body");
+        const auto source_handle_2d =
+            source.GetRegistry().Get<Stratium::RigidBody2D>(entity_2d).GetHandle();
+        Check(source_physics_2d.SetLinearVelocity(source_handle_2d, {4.0f, 5.0f}),
+            "source 2D body should accept a runtime velocity");
+
+        std::string serialized;
+        std::string error;
+        Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
+            "3D and 2D Physics settings should serialize");
+        Check(serialized.find("STRATIUM_SCENE 4") == 0,
+            "Physics scenes should use scene format version 4");
+
+        Stratium::Physics::PhysicsWorld target_physics;
+        Check(target_physics.Initialize(physics_config),
+            "target 3D Physics world should initialize");
+        Stratium::Physics::Physics2DWorld target_physics_2d;
+        Check(target_physics_2d.Initialize(),
+            "target 2D Physics world should initialize");
+        Stratium::World target;
+        Check(target.AttachPhysicsWorld(target_physics),
+            "target World should attach to 3D Physics");
+        Check(target.AttachPhysics2DWorld(target_physics_2d),
+            "target World should attach to 2D Physics");
+        const auto old_entity = target.CreateEntity("Keep on failed load");
+        target.AddTransform(old_entity);
+        auto* old_body = target.AddRigidBody(old_entity, {});
+        Check(old_body != nullptr, "target World should create its existing body");
+        const auto old_handle = old_body->GetHandle();
+
+        std::string malformed = serialized;
+        const auto invalid_radius = malformed.find(" 0.625 ");
+        Check(invalid_radius != std::string::npos,
+            "serialized scene should contain the chosen 3D sphere radius");
+        malformed.replace(invalid_radius, 7, " -1 ");
+        Check(!Stratium::SceneSerializer::Deserialize(target, malformed, error),
+            "invalid Physics shape data should be rejected");
+        Check(target.EntityCount() == 1 &&
+              target.GetEntityName(old_entity) == "Keep on failed load" &&
+              target_physics.GetBodyState(old_handle).has_value(),
+            "invalid Physics data must preserve the World and its live bodies");
+
+        Check(Stratium::SceneSerializer::Deserialize(target, serialized, error),
+            "valid Physics scene should deserialize and recreate runtime bodies");
+        Check(!target_physics.GetBodyState(old_handle).has_value(),
+            "replacing a scene should destroy the old Physics body");
+        const auto loaded_entities = target.GetRegistry().GetAliveEntities();
+        Stratium::ECS::Entity loaded_3d{};
+        Stratium::ECS::Entity loaded_2d{};
+        for (const auto entity : loaded_entities) {
+            const auto name = target.GetEntityName(entity);
+            if (name == "3D Body") {
+                loaded_3d = entity;
+            } else if (name == "2D Body") {
+                loaded_2d = entity;
+            }
+        }
+        Check(loaded_3d && loaded_2d,
+            "Physics scene entities should be restored by name");
+        const auto& loaded_settings_3d =
+            target.GetRegistry().Get<Stratium::RigidBody>(loaded_3d).GetSettings();
+        Check(loaded_settings_3d.shape == settings_3d.shape &&
+              loaded_settings_3d.motion == settings_3d.motion &&
+              loaded_settings_3d.radius == settings_3d.radius &&
+              loaded_settings_3d.mass == settings_3d.mass &&
+              loaded_settings_3d.friction == settings_3d.friction &&
+              loaded_settings_3d.restitution == settings_3d.restitution,
+            "3D Physics shape, motion, and material settings should round-trip");
+        const auto& loaded_settings_2d =
+            target.GetRegistry().Get<Stratium::RigidBody2D>(loaded_2d).GetSettings();
+        Check(loaded_settings_2d.shape == settings_2d.shape &&
+              loaded_settings_2d.motion == settings_2d.motion &&
+              loaded_settings_2d.radius == settings_2d.radius &&
+              loaded_settings_2d.density == settings_2d.density &&
+              loaded_settings_2d.friction == settings_2d.friction &&
+              loaded_settings_2d.restitution == settings_2d.restitution &&
+              loaded_settings_2d.gravity_scale == settings_2d.gravity_scale &&
+              loaded_settings_2d.fixed_rotation == settings_2d.fixed_rotation,
+            "2D Physics shape, motion, and material settings should round-trip");
+        Check(target.GetRegistry().Get<Stratium::RigidBody>(loaded_3d).GetHandle() &&
+              target_physics.GetBodyState(
+                  target.GetRegistry().Get<Stratium::RigidBody>(loaded_3d)
+                      .GetHandle()).has_value(),
+            "restored 3D Physics component should own a live runtime body");
+        Check(target.GetRegistry().Get<Stratium::RigidBody2D>(loaded_2d).GetHandle() &&
+              target_physics_2d.GetBodyState(
+                  target.GetRegistry().Get<Stratium::RigidBody2D>(loaded_2d)
+                      .GetHandle()).has_value(),
+            "restored 2D Physics component should own a live runtime body");
+        const auto restored_state_3d = target_physics.GetBodyState(
+            target.GetRegistry().Get<Stratium::RigidBody>(loaded_3d).GetHandle());
+        const auto restored_state_2d = target_physics_2d.GetBodyState(
+            target.GetRegistry().Get<Stratium::RigidBody2D>(loaded_2d).GetHandle());
+        Check(restored_state_3d &&
+              glm::length(restored_state_3d->linear_velocity) < 0.0001f &&
+              restored_state_2d &&
+              glm::length(restored_state_2d->linear_velocity) < 0.0001f,
+            "loading Physics settings should not restore transient body velocities");
+
+        Stratium::World deferred;
+        Check(Stratium::SceneSerializer::Deserialize(deferred, serialized, error),
+            "Physics settings should load before a Physics world is attached");
+        auto& deferred_body =
+            deferred.GetRegistry().Get<Stratium::RigidBody>(deferred.GetRegistry()
+                .GetAliveEntities().front());
+        Check(!deferred_body.GetHandle(),
+            "detached Physics components should not serialize runtime handles");
+        Check(deferred.AttachPhysicsWorld(target_physics),
+            "attaching Physics later should create deferred 3D bodies");
+        Check(deferred.AttachPhysics2DWorld(target_physics_2d),
+            "attaching Physics later should create deferred 2D bodies");
+        Check(deferred.DetachPhysicsWorld(),
+            "deferred 3D Physics bodies should detach cleanly");
+        Check(deferred.DetachPhysics2DWorld(),
+            "deferred 2D Physics bodies should detach cleanly");
+
+        Check(target.DetachPhysicsWorld(),
+            "target World should release restored 3D bodies");
+        Check(target.DetachPhysics2DWorld(),
+            "target World should release restored 2D bodies");
+        Check(source.DetachPhysicsWorld(),
+            "source World should release 3D bodies");
+        Check(source.DetachPhysics2DWorld(),
+            "source World should release 2D bodies");
     }
 
     void TestRenderableAssetReferencesRoundTrip()
@@ -204,6 +372,20 @@ namespace {
             Stratium::Graphics::MeshRender2D>(loaded_entity);
         Check(mesh.asset_id == "mesh:quad" && mesh.texture_asset_id.empty(),
             "version two 2D meshes should load without a sprite texture");
+
+        const std::string version_three =
+            "STRATIUM_SCENE 3\nentities 1\n"
+            "entity 0 \"Legacy Sprite\" 0 0 0 0 0 0 1 1 1 1 -1 "
+            "\"\" 1 \"mesh:quad\" 0 1 \"sprites/legacy.png\" "
+            "1 1 1 1\n";
+        Check(Stratium::SceneSerializer::Deserialize(world, version_three, error),
+            "version three sprite scenes should remain loadable");
+        const auto version_three_entity =
+            world.GetRegistry().GetAliveEntities().front();
+        const auto& version_three_sprite = world.GetRegistry().Get<
+            Stratium::Graphics::MeshRender2D>(version_three_entity);
+        Check(version_three_sprite.texture_asset_id == "sprites/legacy.png",
+            "version three scenes should preserve legacy sprite asset paths");
     }
 
     void TestSaveAndLoadFiles()
@@ -263,6 +445,7 @@ int main()
     TestSceneRoundTripAndHierarchy();
     TestInvalidScenesDoNotReplaceWorld();
     TestUnsupportedComponentsAreExplicit();
+    TestPhysicsSettingsRoundTripAndTransactionalLoad();
     TestRenderableAssetReferencesRoundTrip();
     TestVersionOneSceneCompatibility();
     TestSaveAndLoadFiles();

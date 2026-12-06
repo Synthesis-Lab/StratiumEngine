@@ -189,7 +189,7 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer v3 stores the asset path and tint, never GPU handles; v1/v2 scenes remain loadable.
+Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer v4 stores the asset path, tint, and Physics body settings, never GPU handles or simulation velocities; v1-v3 scenes remain loadable.
 
 In the editor, select a PNG under `assets` in the Content Browser and click **Create Sprite from Selected PNG**. The editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. Support is currently limited to PNG and static sprites; sprite sheets/animation, batching, and importers for other image formats are not available.
 
@@ -317,7 +317,7 @@ Absolute paths, `..` components, and symlinks resolving outside the root are rej
 
 `Write(relative_path, content)` atomically persists an asset under the root, rejects invalid or escaping paths, and refreshes cached contents for that path without invalidating existing handles. This API persists file-based asset contents, not serialized ECS/Renderer objects.
 
-`SceneSerializer` v3 stores names, local Transform values, parent links, visibility/layer settings, stable `asset_id` references, and 2D sprite paths/tints. GPU handles are not written to disk; v1/v2 files remain readable. Physics bodies and custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
+`SceneSerializer` v4 stores names, local Transform values, parent links, visibility/layer settings, stable `asset_id` references, 2D sprite paths/tints, and 2D/3D Physics collider, motion, and material settings. Runtime handles and Physics velocities are not persisted; Physics bodies are recreated from the saved Transform when a Physics world is attached. Physics bodies must be hierarchy roots. v1-v3 files remain readable. Custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
 
 ## 11. Lua scripting
 
