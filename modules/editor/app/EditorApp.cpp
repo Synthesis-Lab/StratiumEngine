@@ -79,11 +79,11 @@ int main(int argc, char** argv)
         engine.Shutdown();
         return 1;
     }
-    const std::string icon_path =
-        std::string{base_path} + "StratiumEditorIcon.bmp";
-    SDL_Surface* editor_icon = SDL_LoadBMP(icon_path.c_str());
+    const std::string icon_path = std::string{base_path} + "StratiumIcon.png";
+    SDL_Surface* editor_icon = SDL_LoadPNG(icon_path.c_str());
     if (!editor_icon) {
-        std::cerr << "Could not load the editor icon: " << SDL_GetError() << '\n';
+        std::cerr << "Could not load the editor PNG icon: "
+                  << SDL_GetError() << '\n';
         engine.Shutdown();
         return 1;
     }

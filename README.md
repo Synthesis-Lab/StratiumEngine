@@ -1,7 +1,7 @@
 # Stratium Engine
 
 <p align="center">
-  <img src="assets/StratiumLogo.svg" alt="Stratium Engine logo" width="800">
+  <img src="assets/StratiumReadme.png" alt="Stratium Engine logo" width="800">
 </p>
 
 <p align="center">

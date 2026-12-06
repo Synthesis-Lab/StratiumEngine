@@ -24,7 +24,7 @@ target_link_libraries(StratiumEngine.Editor PRIVATE
 stratium_copy_mingw_runtime(StratiumEngine.Editor)
 add_custom_command(TARGET StratiumEngine.Editor POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${PROJECT_SOURCE_DIR}/assets/StratiumEditorIcon.bmp"
+        "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.png"
         "$<TARGET_FILE_DIR:StratiumEngine.Editor>"
     VERBATIM
 )
