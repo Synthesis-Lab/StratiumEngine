@@ -67,6 +67,7 @@ install_manifest.txt
 *.directory
 *.pyc
 __pycache__/
+.stratium/
 
 # Binary assets
 *.png
