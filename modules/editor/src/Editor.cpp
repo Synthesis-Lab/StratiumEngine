@@ -54,6 +54,39 @@ namespace Stratium::Editor {
         constexpr std::size_t MaximumGltfAssetBytes = 256u * 1024u * 1024u;
         constexpr std::size_t MaximumGltfPrimitiveVertices = 5u * 1024u * 1024u;
 
+        struct MSAASampleOption {
+            SDL_GPUSampleCount sample_count;
+            std::uint32_t value;
+            const char* label;
+        };
+
+        constexpr std::array<MSAASampleOption, 4> MSAASampleOptions{{
+            {SDL_GPU_SAMPLECOUNT_1, 1, "1x (Off)"},
+            {SDL_GPU_SAMPLECOUNT_2, 2, "2x"},
+            {SDL_GPU_SAMPLECOUNT_4, 4, "4x"},
+            {SDL_GPU_SAMPLECOUNT_8, 8, "8x (Max)"}
+        }};
+
+        const MSAASampleOption* FindMSAAOption(std::uint32_t value)
+        {
+            const auto found = std::find_if(
+                MSAASampleOptions.begin(), MSAASampleOptions.end(),
+                [value](const MSAASampleOption& option) {
+                    return option.value == value;
+                });
+            return found == MSAASampleOptions.end() ? nullptr : &*found;
+        }
+
+        const MSAASampleOption* FindMSAAOption(SDL_GPUSampleCount sample_count)
+        {
+            const auto found = std::find_if(
+                MSAASampleOptions.begin(), MSAASampleOptions.end(),
+                [sample_count](const MSAASampleOption& option) {
+                    return option.sample_count == sample_count;
+                });
+            return found == MSAASampleOptions.end() ? nullptr : &*found;
+        }
+
         ImVec4 ToImGuiColor(Detail::SrgbColor color)
         {
             return {
@@ -392,6 +425,7 @@ namespace Stratium::Editor {
         if (!LoadProjectSettings()) {
             return false;
         }
+        LoadMSAAPreference();
         RefreshAssetCatalog();
 
         constexpr std::array<Graphics::Vertex2D, 6> quad_vertices{{
@@ -700,6 +734,33 @@ namespace Stratium::Editor {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View")) {
+            if (ImGui::BeginMenu("Scene Anti-Aliasing")) {
+                auto& renderer = m_engine.GetRenderer();
+                const auto active_sample_count =
+                    renderer.GetMSAASampleCount();
+                for (const auto& option : MSAASampleOptions) {
+                    const bool supported =
+                        renderer.SupportsMSAASampleCount(option.sample_count);
+                    ImGui::BeginDisabled(!supported);
+                    if (ImGui::MenuItem(
+                            option.label, nullptr,
+                            active_sample_count == option.sample_count)) {
+                        SetMSAASampleCount(option.sample_count);
+                    }
+                    ImGui::EndDisabled();
+                    if (!supported && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(
+                            "This GPU does not support this sample count for "
+                            "the Scene color and depth formats.");
+                    }
+                }
+                if (!m_msaa_error.empty()) {
+                    ImGui::Separator();
+                    ImGui::TextWrapped(
+                        "%s", m_msaa_error.c_str());
+                }
+                ImGui::EndMenu();
+            }
             if (ImGui::MenuItem(
                     "Use Device Theme", nullptr,
                     m_theme_preference == ThemePreference::System)) {
@@ -3048,6 +3109,150 @@ namespace Stratium::Editor {
             return false;
         }
 #endif
+        return true;
+    }
+
+    void Editor::LoadMSAAPreference()
+    {
+        const auto path = m_preferences_directory / "msaa.ini";
+        std::error_code filesystem_error;
+        if (!std::filesystem::exists(path, filesystem_error)) {
+            if (filesystem_error) {
+                m_msaa_error =
+                    "Could not inspect MSAA preference: " +
+                    filesystem_error.message();
+            }
+            return;
+        }
+
+        std::ifstream file(path, std::ios::binary);
+        std::string header;
+        std::string key;
+        std::uint32_t version = 0;
+        std::uint32_t sample_count = 0;
+        if (!file || !(file >> header >> version >> key >> sample_count) ||
+            header != "STRATIUM_EDITOR_MSAA" || version != 1 ||
+            key != "sample_count") {
+            m_msaa_error =
+                "MSAA preference is malformed; using 1x (Off).";
+            return;
+        }
+        file >> std::ws;
+        if (!file.eof()) {
+            m_msaa_error =
+                "MSAA preference contains unexpected data; using 1x (Off).";
+            return;
+        }
+
+        const auto* option = FindMSAAOption(sample_count);
+        if (!option) {
+            m_msaa_error =
+                "Saved MSAA sample count is invalid; using 1x (Off).";
+            return;
+        }
+        auto& renderer = m_engine.GetRenderer();
+        if (!renderer.SupportsMSAASampleCount(option->sample_count)) {
+            m_msaa_error =
+                std::string{"Saved "} + option->label +
+                " MSAA is unsupported by this GPU; using 1x (Off).";
+            return;
+        }
+        if (!renderer.SetMSAASampleCount(option->sample_count)) {
+            m_msaa_error =
+                "Could not apply saved MSAA preference; using 1x (Off): " +
+                renderer.GetLastError();
+        }
+    }
+
+    bool Editor::SaveMSAAPreference(
+        std::uint32_t sample_count, std::string& error)
+    {
+        const auto settings_path = m_preferences_directory / "msaa.ini";
+        std::error_code filesystem_error;
+        std::filesystem::create_directories(
+            settings_path.parent_path(), filesystem_error);
+        if (filesystem_error) {
+            error = "Could not create MSAA preference directory: " +
+                    filesystem_error.message();
+            return false;
+        }
+
+        static std::atomic_uint64_t temporary_sequence{0};
+        auto temporary_path = settings_path;
+        temporary_path += ".tmp-" + std::to_string(
+            temporary_sequence.fetch_add(1, std::memory_order_relaxed));
+        std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            error = "Could not write temporary MSAA preference.";
+            return false;
+        }
+        file << "STRATIUM_EDITOR_MSAA 1\nsample_count "
+             << sample_count << '\n';
+        file.flush();
+        if (!file) {
+            error = "Could not write MSAA preference completely.";
+            file.close();
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+        file.close();
+        if (!file) {
+            error = "Could not close temporary MSAA preference.";
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+#ifdef _WIN32
+        if (!MoveFileExW(
+                temporary_path.c_str(), settings_path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            error = "Could not replace MSAA preference (Windows error " +
+                    std::to_string(::GetLastError()) + ").";
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+#else
+        std::filesystem::rename(
+            temporary_path, settings_path, filesystem_error);
+        if (filesystem_error) {
+            error = "Could not replace MSAA preference: " +
+                    filesystem_error.message();
+            std::filesystem::remove(temporary_path, filesystem_error);
+            return false;
+        }
+#endif
+        return true;
+    }
+
+    bool Editor::SetMSAASampleCount(SDL_GPUSampleCount sample_count)
+    {
+        const auto* option = FindMSAAOption(sample_count);
+        auto& renderer = m_engine.GetRenderer();
+        if (!option || !renderer.SupportsMSAASampleCount(sample_count)) {
+            m_msaa_error =
+                "Requested MSAA sample count is unsupported by this GPU.";
+            return false;
+        }
+
+        const auto previous_sample_count = renderer.GetMSAASampleCount();
+        if (!renderer.SetMSAASampleCount(sample_count)) {
+            m_msaa_error =
+                "Could not change Scene anti-aliasing: " +
+                renderer.GetLastError();
+            return false;
+        }
+
+        std::string save_error;
+        if (!SaveMSAAPreference(option->value, save_error)) {
+            m_msaa_error = std::move(save_error);
+            if (!renderer.SetMSAASampleCount(previous_sample_count)) {
+                m_msaa_error +=
+                    " Renderer rollback failed: " + renderer.GetLastError();
+            }
+            return false;
+        }
+        m_msaa_error.clear();
+        PushOutput(
+            std::string{"Scene anti-aliasing set to "} + option->label + ".");
         return true;
     }
 

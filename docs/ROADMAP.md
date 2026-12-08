@@ -36,7 +36,7 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - Undo/redo, klavye kısayolları ve içerik/sahne işlemleri için net hata/geri alma davranışı eklemek.
 - Viewport seçimini merkez-nokta yaklaşımının ötesine taşımak; 3D raycast/hit-test ile sahne yerleştirmeyi geliştirmek.
 - Asset metadata/GUID kataloğu, import pipeline ve hot reload gereksinimlerini tanımlayıp ölçerek uygulamak.
-- Editor Scene görüntü kalitesi için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA seçenekleri eklemek; GPU sample-count desteğini ve swapchain resolve akışını doğrulamak.
+- Editor Scene için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA tamamlandı; GPU örnek sayısı desteği kontrol ediliyor, Scene rengi swapchain'e resolve ediliyor ve UI overlay tek örnekli pass'te çiziliyor.
 - DPI/resize, GPU kaynak sahipliği ve scene save/load için regresyon/otomasyon testlerini genişletmek.
 
 ### 3. 2D çizim ve performans

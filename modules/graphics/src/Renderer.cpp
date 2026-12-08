@@ -27,6 +27,21 @@
 #endif
 
 namespace Stratium::Graphics {
+    namespace {
+
+        bool IsValidSampleCount(SDL_GPUSampleCount sample_count) noexcept
+        {
+            switch (sample_count) {
+            case SDL_GPU_SAMPLECOUNT_1:
+            case SDL_GPU_SAMPLECOUNT_2:
+            case SDL_GPU_SAMPLECOUNT_4:
+            case SDL_GPU_SAMPLECOUNT_8:
+                return true;
+            }
+            return false;
+        }
+
+    } // namespace
 
     struct Renderer::Impl {
         struct Mesh {
@@ -49,10 +64,14 @@ namespace Stratium::Graphics {
         SDL_GPUCommandBuffer* command_buffer = nullptr;
         SDL_GPURenderPass* render_pass = nullptr;
         SDL_GPUTexture* swapchain_texture = nullptr;
+        SDL_GPUTexture* multisample_color_texture = nullptr;
         SDL_GPUTexture* depth_texture = nullptr;
         SDL_GPUSampler* sprite_sampler = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_3d = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_2d = nullptr;
+        SDL_GPUSampleCount msaa_sample_count = SDL_GPU_SAMPLECOUNT_1;
+        std::string vertex_shader_path;
+        std::string fragment_shader_path;
         std::vector<Mesh> meshes;
         std::vector<std::uint32_t> free_mesh_indices;
         std::vector<Texture> textures;
@@ -63,6 +82,7 @@ namespace Stratium::Graphics {
         glm::vec4 clear_color{0.08f, 0.10f, 0.14f, 1.0f};
         Uint32 depth_width = 0;
         Uint32 depth_height = 0;
+        SDL_GPUSampleCount render_target_sample_count = SDL_GPU_SAMPLECOUNT_1;
         Uint32 frame_width = 0;
         Uint32 frame_height = 0;
         Viewport current_viewport;
@@ -93,14 +113,16 @@ namespace Stratium::Graphics {
             return true;
         }
 
-        bool Create3DPipeline(const RendererConfig& config)
+        bool Create3DPipeline(
+            SDL_GPUSampleCount sample_count,
+            SDL_GPUGraphicsPipeline*& output)
         {
-            const std::string vertex_path = config.vertex_shader_path.empty()
+            const std::string vertex_path = vertex_shader_path.empty()
                 ? STRATIUM_3D_VERTEX_SHADER_PATH
-                : config.vertex_shader_path;
-            const std::string fragment_path = config.fragment_shader_path.empty()
+                : vertex_shader_path;
+            const std::string fragment_path = fragment_shader_path.empty()
                 ? STRATIUM_3D_FRAGMENT_SHADER_PATH
-                : config.fragment_shader_path;
+                : fragment_shader_path;
 
             std::vector<Uint8> vertex_code;
             std::vector<Uint8> fragment_code;
@@ -168,7 +190,7 @@ namespace Stratium::Graphics {
             pipeline_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
             pipeline_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
             pipeline_info.rasterizer_state.enable_depth_clip = true;
-            pipeline_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pipeline_info.multisample_state.sample_count = sample_count;
             pipeline_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
             pipeline_info.depth_stencil_state.enable_depth_test = true;
             pipeline_info.depth_stencil_state.enable_depth_write = true;
@@ -177,10 +199,10 @@ namespace Stratium::Graphics {
             pipeline_info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
             pipeline_info.target_info.has_depth_stencil_target = true;
 
-            pipeline_3d = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+            output = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
             SDL_ReleaseGPUShader(device, fragment_shader);
             SDL_ReleaseGPUShader(device, vertex_shader);
-            if (!pipeline_3d) {
+            if (!output) {
                 last_error = "Could not create the SDL_GPU 3D pipeline: ";
                 last_error += SDL_GetError();
                 return false;
@@ -188,7 +210,9 @@ namespace Stratium::Graphics {
             return true;
         }
 
-        bool Create2DPipeline()
+        bool Create2DPipeline(
+            SDL_GPUSampleCount sample_count,
+            SDL_GPUGraphicsPipeline*& output)
         {
             std::vector<Uint8> vertex_code;
             std::vector<Uint8> fragment_code;
@@ -264,7 +288,7 @@ namespace Stratium::Graphics {
             pipeline_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
             pipeline_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
             pipeline_info.rasterizer_state.enable_depth_clip = true;
-            pipeline_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pipeline_info.multisample_state.sample_count = sample_count;
             pipeline_info.depth_stencil_state.enable_depth_test = false;
             pipeline_info.depth_stencil_state.enable_depth_write = false;
             pipeline_info.target_info.color_target_descriptions = &color_target_description;
@@ -272,10 +296,10 @@ namespace Stratium::Graphics {
             pipeline_info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
             pipeline_info.target_info.has_depth_stencil_target = true;
 
-            pipeline_2d = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+            output = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
             SDL_ReleaseGPUShader(device, fragment_shader);
             SDL_ReleaseGPUShader(device, vertex_shader);
-            if (!pipeline_2d) {
+            if (!output) {
                 last_error = "Could not create the SDL_GPU 2D pipeline: ";
                 last_error += SDL_GetError();
                 return false;
@@ -504,34 +528,64 @@ namespace Stratium::Graphics {
             return {texture_index, slot.generation};
         }
 
-        bool EnsureDepthTexture(Uint32 width, Uint32 height)
+        bool EnsureRenderTargets(Uint32 width, Uint32 height)
         {
-            if (depth_texture && depth_width == width && depth_height == height) {
+            if (depth_texture && depth_width == width && depth_height == height &&
+                render_target_sample_count == msaa_sample_count &&
+                (msaa_sample_count == SDL_GPU_SAMPLECOUNT_1 ||
+                 multisample_color_texture)) {
                 return true;
             }
 
-            if (depth_texture) {
-                SDL_ReleaseGPUTexture(device, depth_texture);
-                depth_texture = nullptr;
-            }
-
-            SDL_GPUTextureCreateInfo texture_info{};
-            texture_info.type = SDL_GPU_TEXTURETYPE_2D;
-            texture_info.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
-            texture_info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-            texture_info.width = width;
-            texture_info.height = height;
-            texture_info.layer_count_or_depth = 1;
-            texture_info.num_levels = 1;
-            texture_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-            depth_texture = SDL_CreateGPUTexture(device, &texture_info);
-            if (!depth_texture) {
+            SDL_GPUTextureCreateInfo depth_info{};
+            depth_info.type = SDL_GPU_TEXTURETYPE_2D;
+            depth_info.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            depth_info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+            depth_info.width = width;
+            depth_info.height = height;
+            depth_info.layer_count_or_depth = 1;
+            depth_info.num_levels = 1;
+            depth_info.sample_count = msaa_sample_count;
+            SDL_GPUTexture* new_depth_texture =
+                SDL_CreateGPUTexture(device, &depth_info);
+            if (!new_depth_texture) {
                 last_error = "Could not create the 3D depth texture: ";
                 last_error += SDL_GetError();
                 return false;
             }
+
+            SDL_GPUTexture* new_color_texture = nullptr;
+            if (msaa_sample_count != SDL_GPU_SAMPLECOUNT_1) {
+                SDL_GPUTextureCreateInfo color_info{};
+                color_info.type = SDL_GPU_TEXTURETYPE_2D;
+                color_info.format =
+                    SDL_GetGPUSwapchainTextureFormat(device, window);
+                color_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+                color_info.width = width;
+                color_info.height = height;
+                color_info.layer_count_or_depth = 1;
+                color_info.num_levels = 1;
+                color_info.sample_count = msaa_sample_count;
+                new_color_texture = SDL_CreateGPUTexture(device, &color_info);
+                if (!new_color_texture) {
+                    last_error = "Could not create the multisample color target: ";
+                    last_error += SDL_GetError();
+                    SDL_ReleaseGPUTexture(device, new_depth_texture);
+                    return false;
+                }
+            }
+
+            if (multisample_color_texture) {
+                SDL_ReleaseGPUTexture(device, multisample_color_texture);
+            }
+            if (depth_texture) {
+                SDL_ReleaseGPUTexture(device, depth_texture);
+            }
+            multisample_color_texture = new_color_texture;
+            depth_texture = new_depth_texture;
             depth_width = width;
             depth_height = height;
+            render_target_sample_count = msaa_sample_count;
             return true;
         }
 
@@ -610,6 +664,10 @@ namespace Stratium::Graphics {
                     SDL_ReleaseGPUGraphicsPipeline(device, pipeline_2d);
                     pipeline_2d = nullptr;
                 }
+                if (multisample_color_texture) {
+                    SDL_ReleaseGPUTexture(device, multisample_color_texture);
+                    multisample_color_texture = nullptr;
+                }
                 if (depth_texture) {
                     SDL_ReleaseGPUTexture(device, depth_texture);
                     depth_texture = nullptr;
@@ -631,8 +689,12 @@ namespace Stratium::Graphics {
             swapchain_texture = nullptr;
             depth_width = 0;
             depth_height = 0;
+            render_target_sample_count = SDL_GPU_SAMPLECOUNT_1;
+            msaa_sample_count = SDL_GPU_SAMPLECOUNT_1;
             frame_width = 0;
             frame_height = 0;
+            vertex_shader_path.clear();
+            fragment_shader_path.clear();
             gpu_driver_name.clear();
         }
 
@@ -669,6 +731,8 @@ namespace Stratium::Graphics {
         }
 
         m_impl->clear_color = config.clear_color;
+        m_impl->vertex_shader_path = config.vertex_shader_path;
+        m_impl->fragment_shader_path = config.fragment_shader_path;
 
         if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
             return m_impl->Fail("SDL video initialization failed");
@@ -740,7 +804,10 @@ namespace Stratium::Graphics {
             return false;
         }
 
-        if (!m_impl->Create3DPipeline(config) || !m_impl->Create2DPipeline()) {
+        if (!m_impl->Create3DPipeline(
+                SDL_GPU_SAMPLECOUNT_1, m_impl->pipeline_3d) ||
+            !m_impl->Create2DPipeline(
+                SDL_GPU_SAMPLECOUNT_1, m_impl->pipeline_2d)) {
             const std::string error = m_impl->last_error;
             m_impl->Cleanup();
             m_impl->last_error = error;
@@ -749,6 +816,97 @@ namespace Stratium::Graphics {
 
         m_impl->last_error.clear();
         return true;
+    }
+
+    bool Renderer::SupportsMSAASampleCount(
+        SDL_GPUSampleCount sample_count) const noexcept
+    {
+        if (!m_impl || !m_impl->device || !m_impl->window ||
+            !IsValidSampleCount(sample_count)) {
+            return false;
+        }
+        const auto color_format =
+            SDL_GetGPUSwapchainTextureFormat(m_impl->device, m_impl->window);
+        return color_format != SDL_GPU_TEXTUREFORMAT_INVALID &&
+               SDL_GPUTextureSupportsSampleCount(
+                   m_impl->device, color_format, sample_count) &&
+               SDL_GPUTextureSupportsSampleCount(
+                   m_impl->device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+                   sample_count);
+    }
+
+    bool Renderer::SetMSAASampleCount(SDL_GPUSampleCount sample_count)
+    {
+        if (!m_impl || !m_impl->device || !m_impl->pipeline_3d ||
+            !m_impl->pipeline_2d) {
+            if (m_impl) {
+                m_impl->last_error =
+                    "MSAA settings require an initialized renderer.";
+            }
+            return false;
+        }
+        if (m_impl->command_buffer) {
+            m_impl->last_error =
+                "MSAA settings cannot change during an active frame.";
+            return false;
+        }
+        if (!IsValidSampleCount(sample_count) ||
+            !SupportsMSAASampleCount(sample_count)) {
+            m_impl->last_error =
+                "The requested MSAA sample count is unsupported by the "
+                "swapchain color or depth format.";
+            return false;
+        }
+        if (m_impl->msaa_sample_count == sample_count) {
+            m_impl->last_error.clear();
+            return true;
+        }
+
+        SDL_GPUGraphicsPipeline* new_pipeline_3d = nullptr;
+        SDL_GPUGraphicsPipeline* new_pipeline_2d = nullptr;
+        if (!m_impl->Create3DPipeline(sample_count, new_pipeline_3d)) {
+            return false;
+        }
+        if (!m_impl->Create2DPipeline(sample_count, new_pipeline_2d)) {
+            SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_3d);
+            return false;
+        }
+
+        int drawable_width = 0;
+        int drawable_height = 0;
+        if (!SDL_GetWindowSizeInPixels(
+                m_impl->window, &drawable_width, &drawable_height)) {
+            m_impl->last_error = "Could not query drawable size for MSAA targets: ";
+            m_impl->last_error += SDL_GetError();
+            SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_2d);
+            SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_3d);
+            return false;
+        }
+        const auto previous_sample_count = m_impl->msaa_sample_count;
+        m_impl->msaa_sample_count = sample_count;
+        if (drawable_width > 0 && drawable_height > 0 &&
+            !m_impl->EnsureRenderTargets(
+                static_cast<Uint32>(drawable_width),
+                static_cast<Uint32>(drawable_height))) {
+            m_impl->msaa_sample_count = previous_sample_count;
+            SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_2d);
+            SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_3d);
+            return false;
+        }
+
+        auto* old_pipeline_3d = m_impl->pipeline_3d;
+        auto* old_pipeline_2d = m_impl->pipeline_2d;
+        m_impl->pipeline_3d = new_pipeline_3d;
+        m_impl->pipeline_2d = new_pipeline_2d;
+        SDL_ReleaseGPUGraphicsPipeline(m_impl->device, old_pipeline_3d);
+        SDL_ReleaseGPUGraphicsPipeline(m_impl->device, old_pipeline_2d);
+        m_impl->last_error.clear();
+        return true;
+    }
+
+    SDL_GPUSampleCount Renderer::GetMSAASampleCount() const noexcept
+    {
+        return m_impl ? m_impl->msaa_sample_count : SDL_GPU_SAMPLECOUNT_1;
     }
 
     FrameResult Renderer::BeginFrame()
@@ -807,7 +965,7 @@ namespace Stratium::Graphics {
         }
         m_impl->frame_width = width;
         m_impl->frame_height = height;
-        if (!m_impl->EnsureDepthTexture(width, height)) {
+        if (!m_impl->EnsureRenderTargets(width, height)) {
             SDL_SubmitGPUCommandBuffer(m_impl->command_buffer);
             m_impl->command_buffer = nullptr;
             m_impl->swapchain_texture = nullptr;
@@ -823,7 +981,11 @@ namespace Stratium::Graphics {
         }
 
         SDL_GPUColorTargetInfo color_target{};
-        color_target.texture = m_impl->swapchain_texture;
+        const bool multisampled =
+            m_impl->msaa_sample_count != SDL_GPU_SAMPLECOUNT_1;
+        color_target.texture = multisampled
+            ? m_impl->multisample_color_texture
+            : m_impl->swapchain_texture;
         color_target.clear_color = {
             m_impl->clear_color.r,
             m_impl->clear_color.g,
@@ -831,7 +993,11 @@ namespace Stratium::Graphics {
             m_impl->clear_color.a
         };
         color_target.load_op = SDL_GPU_LOADOP_CLEAR;
-        color_target.store_op = SDL_GPU_STOREOP_STORE;
+        color_target.store_op = multisampled
+            ? SDL_GPU_STOREOP_RESOLVE
+            : SDL_GPU_STOREOP_STORE;
+        color_target.resolve_texture =
+            multisampled ? m_impl->swapchain_texture : nullptr;
 
         SDL_GPUDepthStencilTargetInfo depth_target{};
         depth_target.texture = m_impl->depth_texture;
@@ -840,6 +1006,8 @@ namespace Stratium::Graphics {
         depth_target.store_op = SDL_GPU_STOREOP_DONT_CARE;
         depth_target.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         depth_target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        depth_target.cycle = true;
+        color_target.cycle = multisampled;
 
         m_impl->render_pass = SDL_BeginGPURenderPass(
             m_impl->command_buffer,
@@ -918,6 +1086,23 @@ namespace Stratium::Graphics {
         if (!render_callback) {
             m_impl->last_error = "Overlay rendering requires a valid callback.";
             return false;
+        }
+        if (m_impl->msaa_sample_count != SDL_GPU_SAMPLECOUNT_1) {
+            SDL_EndGPURenderPass(m_impl->render_pass);
+            m_impl->render_pass = nullptr;
+
+            SDL_GPUColorTargetInfo overlay_target{};
+            overlay_target.texture = m_impl->swapchain_texture;
+            overlay_target.load_op = SDL_GPU_LOADOP_LOAD;
+            overlay_target.store_op = SDL_GPU_STOREOP_STORE;
+            m_impl->render_pass = SDL_BeginGPURenderPass(
+                m_impl->command_buffer, &overlay_target, 1, nullptr);
+            if (!m_impl->render_pass) {
+                m_impl->last_error =
+                    "Could not begin the post-resolve UI render pass: ";
+                m_impl->last_error += SDL_GetError();
+                return false;
+            }
         }
         if (!render_callback(m_impl->command_buffer, m_impl->render_pass)) {
             m_impl->last_error = "The overlay render callback reported a failure.";

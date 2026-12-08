@@ -93,6 +93,9 @@ namespace Stratium::Graphics {
         Renderer& operator=(Renderer&&) = delete;
 
         bool Initialize(const RendererConfig& config = {});
+        bool SupportsMSAASampleCount(SDL_GPUSampleCount sample_count) const noexcept;
+        bool SetMSAASampleCount(SDL_GPUSampleCount sample_count);
+        SDL_GPUSampleCount GetMSAASampleCount() const noexcept;
         FrameResult BeginFrame();
         FrameResult BeginFrame(
             const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback);

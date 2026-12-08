@@ -110,6 +110,9 @@ namespace Stratium::Editor {
         bool CreateNewScene();
         bool LoadProjectSettings();
         bool SaveProjectSettings(std::string_view startup_scene);
+        void LoadMSAAPreference();
+        bool SaveMSAAPreference(std::uint32_t sample_count, std::string& error);
+        bool SetMSAASampleCount(SDL_GPUSampleCount sample_count);
         void RefreshAssetCatalog();
         bool ResolveScenePath(
             std::string_view relative_path,
@@ -154,6 +157,7 @@ namespace Stratium::Editor {
         std::unique_ptr<Detail::EditorAssetCatalog> m_asset_catalog;
         std::unique_ptr<Detail::EditorHistory> m_history;
         std::string m_asset_catalog_error;
+        std::string m_msaa_error;
         std::string m_saved_scene_snapshot;
         Scripting::ScriptEngine m_script_engine;
         Graphics::Viewport m_scene_viewport;

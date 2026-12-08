@@ -112,7 +112,7 @@ MinGW test targets copy required runtime DLLs next to their executables, so the 
 
 Audio tests cover device-independent input validation and initialization/volume error paths. Actual audio playback on a device requires a separate manual runtime check.
 
-Editor test targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. GPU upload/rollback and real mouse/keyboard UI workflows require the Vulkan Editor smoke test separately.
+Editor test targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. MSAA options can be exercised from `View > Scene Anti-Aliasing` when supported by the GPU; the Vulkan Editor smoke test validates the Scene/overlay render path. GPU upload/rollback and real mouse/keyboard UI workflows also require the smoke test.
 
 ## Dependency versions
 

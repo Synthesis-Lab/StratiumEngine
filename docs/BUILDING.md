@@ -110,7 +110,7 @@ Ya da build dizininde doğrudan:
 
 Audio testleri cihazdan bağımsız giriş doğrulaması ve başlatma/volume hata yollarını kontrol eder; gerçek aygıtta ses oynatma için ayrı bir manuel çalışma zamanı testi gerekir.
 
-Editor test hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU upload/rollback ve gerçek fare/klavye UI akışları için Vulkan Editor smoke testi ayrıca çalıştırılmalıdır.
+Editor test hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. MSAA seçenekleri GPU desteğine bağlı olarak `View > Scene Anti-Aliasing` menüsünden denenebilir; Vulkan Editor smoke testi sahne/overlay render akışını doğrular. GPU upload/rollback ve gerçek fare/klavye UI akışları için smoke testi ayrıca çalıştırılmalıdır.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 
