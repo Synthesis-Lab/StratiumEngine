@@ -50,6 +50,11 @@ namespace Stratium::Graphics {
         }
     };
 
+    struct MeshBounds {
+        glm::vec3 minimum{0.0f};
+        glm::vec3 maximum{0.0f};
+    };
+
     struct TextureHandle {
         static constexpr std::uint32_t InvalidIndex = 0xFFFFFFFFu;
 
@@ -104,6 +109,7 @@ namespace Stratium::Graphics {
         bool DestroyMesh(MeshHandle mesh);
         bool DestroyTexture(TextureHandle texture);
         bool IsMeshValid(MeshHandle mesh) const noexcept;
+        bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;
         bool IsTextureValid(TextureHandle texture) const noexcept;
         bool DrawMesh(MeshHandle mesh, const glm::mat4& model_view_projection);
         bool DrawMesh2D(MeshHandle mesh, const glm::mat4& projection);

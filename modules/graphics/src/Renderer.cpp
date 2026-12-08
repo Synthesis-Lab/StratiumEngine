@@ -34,6 +34,7 @@ namespace Stratium::Graphics {
             Uint32 vertex_count = 0;
             bool is_2d = false;
             std::uint32_t generation = 1;
+            MeshBounds bounds;
         };
 
         struct Texture {
@@ -936,10 +937,20 @@ namespace Stratium::Graphics {
             m_impl->last_error = "Mesh data exceeds SDL_GPU's supported buffer size.";
             return {};
         }
-        return m_impl->CreateMesh(
+        glm::vec3 minimum{std::numeric_limits<float>::max()};
+        glm::vec3 maximum{std::numeric_limits<float>::lowest()};
+        for (const auto& vertex : vertices) {
+            minimum = glm::min(minimum, vertex.position);
+            maximum = glm::max(maximum, vertex.position);
+        }
+        const auto handle = m_impl->CreateMesh(
             std::as_bytes(vertices),
             static_cast<Uint32>(vertices.size()),
             false);
+        if (handle) {
+            m_impl->meshes[handle.index].bounds = {minimum, maximum};
+        }
+        return handle;
     }
 
     MeshHandle Renderer::CreateMesh2D(std::span<const Vertex2D> vertices)
@@ -952,10 +963,21 @@ namespace Stratium::Graphics {
             m_impl->last_error = "2D mesh data exceeds SDL_GPU's supported buffer size.";
             return {};
         }
-        return m_impl->CreateMesh(
+        glm::vec2 minimum{std::numeric_limits<float>::max()};
+        glm::vec2 maximum{std::numeric_limits<float>::lowest()};
+        for (const auto& vertex : vertices) {
+            minimum = glm::min(minimum, vertex.position);
+            maximum = glm::max(maximum, vertex.position);
+        }
+        const auto handle = m_impl->CreateMesh(
             std::as_bytes(vertices),
             static_cast<Uint32>(vertices.size()),
             true);
+        if (handle) {
+            m_impl->meshes[handle.index].bounds = {
+                {minimum, 0.0f}, {maximum, 0.0f}};
+        }
+        return handle;
     }
 
     TextureHandle Renderer::CreateTextureRGBA8(
@@ -1049,6 +1071,7 @@ namespace Stratium::Graphics {
         mesh_slot.vertex_buffer = nullptr;
         mesh_slot.vertex_count = 0;
         mesh_slot.is_2d = false;
+        mesh_slot.bounds = {};
         ++mesh_slot.generation;
         if (mesh_slot.generation == 0) {
             ++mesh_slot.generation;
@@ -1090,6 +1113,16 @@ namespace Stratium::Graphics {
         return m_impl && mesh && mesh.index < m_impl->meshes.size() &&
                m_impl->meshes[mesh.index].vertex_buffer &&
                m_impl->meshes[mesh.index].generation == mesh.generation;
+    }
+
+    bool Renderer::GetMeshBounds(
+        MeshHandle mesh, MeshBounds& bounds) const noexcept
+    {
+        if (!IsMeshValid(mesh)) {
+            return false;
+        }
+        bounds = m_impl->meshes[mesh.index].bounds;
+        return true;
     }
 
     bool Renderer::IsTextureValid(TextureHandle texture) const noexcept

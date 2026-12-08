@@ -6,12 +6,13 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 
 - Dockable Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri; koyu/açık/cihaz teması seçimi ve panel düzeni kullanıcı tercihleri dizinine yazılır. Cihaz teması değişikliği çalışırken izlenir.
 - ECS entity oluşturma/silme/seçme, isim, parent, Transform ve desteklenen mesh render bileşenlerinin düzenlenmesi.
+- `Edit` menüsü, toolbar, `Ctrl+Z` ve `Ctrl+Y` ile scene undo/redo; Inspector alanı ve gizmo sürüklemeleri tek işlemde birleştirilir. History yeni/açılan sahnede sıfırlanır; Physics body veya serileştirilemeyen özel ECS component içeren sahnelerde devre dışıdır. History en fazla 64 işlem, 64 MiB/snapshot ve 128 MiB toplam saklanan durumla sınırlıdır.
 - Hierarchy üzerinde sağ tık veya `Ctrl+D` ile entity kopyalama; `Delete` ile seçili entity'yi silme. Transform ve desteklenen 2D/3D render bileşenleri kopyalanır; fizik gövdeli entity'ler kayıpsız kopyalama desteklenene kadar reddedilir.
 - Kaydedilmemiş değişikliklerle sahne oluşturma/yükleme seçildiğinde kaydetme, değişiklikleri atma veya iptal seçenekleri sunulur. Simülasyon çalışırken sahne kaydetme/yükleme ve yeni sahne oluşturma engellenir.
 - Content Browser'dan dahili 2D quad ve 3D cube oluşturma; varsayılan `scenes/main.stratium` sahnesi yüklenir, primitive GPU handle'ları yeniden bağlanır. Proje başlangıç sahnesi `.stratium/project.ini` içinde tutulur.
 - Content Browser proje `assets` klasörünü listeler; seçili varlığı veya projeyi `vscode://` protokolüyle harici VS Code'da açar. Gömülü kod editörü yoktur; VS Code ve URL handler sistemde kurulu olmalıdır.
 - Editör, Engine `AssetManager`'ını proje `assets` köküne bağlar. Mesh kataloğunda kararlı ID'li dahili 2D Quad ve 3D Cube bulunur; sahne açılırken bu ID'ler yeni GPU mesh handle'larına çözülür. Çözümlenemeyen mesh referansları Content Browser ve Scene görünümünde listelenir; yalnızca bu mesh'ler atlanır, çözümlenen varlıklar çizilmeye devam eder.
-- Scene viewport'ta tıklayarak renderable entity seçilebilir. `W` taşıma, `E` döndürme, `R` ölçekleme aracını seçer; gizmo sürüklemeleri yalnızca simülasyon duraklatılmışken etkindir. Snap seçeneği taşıma ve ölçek adımlarını ızgaraya yaklaştırır. Content Browser'daki dahili mesh varlıkları Scene'e sürüklenebilir; 2D imleç koordinatına, 3D ise zemin düzlemindeki imleç ışını kesişimine yerleştirilir.
+- Scene viewport'ta mesh sınırlarına karşı kamera ışını testiyle renderable entity seçilebilir; 3D'de en yakın kesişim, 2D'de en üstte çizilen görünür layer seçilir. `W` taşıma, `E` döndürme, `R` ölçekleme aracını seçer; gizmo sürüklemeleri yalnızca simülasyon duraklatılmışken etkindir. Snap etkinse taşıma, ölçekleme ve yerleştirme adımları tutarlı aralıklara yuvarlanır. Content Browser varlıkları viewport kameradan üretilen ışınla 2D/3D yerleştirme düzlemlerine bırakılır; geçersiz ışın/kesişim reddedilir.
 - Content Browser'daki `.glb` dosyaları 3D Scene viewport'una sürüklenerek eklenebilir. glTF 2.0 statik triangle/triangle-strip/triangle-fan geometrisi, node dönüşümleri ve materyal base-color faktörü içe aktarılır; dosya boyutu 256 MiB ile sınırlıdır. İçe aktarılan parça asset ID'leri sahneye kaydedilir ve sahne tekrar açıldığında AssetManager üzerinden GPU mesh'leri yeniden oluşturulur.
 - Content Browser PNG'lerinin türü, byte boyutu ve çözünürlüğü Asset Inspector'da gösterilir. PNG'ler 2D Scene viewport'una sürüklenip imlecin dünya koordinatında sprite oluşturabilir; alternatif olarak **Create Sprite from Selected PNG** seçili PNG'yi kamera merkezine yerleştirir. Texture'lar `AssetManager` üzerinden okunur ve GPU handle'ları editör ömrü boyunca önbelleğe alınır. Inspector sprite tint ve layer değerlerini düzenler.
 - Sahne yolları proje köküne göreli `.stratium` dosyalarıdır. `scenes` dizinindeki kayıtlı sahneler Content Browser'da listelenir; sahne açma, kaydetme ve yeni benzersiz sahne oluşturma proje başlangıç sahnesi ayarını günceller. Kaydetme eksik dizinleri oluşturur ve scene dosyasını atomik yazar.
@@ -38,10 +39,11 @@ Physics body'leri root Transform gerektirir. Deserialize girdiyi doğrular, Phys
 
 ## Sınırlamalar ve sonraki kapılar
 
-1. glTF materyal texture'ları, normal/roughness/metallic kanalları, skinning ve animation desteğini Renderer/import pipeline'ına eklemek.
-2. Viewport seçimi merkez-nokta tabanlıdır; 3D yerleştirme zemin düzlemine yapılır. Gelişmiş hit-test, düzlem/eksen kısıtları ve viewport otomasyonunu geliştirmek.
-3. Özel ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek; bu havuzlar mevcut serializer tarafından reddedilir.
-4. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
-5. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
+1. Editor'ın soluk/gri görünümünü merkezi semantik renk paletiyle iyileştirmek; dark/light ve sistem temalarında panel, metin, seçim, hover, odak ve uyarı kontrastını tutarlı hale getirmek.
+2. Gizmo için düzlem kısıtları ve viewport etkileşimleri için GUI otomasyonunu geliştirmek.
+3. glTF materyal texture'ları, normal/roughness/metallic kanalları, skinning ve animation desteğini Renderer/import pipeline'ına eklemek.
+4. Özel ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek; bu havuzlar mevcut serializer tarafından reddedilir.
+5. Lua Script component lifecycle, script dosyası düzenleme/hot reload ve güvenli deferred ECS değişikliklerini tasarlamak.
+6. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
 
 Play snapshot'ları Physics settings dahil SceneSerializer kapsamındadır; özel ECS component içeren sahnelerde Play başlatılmaz ve desteklenmeyen verinin hatası gösterilir. Physics hızları sahne dosyasında korunmaz. GLB içe aktarımı şu an statik geometri ve materyal base-color faktörüyle sınırlıdır; modeller mevcut 3D renderer gibi ışıksız çizilir. Texture/alpha, normal/PBR aydınlatma, animasyon/skinning ve dış URI buffer'ları desteklenmez. Asset persistence dosya tabanlıdır ve proje-asset köküne kısıtlı yollar kullanır; metadata/GUID kataloğu ve hot reload sonraki aşamalardır. Batching, sprite sheet/animasyon ve Lua scene lifecycle da kapsam dışıdır.

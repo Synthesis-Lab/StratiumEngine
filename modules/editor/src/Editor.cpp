@@ -4,6 +4,8 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
+#include "EditorHistory.hpp"
+#include "ViewportMath.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -44,6 +46,8 @@ namespace Stratium::Editor {
         constexpr std::string_view Builtin3DCubeAssetId =
             "stratium://primitives/cube-3d";
         constexpr std::string_view GltfAssetPrefix = "gltf://";
+        constexpr std::uint64_t TransformGizmoInteractionId =
+            0xFFFFFFFFFFFFFFFFULL;
         constexpr std::size_t MaximumGltfAssetBytes = 256u * 1024u * 1024u;
         constexpr std::size_t MaximumGltfPrimitiveVertices = 5u * 1024u * 1024u;
 
@@ -241,7 +245,8 @@ namespace Stratium::Editor {
         : m_engine(engine),
           m_preferences_directory(std::move(preferences_directory)),
           m_project_root(STRATIUM_PROJECT_ROOT),
-          m_asset_directory(m_project_root / "assets")
+          m_asset_directory(m_project_root / "assets"),
+          m_history(std::make_unique<Detail::EditorHistory>())
     {
         constexpr char default_scene[] = "scenes/main.stratium";
         std::copy(std::begin(default_scene), std::end(default_scene), m_scene_path.begin());
@@ -374,6 +379,7 @@ namespace Stratium::Editor {
                          scene_error.message());
         }
         ProcessPendingResources();
+        ResetHistory(true);
         return true;
     }
 
@@ -406,7 +412,7 @@ namespace Stratium::Editor {
         }
 
         const auto previously_selected = m_selected_entity;
-        CreatePrimitive(SceneMode::TwoD, &m_pending_sprite_position);
+        CreatePrimitive(SceneMode::TwoD, &m_pending_sprite_position, false);
         if (m_selected_entity == previously_selected ||
             !m_engine.GetWorld().IsAlive(m_selected_entity)) {
             return;
@@ -420,7 +426,7 @@ namespace Stratium::Editor {
         renderable->texture = texture;
         renderable->texture_asset_id = std::move(asset_path);
         renderable->tint = glm::vec4{1.0f};
-        m_dirty = true;
+        MarkSceneChanged();
         PushOutput("Created sprite from " + renderable->texture_asset_id + ".");
     }
 
@@ -528,10 +534,20 @@ namespace Stratium::Editor {
                 m_view_projection = projection * view;
             }
         }
+        FinishHistoryInteraction();
     }
 
     void Editor::DrawMenuBar()
     {
+        const bool keyboard_command_allowed =
+            !ImGui::GetIO().WantTextInput && ImGui::GetActiveID() == 0;
+        if (keyboard_command_allowed && ImGui::GetIO().KeyCtrl &&
+            ImGui::IsKeyPressed(ImGuiKey_Z)) {
+            RestoreHistoryState(ImGui::GetIO().KeyShift);
+        } else if (keyboard_command_allowed && ImGui::GetIO().KeyCtrl &&
+                   ImGui::IsKeyPressed(ImGuiKey_Y)) {
+            RestoreHistoryState(true);
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_S) && ImGui::GetIO().KeyCtrl &&
             !ImGui::GetIO().WantTextInput) {
             SaveScene();
@@ -589,6 +605,22 @@ namespace Stratium::Editor {
                                     m_engine.GetWorld().IsAlive(m_selected_entity))) {
                 m_entity_to_delete = m_selected_entity;
             }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Edit")) {
+            const bool can_edit_history =
+                m_engine.IsPaused() && !m_play_session_active &&
+                CanUseHistory();
+            ImGui::BeginDisabled(!can_edit_history || !m_history->CanUndo());
+            if (ImGui::MenuItem("Undo", "Ctrl+Z")) {
+                RestoreHistoryState(false);
+            }
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(!can_edit_history || !m_history->CanRedo());
+            if (ImGui::MenuItem("Redo", "Ctrl+Y")) {
+                RestoreHistoryState(true);
+            }
+            ImGui::EndDisabled();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View")) {
@@ -725,6 +757,22 @@ namespace Stratium::Editor {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
+        ImGui::BeginDisabled(
+            !paused || m_play_session_active || !CanUseHistory() ||
+            !m_history->CanUndo());
+        if (ImGui::Button("Undo")) {
+            RestoreHistoryState(false);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(
+            !paused || m_play_session_active || !CanUseHistory() ||
+            !m_history->CanRedo());
+        if (ImGui::Button("Redo")) {
+            RestoreHistoryState(true);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
         if (ImGui::Button("Focus (F)")) {
             FrameSelection();
         }
@@ -764,7 +812,7 @@ namespace Stratium::Editor {
             const auto entity = m_engine.GetWorld().CreateEntity("Entity");
             m_engine.GetWorld().AddTransform(entity);
             m_selected_entity = entity;
-            m_dirty = true;
+            MarkSceneChanged();
         }
         ImGui::SameLine();
         if (ImGui::Button("Delete") &&
@@ -787,9 +835,14 @@ namespace Stratium::Editor {
             DrawEntityNode(entity, entities);
         }
         if (m_entity_to_delete) {
-            if (m_engine.GetWorld().DestroyEntity(m_entity_to_delete)) {
+            const auto& registry = m_engine.GetWorld().GetRegistry();
+            if (registry.Has<RigidBody>(m_entity_to_delete) ||
+                registry.Has<RigidBody2D>(m_entity_to_delete)) {
+                SetLastError(
+                    "Entities with Physics bodies cannot be deleted while undo is enabled.");
+            } else if (m_engine.GetWorld().DestroyEntity(m_entity_to_delete)) {
                 m_selected_entity = {};
-                m_dirty = true;
+                MarkSceneChanged();
             } else {
                 SetLastError("Could not delete the selected entity: " +
                              m_engine.GetWorld().GetLastError());
@@ -879,7 +932,7 @@ namespace Stratium::Editor {
         ImGui::BeginDisabled(!can_edit);
         if (ImGui::InputText("Name", name, sizeof(name))) {
             if (world.SetEntityName(m_selected_entity, name)) {
-                m_dirty = true;
+                MarkSceneChanged(ImGui::GetActiveID());
             } else {
                 SetLastError("Could not rename entity: " + world.GetLastError());
             }
@@ -895,7 +948,7 @@ namespace Stratium::Editor {
                     if (std::isfinite(position.x) && std::isfinite(position.y) &&
                         std::isfinite(position.z)) {
                         transform->SetLocalPosition(position);
-                        m_dirty = true;
+                        MarkSceneChanged(ImGui::GetActiveID());
                     } else {
                         SetLastError("Transform position must contain finite values.");
                     }
@@ -907,7 +960,7 @@ namespace Stratium::Editor {
                         std::isfinite(rotation.z)) {
                         transform->SetLocalRotation(
                             glm::normalize(glm::quat(glm::radians(rotation))));
-                        m_dirty = true;
+                        MarkSceneChanged(ImGui::GetActiveID());
                     } else {
                         SetLastError("Transform rotation must contain finite values.");
                     }
@@ -917,7 +970,7 @@ namespace Stratium::Editor {
                     if (std::isfinite(scale.x) && std::isfinite(scale.y) &&
                         std::isfinite(scale.z)) {
                         transform->SetLocalScale(scale);
-                        m_dirty = true;
+                        MarkSceneChanged(ImGui::GetActiveID());
                     } else {
                         SetLastError("Transform scale must contain finite values.");
                     }
@@ -931,7 +984,7 @@ namespace Stratium::Editor {
                 if (ImGui::BeginCombo("Parent", parent_name.c_str())) {
                     if (ImGui::Selectable("None", !parent)) {
                         if (world.SetParent(m_selected_entity, {})) {
-                            m_dirty = true;
+                            MarkSceneChanged(ImGui::GetActiveID());
                         } else {
                             SetLastError(world.GetLastError());
                         }
@@ -948,7 +1001,7 @@ namespace Stratium::Editor {
                             : std::string{candidate_name};
                         if (ImGui::Selectable(label.c_str(), candidate == parent)) {
                             if (world.SetParent(m_selected_entity, candidate)) {
-                                m_dirty = true;
+                                MarkSceneChanged(ImGui::GetActiveID());
                             } else {
                                 SetLastError(world.GetLastError());
                             }
@@ -959,7 +1012,7 @@ namespace Stratium::Editor {
             }
         } else if (ImGui::Button("Add Transform")) {
             world.AddTransform(m_selected_entity);
-            m_dirty = true;
+            MarkSceneChanged();
         }
 
         auto& registry = world.GetRegistry();
@@ -975,7 +1028,7 @@ namespace Stratium::Editor {
                         0,
                         true,
                         std::string{Builtin2DQuadAssetId}});
-                m_dirty = true;
+                MarkSceneChanged();
             }
             if (!registry.Has<Graphics::MeshRender>(m_selected_entity)) {
                 if (registry.Has<Graphics::MeshRender2D>(m_selected_entity)) {
@@ -988,7 +1041,7 @@ namespace Stratium::Editor {
                             m_builtin_3d_cube,
                             true,
                             std::string{Builtin3DCubeAssetId}});
-                    m_dirty = true;
+                    MarkSceneChanged();
                 }
             }
         }
@@ -996,26 +1049,26 @@ namespace Stratium::Editor {
             bool remove_component = false;
             if (ImGui::CollapsingHeader("Mesh Render (3D)", ImGuiTreeNodeFlags_DefaultOpen)) {
                 if (ImGui::Checkbox("Visible##3d", &mesh->visible)) {
-                    m_dirty = true;
+                    MarkSceneChanged(ImGui::GetActiveID());
                 }
                 ImGui::TextWrapped("Asset: %s", mesh->asset_id.c_str());
                 remove_component = ImGui::Button("Remove##mesh3d");
             }
             if (remove_component) {
                 registry.Remove<Graphics::MeshRender>(m_selected_entity);
-                m_dirty = true;
+                MarkSceneChanged();
             }
         }
         if (auto* mesh = registry.TryGet<Graphics::MeshRender2D>(m_selected_entity)) {
             bool remove_component = false;
             if (ImGui::CollapsingHeader("Mesh Render (2D)", ImGuiTreeNodeFlags_DefaultOpen)) {
                 if (ImGui::Checkbox("Visible##2d", &mesh->visible)) {
-                    m_dirty = true;
+                    MarkSceneChanged(ImGui::GetActiveID());
                 }
                 int layer = mesh->layer;
                 if (ImGui::InputInt("Layer", &layer)) {
                     mesh->layer = layer;
-                    m_dirty = true;
+                    MarkSceneChanged(ImGui::GetActiveID());
                 }
                 ImGui::TextWrapped("Asset: %s", mesh->asset_id.c_str());
                 if (!mesh->texture_asset_id.empty()) {
@@ -1026,9 +1079,10 @@ namespace Stratium::Editor {
                             std::isfinite(mesh->tint.g) &&
                             std::isfinite(mesh->tint.b) &&
                             std::isfinite(mesh->tint.a)) {
-                            m_dirty = true;
+                            MarkSceneChanged(ImGui::GetActiveID());
                         } else {
                             mesh->tint = glm::vec4{1.0f};
+                            MarkSceneChanged(ImGui::GetActiveID());
                             SetLastError(
                                 "Sprite tint must contain finite values.");
                         }
@@ -1038,7 +1092,7 @@ namespace Stratium::Editor {
             }
             if (remove_component) {
                 registry.Remove<Graphics::MeshRender2D>(m_selected_entity);
-                m_dirty = true;
+                MarkSceneChanged();
             }
         }
         ImGui::EndDisabled();
@@ -1216,6 +1270,25 @@ namespace Stratium::Editor {
                 : std::max(0.5f, m_3d_distance * 0.25f);
             const ImVec2 mouse_ui = ImGui::GetIO().MousePos;
             const glm::vec2 mouse_position{mouse_ui.x, mouse_ui.y};
+            const auto compute_placement_position =
+                [&](const glm::vec3& plane_point,
+                    const glm::vec3& plane_normal, float snap_step,
+                    bool two_dimensional, glm::vec3& placement_position) {
+                    Detail::ViewportRay ray;
+                    if (!Detail::ViewportMath::MakeRay(
+                            mouse_position, viewport_position, viewport_size,
+                            m_view_projection, ray) ||
+                        !Detail::ViewportMath::IntersectPlane(
+                            ray, plane_point, plane_normal,
+                            placement_position)) {
+                        return false;
+                    }
+                    if (m_snap_enabled) {
+                        placement_position = Detail::ViewportMath::SnapPosition(
+                            placement_position, snap_step, two_dimensional);
+                    }
+                    return Detail::ViewportMath::IsFinite(placement_position);
+                };
             bool gizmo_hovered = false;
             if (ImGui::IsWindowHovered() && m_engine.IsPaused() &&
                 m_engine.GetWorld().IsAlive(m_selected_entity)) {
@@ -1363,7 +1436,7 @@ namespace Stratium::Editor {
                                 transform->SetLocalRotation(glm::normalize(
                                     glm::angleAxis(delta_angle, local_axis) *
                                     m_transform_drag_start_rotation));
-                                m_dirty = true;
+                                MarkSceneChanged(TransformGizmoInteractionId);
                             }
                         } else {
                             const float delta_pixels = glm::dot(
@@ -1403,7 +1476,7 @@ namespace Stratium::Editor {
                                 if (can_translate) {
                                     transform->SetLocalPosition(
                                         m_transform_drag_start_position + local_delta);
-                                    m_dirty = true;
+                                    MarkSceneChanged(TransformGizmoInteractionId);
                                 }
                             } else {
                                 float amount = delta_fraction * 1.5f;
@@ -1419,7 +1492,7 @@ namespace Stratium::Editor {
                                 transform->SetLocalScale(scale);
                             }
                             if (m_transform_tool == TransformTool::Scale) {
-                                m_dirty = true;
+                                MarkSceneChanged(TransformGizmoInteractionId);
                             }
                         }
                     }
@@ -1427,38 +1500,55 @@ namespace Stratium::Editor {
             } else if (!gizmo_hovered && ImGui::IsWindowHovered() &&
                        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                 auto& world = m_engine.GetWorld();
-                float closest_distance = 22.0f;
-                ECS::Entity closest_entity{};
-                for (const auto entity : world.GetRegistry().GetAliveEntities()) {
-                    const auto* transform = world.TryGetTransform(entity);
-                    if (!transform) {
-                        continue;
-                    }
-                    bool renderable = false;
+                Detail::ViewportRay ray;
+                if (Detail::ViewportMath::MakeRay(
+                        mouse_position, viewport_position, viewport_size,
+                        m_view_projection, ray)) {
+                    std::vector<Detail::ViewportPickTarget> pick_targets;
+                    std::vector<ECS::Entity> pick_entities;
+                    auto& registry = world.GetRegistry();
+                    const auto append_pick_target =
+                        [&](ECS::Entity entity, Transform& transform,
+                            Graphics::MeshHandle mesh_handle, bool visible,
+                            std::int32_t layer) {
+                            Graphics::MeshBounds mesh_bounds;
+                            if (!visible ||
+                                !m_engine.GetRenderer().GetMeshBounds(
+                                    mesh_handle, mesh_bounds)) {
+                                return;
+                            }
+                            pick_entities.push_back(entity);
+                            pick_targets.push_back({
+                                transform.GetWorldMatrix(),
+                                {mesh_bounds.minimum, mesh_bounds.maximum},
+                                layer,
+                                true});
+                        };
                     if (m_scene_mode == SceneMode::TwoD) {
-                        const auto* mesh = world.GetRegistry().TryGet<
-                            Graphics::MeshRender2D>(entity);
-                        renderable = mesh && mesh->visible &&
-                            m_engine.GetRenderer().IsMeshValid(mesh->mesh);
+                        registry.Each<Transform, Graphics::MeshRender2D>(
+                            [&](ECS::Entity entity, Transform& transform,
+                                Graphics::MeshRender2D& mesh) {
+                                append_pick_target(
+                                    entity, transform, mesh.mesh, mesh.visible,
+                                    mesh.layer);
+                            });
                     } else {
-                        const auto* mesh = world.GetRegistry().TryGet<
-                            Graphics::MeshRender>(entity);
-                        renderable = mesh && mesh->visible &&
-                            m_engine.GetRenderer().IsMeshValid(mesh->mesh);
+                        registry.Each<Transform, Graphics::MeshRender>(
+                            [&](ECS::Entity entity, Transform& transform,
+                                Graphics::MeshRender& mesh) {
+                                append_pick_target(
+                                    entity, transform, mesh.mesh, mesh.visible,
+                                    0);
+                            });
                     }
-                    glm::vec2 screen_position;
-                    if (renderable && ProjectWorldPoint(
-                            glm::vec3{transform->GetWorldMatrix()[3]},
-                            viewport_position, viewport_size, screen_position)) {
-                        const float distance = glm::length(
-                            mouse_position - screen_position);
-                        if (distance < closest_distance) {
-                            closest_distance = distance;
-                            closest_entity = entity;
-                        }
-                    }
+                    const auto selected_index =
+                        m_scene_mode == SceneMode::TwoD
+                        ? Detail::ViewportMath::PickTopmost2D(ray, pick_targets)
+                        : Detail::ViewportMath::PickNearest3D(ray, pick_targets);
+                    m_selected_entity = selected_index
+                        ? pick_entities[*selected_index]
+                        : ECS::Entity{};
                 }
-                m_selected_entity = closest_entity;
             }
 
             if (ImGui::IsWindowHovered()) {
@@ -1534,55 +1624,27 @@ namespace Stratium::Editor {
                         });
                     if (asset != BuiltinMeshAssets.end()) {
                         glm::vec3 placement_position{0.0f};
-                        const glm::vec2 uv{
-                            (mouse_position.x - viewport_position.x) /
-                                std::max(viewport_size.x, 1.0f),
-                            (mouse_position.y - viewport_position.y) /
-                                std::max(viewport_size.y, 1.0f)};
-                        if (asset->mode == SceneMode::TwoD) {
-                            placement_position = {
-                                m_2d_camera_position.x +
-                                    (uv.x - 0.5f) * 1280.0f * m_2d_zoom,
-                                m_2d_camera_position.y -
-                                    (uv.y - 0.5f) * 720.0f * m_2d_zoom,
-                                0.0f};
+                        if (asset->mode != m_scene_mode) {
+                            SetLastError(
+                                asset->mode == SceneMode::TwoD
+                                    ? "2D meshes can only be placed in a 2D Scene."
+                                    : "3D meshes can only be placed in a 3D Scene.");
                         } else {
-                            const glm::vec4 near_clip{
-                                uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f,
-                                0.0f, 1.0f};
-                            const glm::vec4 far_clip{
-                                near_clip.x, near_clip.y, 1.0f, 1.0f};
-                            const glm::mat4 inverse_view_projection =
-                                glm::inverse(m_view_projection);
-                            const glm::vec4 near_world =
-                                inverse_view_projection * near_clip;
-                            const glm::vec4 far_world =
-                                inverse_view_projection * far_clip;
-                            if (std::abs(near_world.w) > 0.0001f &&
-                                std::abs(far_world.w) > 0.0001f) {
-                                const glm::vec3 ray_origin =
-                                    glm::vec3{near_world} / near_world.w;
-                                const glm::vec3 ray_end =
-                                    glm::vec3{far_world} / far_world.w;
-                                const glm::vec3 ray_direction =
-                                    glm::normalize(ray_end - ray_origin);
-                                if (std::abs(ray_direction.y) > 0.0001f) {
-                                    const float distance =
-                                        -ray_origin.y / ray_direction.y;
-                                    if (distance >= 0.0f) {
-                                        placement_position =
-                                            ray_origin + ray_direction * distance;
-                                    } else {
-                                        placement_position = m_3d_camera_target;
-                                    }
-                                } else {
-                                    placement_position = m_3d_camera_target;
-                                }
+                            const bool is_2d =
+                                m_scene_mode == SceneMode::TwoD;
+                            if (!compute_placement_position(
+                                    glm::vec3{0.0f},
+                                    is_2d ? glm::vec3{0.0f, 0.0f, 1.0f}
+                                          : glm::vec3{0.0f, 1.0f, 0.0f},
+                                    is_2d ? 10.0f : 0.5f, is_2d,
+                                    placement_position)) {
+                                SetLastError(
+                                    "Could not place the mesh: invalid viewport ray or placement plane.");
                             } else {
-                                placement_position = m_3d_camera_target;
+                                CreatePrimitive(
+                                    asset->mode, &placement_position);
                             }
                         }
-                        CreatePrimitive(asset->mode, &placement_position);
                     }
                 } else if (const ImGuiPayload* payload =
                                ImGui::AcceptDragDropPayload(
@@ -1596,18 +1658,16 @@ namespace Stratium::Editor {
                     } else if (payload->DataSize > 1) {
                         const std::string asset_path{
                             static_cast<const char*>(payload->Data)};
-                        const glm::vec2 uv{
-                            (mouse_position.x - viewport_position.x) /
-                                std::max(viewport_size.x, 1.0f),
-                            (mouse_position.y - viewport_position.y) /
-                                std::max(viewport_size.y, 1.0f)};
-                        const glm::vec3 placement_position{
-                            m_2d_camera_position.x +
-                                (uv.x - 0.5f) * 1280.0f * m_2d_zoom,
-                            m_2d_camera_position.y -
-                                (uv.y - 0.5f) * 720.0f * m_2d_zoom,
-                            0.0f};
-                        QueueSpriteFromAsset(asset_path, placement_position);
+                        glm::vec3 placement_position;
+                        if (!compute_placement_position(
+                                glm::vec3{0.0f},
+                                {0.0f, 0.0f, 1.0f}, 10.0f, true,
+                                placement_position)) {
+                            SetLastError(
+                                "Could not place the sprite: invalid viewport ray or placement plane.");
+                        } else {
+                            QueueSpriteFromAsset(asset_path, placement_position);
+                        }
                     }
                 } else if (const ImGuiPayload* payload =
                                ImGui::AcceptDragDropPayload(
@@ -1624,41 +1684,16 @@ namespace Stratium::Editor {
                         const std::string asset_path{
                             static_cast<const char*>(payload->Data),
                             static_cast<std::size_t>(payload->DataSize - 1)};
-                        const glm::vec2 uv{
-                            (mouse_position.x - viewport_position.x) /
-                                std::max(viewport_size.x, 1.0f),
-                            (mouse_position.y - viewport_position.y) /
-                                std::max(viewport_size.y, 1.0f)};
-                        glm::vec3 placement_position = m_3d_camera_target;
-                        const glm::vec4 near_clip{
-                            uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f,
-                            0.0f, 1.0f};
-                        const glm::vec4 far_clip{
-                            near_clip.x, near_clip.y, 1.0f, 1.0f};
-                        const glm::mat4 inverse_view_projection =
-                            glm::inverse(m_view_projection);
-                        const glm::vec4 near_world =
-                            inverse_view_projection * near_clip;
-                        const glm::vec4 far_world =
-                            inverse_view_projection * far_clip;
-                        if (std::abs(near_world.w) > 0.0001f &&
-                            std::abs(far_world.w) > 0.0001f) {
-                            const glm::vec3 ray_origin =
-                                glm::vec3{near_world} / near_world.w;
-                            const glm::vec3 ray_end =
-                                glm::vec3{far_world} / far_world.w;
-                            const glm::vec3 ray_direction =
-                                glm::normalize(ray_end - ray_origin);
-                            if (std::abs(ray_direction.y) > 0.0001f) {
-                                const float distance =
-                                    -ray_origin.y / ray_direction.y;
-                                if (distance >= 0.0f) {
-                                    placement_position =
-                                        ray_origin + ray_direction * distance;
-                                }
-                            }
+                        glm::vec3 placement_position;
+                        if (!compute_placement_position(
+                                glm::vec3{0.0f}, {0.0f, 1.0f, 0.0f},
+                                0.5f, false,
+                                placement_position)) {
+                            SetLastError(
+                                "Could not place the GLB model: invalid viewport ray or ground-plane intersection.");
+                        } else {
+                            QueueGltfFromAsset(asset_path, placement_position);
                         }
-                        QueueGltfFromAsset(asset_path, placement_position);
                     }
                 }
                 ImGui::EndDragDropTarget();
@@ -2035,7 +2070,7 @@ namespace Stratium::Editor {
             if (!m_script_engine.Execute(m_lua_source.data(), "[editor console]")) {
                 SetLastError("Lua error: " + m_script_engine.GetLastError());
             } else {
-                m_dirty = true;
+                MarkSceneChanged();
                 m_last_error.clear();
                 PushOutput("Lua chunk executed successfully.");
             }
@@ -2126,6 +2161,7 @@ namespace Stratium::Editor {
                 "The editor can only start Play mode from a paused edit scene.");
             return false;
         }
+        m_history->CommitPending();
         std::string error;
         if (!SceneSerializer::Serialize(
                 m_engine.GetWorld(), m_play_snapshot, error)) {
@@ -2330,7 +2366,7 @@ namespace Stratium::Editor {
             SetLastError("Lua error in '" + asset_path + "': " + execution_error);
             return;
         }
-        m_dirty = true;
+        MarkSceneChanged();
         m_last_error.clear();
         PushOutput("Executed Lua script: " + asset_path);
     }
@@ -2414,12 +2450,12 @@ namespace Stratium::Editor {
             return;
         }
         m_selected_entity = duplicate;
-        m_dirty = true;
+        MarkSceneChanged();
         PushOutput("Duplicated entity " + std::to_string(source_entity.index) + ".");
     }
 
     void Editor::CreatePrimitive(
-        SceneMode mode, const glm::vec3* placement_position)
+        SceneMode mode, const glm::vec3* placement_position, bool record_history)
     {
         if (!m_engine.IsPaused()) {
             SetLastError("Pause simulation before creating scene objects.");
@@ -2469,7 +2505,9 @@ namespace Stratium::Editor {
         }
         m_selected_entity = entity;
         m_scene_mode = mode;
-        m_dirty = true;
+        if (record_history) {
+            MarkSceneChanged();
+        }
         PushOutput("Created built-in " + name + ".");
     }
 
@@ -2928,6 +2966,7 @@ namespace Stratium::Editor {
         const auto loaded_entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
         m_selected_entity = loaded_entities.empty() ? ECS::Entity{} : loaded_entities.front();
         m_dirty = false;
+        ResetHistory(true);
         const bool settings_saved = SaveProjectSettings(normalized_path);
         PushOutput("Loaded scene: " + absolute_path.string());
         if (!m_lua_available) {
@@ -2945,6 +2984,7 @@ namespace Stratium::Editor {
             SetLastError("Stop Play mode before saving the edit scene.");
             return false;
         }
+        m_history->CommitPending();
         std::string error;
         std::filesystem::path absolute_path;
         std::string normalized_path;
@@ -2968,6 +3008,7 @@ namespace Stratium::Editor {
             return false;
         }
         m_dirty = false;
+        m_saved_scene_snapshot = m_history->Current().scene;
         if (!SaveProjectSettings(normalized_path)) {
             return false;
         }
@@ -3019,6 +3060,7 @@ namespace Stratium::Editor {
         std::copy(new_scene_path.begin(), new_scene_path.end(), m_scene_path.begin());
         m_scene_path[new_scene_path.size()] = '\0';
         m_selected_entity = {};
+        ResetHistory(false);
         m_dirty = true;
         PushOutput("Created a new empty scene.");
         if (!m_lua_available) {
@@ -3043,6 +3085,151 @@ namespace Stratium::Editor {
     {
         m_last_error = std::move(message);
         PushOutput(m_last_error);
+    }
+
+    void Editor::MarkSceneChanged(std::uint64_t interaction_id)
+    {
+        m_dirty = true;
+        if (m_play_session_active || !m_history) {
+            return;
+        }
+        if (!CanUseHistory()) {
+            m_history->Reset({});
+            constexpr std::string_view message =
+                "Undo history is disabled while the scene contains Physics bodies.";
+            if (m_last_error != message) {
+                SetLastError(std::string{message});
+            }
+            return;
+        }
+
+        Detail::EditorHistorySnapshot snapshot;
+        std::string error;
+        if (!CaptureHistorySnapshot(snapshot, error)) {
+            m_history->Reset({});
+            m_saved_scene_snapshot.clear();
+            auto message =
+                "Edit applied, but Undo history could not be updated: " + error;
+            if (m_last_error != message) {
+                SetLastError(std::move(message));
+            }
+            return;
+        }
+        if (!m_history->Record(std::move(snapshot), interaction_id, error)) {
+            auto message = "Edit applied, but Undo history is unavailable: " + error;
+            if (m_last_error != message) {
+                SetLastError(std::move(message));
+            }
+        }
+    }
+
+    bool Editor::CaptureHistorySnapshot(
+        Detail::EditorHistorySnapshot& snapshot, std::string& error) const
+    {
+        if (!SceneSerializer::Serialize(
+                m_engine.GetWorld(), snapshot.scene, error)) {
+            return false;
+        }
+        snapshot.selected_entity_index =
+            Detail::EditorHistorySnapshot::NoSelection;
+        const auto entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
+        for (std::size_t index = 0; index < entities.size(); ++index) {
+            if (entities[index] == m_selected_entity) {
+                snapshot.selected_entity_index = index;
+                break;
+            }
+        }
+        return true;
+    }
+
+    void Editor::ResetHistory(bool mark_saved)
+    {
+        Detail::EditorHistorySnapshot snapshot;
+        std::string error;
+        if (!CaptureHistorySnapshot(snapshot, error)) {
+            m_history->Reset({});
+            m_saved_scene_snapshot.clear();
+            SetLastError(
+                "Undo history is unavailable for this scene: " + error);
+            return;
+        }
+        m_history->Reset(std::move(snapshot));
+        m_saved_scene_snapshot = mark_saved
+            ? m_history->Current().scene
+            : std::string{};
+    }
+
+    bool Editor::CanUseHistory() const noexcept
+    {
+        const auto& registry = m_engine.GetWorld().GetRegistry();
+        return registry.ComponentPoolSize<RigidBody>() == 0 &&
+               registry.ComponentPoolSize<RigidBody2D>() == 0;
+    }
+
+    bool Editor::RestoreHistoryState(bool redo)
+    {
+        if (!m_engine.IsPaused() || m_play_session_active) {
+            SetLastError("Undo and redo are only available in edit mode.");
+            return false;
+        }
+        if (!CanUseHistory()) {
+            SetLastError(
+                "Undo and redo are disabled while the scene contains Physics bodies.");
+            return false;
+        }
+
+        Detail::EditorHistorySnapshot snapshot;
+        const bool restored = redo
+            ? m_history->Redo(snapshot)
+            : m_history->Undo(snapshot);
+        if (!restored) {
+            return false;
+        }
+        std::string error;
+        if (!SceneSerializer::Deserialize(
+                m_engine.GetWorld(), snapshot.scene, error)) {
+            Detail::EditorHistorySnapshot rollback;
+            if (redo) {
+                m_history->Undo(rollback);
+            } else {
+                m_history->Redo(rollback);
+            }
+            SetLastError("Could not restore edit history: " + error);
+            return false;
+        }
+
+        m_last_error.clear();
+        m_transform_dragging = false;
+        m_entity_to_delete = {};
+        m_entity_to_duplicate = {};
+        const auto entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
+        m_selected_entity =
+            snapshot.selected_entity_index < entities.size()
+            ? entities[snapshot.selected_entity_index]
+            : ECS::Entity{};
+
+        ResolveBuiltInMeshes();
+        m_gltf_resolution_pending = true;
+        m_sprite_resolution_pending = true;
+        m_script_engine.Shutdown();
+        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        ProcessPendingResources();
+        m_dirty = m_history->Current().scene != m_saved_scene_snapshot;
+        PushOutput(redo ? "Redid the last scene edit." : "Undid the last scene edit.");
+        if (!m_lua_available) {
+            SetLastError(
+                "Scene history restored, but Lua tools could not be reinitialized: " +
+                m_script_engine.GetLastError());
+            return false;
+        }
+        return true;
+    }
+
+    void Editor::FinishHistoryInteraction()
+    {
+        if (m_history && !m_transform_dragging && ImGui::GetActiveID() == 0) {
+            m_history->CommitPending();
+        }
     }
 
     std::size_t Editor::GetVisibleRenderableCount()

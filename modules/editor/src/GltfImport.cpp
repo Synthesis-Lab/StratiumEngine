@@ -238,7 +238,7 @@ namespace Stratium::Editor {
         }
         m_selected_entity = created_entities.back();
         m_scene_mode = SceneMode::ThreeD;
-        m_dirty = true;
+        MarkSceneChanged();
         PushOutput(
             "Added " + std::to_string(created_entities.size()) +
             " model part(s) from " + std::string{asset_path} + ".");

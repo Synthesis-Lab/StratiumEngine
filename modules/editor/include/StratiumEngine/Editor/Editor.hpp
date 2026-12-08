@@ -8,8 +8,10 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -18,6 +20,11 @@
 struct ImDrawList;
 
 namespace Stratium::Editor {
+
+    namespace Detail {
+        class EditorHistory;
+        struct EditorHistorySnapshot;
+    }
 
     class Editor {
     public:
@@ -85,7 +92,8 @@ namespace Stratium::Editor {
             std::string_view asset_path);
         void ResolveSpriteTextures();
         void CreatePrimitive(
-            SceneMode mode, const glm::vec3* placement_position = nullptr);
+            SceneMode mode, const glm::vec3* placement_position = nullptr,
+            bool record_history = true);
         void DrawTransformGizmo(
             ImDrawList* draw_list, const glm::vec2& viewport_position,
             const glm::vec2& viewport_size);
@@ -107,6 +115,14 @@ namespace Stratium::Editor {
             std::string& normalized_relative_path) const;
         void PushOutput(std::string message);
         void SetLastError(std::string message);
+        void MarkSceneChanged(std::uint64_t interaction_id = 0);
+        bool CaptureHistorySnapshot(
+            Detail::EditorHistorySnapshot& snapshot,
+            std::string& error) const;
+        void ResetHistory(bool mark_saved);
+        bool CanUseHistory() const noexcept;
+        bool RestoreHistoryState(bool redo);
+        void FinishHistoryInteraction();
         std::size_t GetVisibleRenderableCount();
 
         Engine& m_engine;
@@ -133,6 +149,8 @@ namespace Stratium::Editor {
         std::array<char, 512> m_scene_path{};
         std::array<char, 2048> m_lua_source{};
         std::vector<std::string> m_output;
+        std::unique_ptr<Detail::EditorHistory> m_history;
+        std::string m_saved_scene_snapshot;
         Scripting::ScriptEngine m_script_engine;
         Graphics::Viewport m_scene_viewport;
         glm::mat4 m_view_projection{1.0f};

@@ -63,7 +63,7 @@ The Dear ImGui-based editor is included in every CMake configuration; stale `STR
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
 ```
 
-The editor MVP includes Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, and a Lua console. PNG sprites can be dropped into the 2D viewport and static GLB models into the 3D viewport; see the [Editor preparation notes](EDITOR_PREPARATION.md) for supported features and limitations. To run the real Vulkan-window smoke test:
+The editor MVP includes Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo, and a Lua console. PNG sprites can be dropped into the 2D viewport and static GLB models into the 3D viewport; see the [Editor preparation notes](EDITOR_PREPARATION.md) for supported features and limitations. To run the real Vulkan-window smoke test:
 
 ```powershell
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe --frames=120
@@ -95,7 +95,7 @@ To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure com
 
 ## Running QC tests
 
-After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser. Core scene tests also cover scene serialization/loading:
+After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math. Core scene tests also cover scene serialization/loading:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -112,7 +112,7 @@ MinGW test targets copy required runtime DLLs next to their executables, so the 
 
 Audio tests cover device-independent input validation and initialization/volume error paths. Actual audio playback on a device requires a separate manual runtime check.
 
-The Editor test target validates GLB parsing and CPU mesh generation; GPU upload/rollback and interactive UI workflows require the real Vulkan Editor smoke test separately.
+Editor test targets validate GLB parsing and CPU mesh generation, undo/redo history, and viewport ray/hit-test/placement math. GPU upload/rollback and real mouse/keyboard UI workflows require the Vulkan Editor smoke test separately.
 
 ## Dependency versions
 

@@ -6,12 +6,13 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 
 - Dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; dark/light/device theme preference and panel layout are stored in the user preferences directory. Device theme changes are tracked while the editor runs.
 - Create/delete/select ECS entities; edit names, parents, Transforms, and supported mesh-render components.
+- Scene undo/redo is available from the `Edit` menu, toolbar, `Ctrl+Z`, and `Ctrl+Y`; Inspector edits and gizmo drags are grouped into single actions. History resets on new/load, is disabled for scenes with Physics bodies or non-serializable custom ECS components, and is bounded to 64 actions, 64 MiB per snapshot, and 128 MiB of stored history.
 - Duplicate entities from the Hierarchy context menu or with `Ctrl+D`; press `Delete` to remove the selection. Transforms and supported 2D/3D render components are copied; entities with Physics bodies are rejected until safe Physics duplication is supported.
 - When creating or loading a scene with unsaved edits, choose to save, discard, or cancel. Saving/loading and creating scenes are disabled while simulation is running.
 - Create built-in 2D quads and 3D cubes from the Content Browser; the default `scenes/main.stratium` scene is loaded and primitive GPU handles are re-bound. The project startup scene is stored in `.stratium/project.ini`.
 - The Content Browser lists the project `assets` folder and opens the selected asset or project in external VS Code through the `vscode://` protocol. There is no embedded code editor; VS Code and its URL handler must be installed.
 - The editor initializes the Engine `AssetManager` with the project `assets` root. The mesh catalog contains stable IDs for the built-in 2D Quad and 3D Cube, which are resolved to fresh GPU mesh handles after scene load. Unresolved mesh references are listed in the Content Browser and Scene view; only those meshes are skipped while resolved assets continue rendering.
-- Click renderable entities in the Scene viewport to select them. `W` selects Move, `E` Rotate, and `R` Scale; gizmo drags are enabled only while simulation is paused. Snap rounds movement and scale changes to fixed steps. Built-in mesh assets can be dragged from the Content Browser into the Scene; 2D meshes are placed at the cursor's world position and 3D meshes at the cursor ray's intersection with the ground plane.
+- Scene viewport picking uses camera rays against mesh bounds; 3D selects the nearest hit, while 2D selects the visible sprite on the highest drawn layer. `W` selects Move, `E` Rotate, and `R` Scale; gizmo drags are enabled only while simulation is paused. When enabled, snap uses consistent steps for movement, scaling, and placement. Content Browser assets use viewport camera rays to intersect 2D/3D placement planes; invalid rays or intersections are rejected.
 - Drag `.glb` files from the Content Browser into the 3D Scene viewport. The glTF 2.0 importer supports static triangle, triangle-strip, and triangle-fan geometry, node transforms, and material base-color factors; imports are limited to 256 MiB. Imported part asset IDs are saved with the scene, and GPU meshes are rebuilt through the AssetManager when the scene is reopened.
 - PNG type, byte size, and resolution are shown in the Content Browser's Asset Inspector. Drag PNGs into the 2D Scene viewport to create sprites at the cursor's world position, or use **Create Sprite from Selected PNG** to place the selected PNG at the camera center. Textures load through `AssetManager` and GPU handles are cached for the editor lifetime. The Inspector edits sprite tint and layer.
 - Scene paths are project-root-relative `.stratium` files. Saved scenes under `scenes` appear in the Content Browser; loading, saving, or creating a unique new scene updates the project's startup-scene setting. Saving creates missing directories and atomically writes the scene.
@@ -38,10 +39,11 @@ Physics bodies require root Transforms. Deserialization validates input and buil
 
 ## Limitations and next gates
 
-1. Add glTF material textures, normal/roughness/metallic channels, skinning, and animation to the Renderer/import pipeline.
-2. Viewport selection is center-point based and 3D placement targets the ground plane; improve hit testing, plane/axis constraints, and viewport automation.
-3. Define a suitable reflection/metadata contract for custom ECS components; the current serializer rejects these component pools.
-4. Design Lua Script component lifecycle, script-file editing/hot reload, and safe deferred ECS changes.
-5. Run Debug/Release and CTest, plus 2D/3D renderer, Physics, and GUI smoke checks.
+1. Replace the editor's washed-out gray appearance with a centralized semantic palette; make panel, text, selection, hover, focus, and warning contrast consistent across dark/light and system themes.
+2. Add plane constraints to gizmos and GUI automation for viewport interactions.
+3. Add glTF material textures, normal/roughness/metallic channels, skinning, and animation to the Renderer/import pipeline.
+4. Define a suitable reflection/metadata contract for custom ECS components; the current serializer rejects these component pools.
+5. Design Lua Script component lifecycle, script-file editing/hot reload, and safe deferred ECS changes.
+6. Run Debug/Release and CTest, plus 2D/3D renderer, Physics, and GUI smoke checks.
 
 Play snapshots use SceneSerializer, including Physics settings; Play is rejected for scenes with custom ECS components and reports the unsupported data. Physics velocities are not stored in scene files. GLB import currently supports static geometry and material base-color factors; models are rendered unlit, matching the current 3D renderer. Textures/alpha, normal/PBR lighting, animation/skinning, and external URI buffers are unsupported. Asset persistence provides file-based writes and project/asset-root-restricted paths; metadata/GUID catalogs and hot reload remain future work. Batching, sprite sheets/animation, and Lua scene lifecycle are also out of scope for this increment.

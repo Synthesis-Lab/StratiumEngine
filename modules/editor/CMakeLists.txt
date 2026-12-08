@@ -1,6 +1,7 @@
 add_library(StratiumEngine.Editor.UI STATIC
     src/Editor.cpp
     src/GltfAssetParser.cpp
+    src/EditorHistory.cpp
     src/GltfImport.cpp
     include/StratiumEngine/Editor/Editor.hpp
 )
@@ -76,5 +77,31 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Tests
         COMMAND StratiumEngine.Editor.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.History.Tests
+        tests/EditorHistoryTests.cpp
+        src/EditorHistory.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.History.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.History.Tests PRIVATE cxx_std_20)
+    add_test(
+        NAME StratiumEngine.Editor.History.Tests
+        COMMAND StratiumEngine.Editor.History.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Viewport.Tests
+        tests/ViewportMathTests.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Viewport.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Viewport.Tests PRIVATE cxx_std_20)
+    target_link_libraries(StratiumEngine.Editor.Viewport.Tests PRIVATE glm::glm)
+    add_test(
+        NAME StratiumEngine.Editor.Viewport.Tests
+        COMMAND StratiumEngine.Editor.Viewport.Tests
     )
 endif()
