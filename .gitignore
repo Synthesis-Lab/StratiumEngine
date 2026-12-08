@@ -68,6 +68,17 @@ install_manifest.txt
 *.pyc
 __pycache__/
 
+# Binary assets
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.gif
+*.glb
+*.gltf
+*.fbx
+*.obj
+
 # Test ve coverage
 coverage*
 *.gcda
@@ -85,3 +96,10 @@ node_modules/
 *.orig
 # GitHub yapılandırmaları
 .github/
+
+# StratiumEngine özel dosyalar
+!assets/StratiumIcon.png
+!assets/StratiumIcon.ico
+!assets/StratiumReadme.png
+!assets/Stratium2DPhysics.gif
+!assets/Stratium3DPhysics.gif
