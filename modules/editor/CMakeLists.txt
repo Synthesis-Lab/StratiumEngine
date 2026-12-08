@@ -25,7 +25,7 @@ target_link_libraries(StratiumEngine.Editor.UI
 )
 
 file(TO_CMAKE_PATH
-    "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.ico"
+    "../../resources/StratiumIcon.ico"
     STRATIUM_EDITOR_ICON_RC_PATH
 )
 configure_file(
@@ -35,7 +35,7 @@ configure_file(
 )
 set_source_files_properties(
     "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
-    PROPERTIES OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.ico"
+    PROPERTIES OBJECT_DEPENDS "../../resources/StratiumIcon.ico"
 )
 
 add_executable(StratiumEngine.Editor
@@ -43,7 +43,7 @@ add_executable(StratiumEngine.Editor
     "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
 )
 set_property(TARGET StratiumEngine.Editor APPEND PROPERTY LINK_DEPENDS
-    "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.png"
+    "../../resources/StratiumIcon.png"
 )
 target_link_libraries(StratiumEngine.Editor PRIVATE
     Stratium::Editor
@@ -52,7 +52,7 @@ target_link_libraries(StratiumEngine.Editor PRIVATE
 stratium_copy_mingw_runtime(StratiumEngine.Editor)
 add_custom_command(TARGET StratiumEngine.Editor POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${PROJECT_SOURCE_DIR}/assets/StratiumIcon.png"
+        "../../resources/StratiumIcon.png"
         "$<TARGET_FILE_DIR:StratiumEngine.Editor>"
     VERBATIM
 )

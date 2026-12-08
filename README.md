@@ -1,7 +1,7 @@
 # Stratium Engine
 
 <p align="center">
-  <img src="assets/StratiumReadme.png" alt="Stratium Engine logo" width="800">
+  <img src="resources/StratiumReadme.png" alt="Stratium Engine logo" width="800">
 </p>
 
 <p align="center">
@@ -25,8 +25,8 @@
 ## Fizik demoları · Physics demos
 
 <p align="center">
-  <img src="assets/Stratium3DPhysics.gif" alt="Stratium Engine 3D physics demo" width="49%">
-  <img src="assets/Stratium2DPhysics.gif" alt="Stratium Engine 2D physics demo" width="49%">
+  <img src="docs/media/Stratium3DPhysics.gif" alt="Stratium Engine 3D physics demo" width="49%">
+  <img src="docs/media/Stratium2DPhysics.gif" alt="Stratium Engine 2D physics demo" width="49%">
 </p>
 
 ## Türkçe

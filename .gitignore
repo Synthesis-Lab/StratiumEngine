@@ -94,14 +94,18 @@ node_modules/
 ~$*
 *~
 *.orig
+
 # GitHub yapılandırmaları
 .github/
 
 # StratiumEngine özel dosyalar
-!assets/StratiumIcon.png
-!assets/StratiumIcon.ico
-!assets/StratiumReadme.png
-!assets/Stratium2DPhysics.gif
-!assets/Stratium3DPhysics.gif
+!resources/StratiumIcon.png
+!resources/StratiumIcon.ico
+!resources/StratiumReadme.png
+!docs/media/Stratium2DPhysics.gif
+!docs/media/Stratium3DPhysics.gif
 .stratium/
 imgui.ini
+
+# Game assets
+assets/
