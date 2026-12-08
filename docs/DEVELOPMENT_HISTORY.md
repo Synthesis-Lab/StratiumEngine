@@ -25,7 +25,7 @@ Bu motor geliştirme sürecinde modüller önce çalışır prototip/temel API s
 | Ses ve girdi | miniaudio ve SDL3 |
 | Scripting | sol2 binding katmanı; LuaJIT ve Lua 5.4 backend seçenekleri |
 | Asset yönetimi | Engine sahipliğinde, asset root'u altında dosya yükleyen başlangıç modülü |
-| Editör | Gelecek aşama; Dear ImGui planlanıyor |
+| Editör | Ayrı Dear ImGui SDL3/SDL_GPU uygulaması; runtime modüllerinden ayrıdır |
 
 Modüllerin CMake hedefleri `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets` ve `Stratium::Scripting` şeklindedir.
 
@@ -118,31 +118,31 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Opsiyonel `StratiumEngine.Editor.Backend.Demo`, Dear ImGui v1.92.5'in SDL3/SDL_GPU backend'lerini gerçek Vulkan render pass'inde doğrular. Backend buffer hazırlığı render pass başlamadan önce pre-render callback ile yapılır.
 - Backend demo yalnızca entegrasyon/smoke örneğidir; hierarchy, inspector, asset çözümleyici veya tam editör değildir.
 
+#### 12. Dear ImGui editörü ve içerik üretim iş akışları
+
+- `StratiumEngine.Editor`, CLion/CMake içinde bağımsız build target olarak eklendi. Dear ImGui dockspace; Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri sunar. Koyu/açık/cihaz temaları, SDL3 olayları ve SDL_GPU render overlay entegrasyonu kullanılır; runtime Dear ImGui'ye bağımlı değildir.
+- ECS entity oluşturma, silme, kopyalama, hiyerarşi/Transform ve desteklenen render bileşenlerini düzenleme; 2D/3D kamera, seçim, W/E/R transform gizmo'ları, snap, pan/zoom/orbit, Play/Pause/Stop ve Stop'ta edit sahnesini geri yükleme eklendi.
+- SceneSerializer v4, entity adı, Transform/parent ilişkisi, 2D/3D asset ID'leri, sprite ayarları ve 2D/3D Physics collider/body ayarlarını saklar. Eski v1-v3 dosyaları okunur; Physics runtime handle/hızları ve GPU handle'ları kaydedilmez. Scene load staging World'de doğrulanır; kaydedilmemiş değişiklikler için koruma akışı vardır.
+- Proje `AssetManager`'ı `assets` köküne bağlanır. PNG sprite'ları AssetManager üzerinden yüklenip 2D viewport'a bırakılabilir; Asset Inspector tür, boyut ve PNG çözünürlüğünü gösterir. Asset dosyaları için root kısıtlaması korunur.
+- cgltf v1.14 ile `.glb` için ilk glTF 2.0 statik mesh import'u eklendi. Triangle, triangle strip/fan, node world dönüşümleri ve base-color faktörü desteklenir; parça başına ECS `MeshRender` ve kararlı asset ID'leri oluşturulur. Scene yeniden açılırken GLB'den GPU mesh'leri tekrar kurulur; başarısız import GPU kaynaklarını geri almaya çalışır ve 256 MiB dosya sınırı uygulanır.
+- GLB kapsamı tam glTF desteği değildir: texture/alpha, normal/PBR aydınlatma, skinning/animasyon ve dış URI buffer'ları desteklenmez; model mevcut Renderer gibi ışıksız çizilir. cgltf lisansı `docs/THIRD_PARTY_NOTICES.md` içinde kayıtlıdır.
+- Content Browser proje sahnelerini ve asset'leri listeler, Lua dosyası oluşturup çalıştırır ve harici VS Code entegrasyonu sağlar; gömülü kod editörü yoktur. Windows Editor ikon/markalama varlıkları ayrıca yapılandırılmıştır.
+
 ### Build ve test geçmişi
 
 - Windows Debug ve Release yapılandırmalarında, modül ilerlemeleri sırasında build ve CTest tekrar tekrar çalıştırıldı.
 - LuaJIT ve Lua 5.4 backend'leri önceki geliştirme sırasında derlenip scripting testleriyle doğrulandı.
 - Vulkan SDK ortamdan kaldırılarak shader fallback yolu ayrıca configure/build edildi.
 - Güncel doğrulamada Debug ve Release build başarılı; her yapılandırmada CTest **11/11** geçti. 2D renderer, 2D Physics, 3D renderer ve 3D Physics demoları 120 Vulkan frame çalıştı. Opsiyonel Dear ImGui backend hedefi de derlendi ve 120 Vulkan frame çizdi.
+- Son editör/GLB doğrulamasında Debug ve Release `StratiumEngine.Editor` target'ları derlendi; CTest her ikisinde **11/11** geçti ve Editor `--frames=120` smoke testi tamamlandı. Ayrı oluşturulan GLB örneği cgltf parse/load/validate/accessor kontrolünden geçti. Bu parser kontrolü tam gerçek-varlık görsel/render regresyon testi yerine geçmez.
 - `git diff --check` ve dokümantasyon içi yerel Markdown link kontrolü son değişikliklerde temiz geçti.
 - Render penceresi smoke test komutları [Derleme ve test](BUILDING.md) içinde; API örnekleri [Kullanım kılavuzu](USER_GUIDE.md) içinde bulunur.
 
-### Şu anki durum ve önemli ayrım
+### Şu anki durum ve sonraki yön
 
-Bu belge, proje prototiplerinin ve geçmiş kararların bağlamıdır; tüm modüllerin stable/production-ready olduğu iddiası değildir. Hem 2D hem 3D temelleri ve ImGui backend bağlantısı testlidir; editör arayüzü, asset çözümleme iş akışı, tam Physics scene persistence ve içerik üretim araçları tamamlanmamıştır.
+Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Son geliştirme bağlamında 2D/3D Vulkan demo hedefleri, 2D body-Transform senkronizasyonu, ilgili testler ve iki dilli docs güncellemeleri çalışma ağacında olabilir. Yeni bir sohbette devam etmeden önce `git status --short` kontrol edilmeli; değişiklikler commit edilmiş varsayılmamalı ve mevcut kullanıcı değişiklikleri korunmalıdır.
-
-### Önerilen bir sonraki aşama: Dear ImGui Editör MVP
-
-Tüm modülleri editörden önce bitirmek yerine editörün doğrudan tüketeceği sözleşmeleri önce sağlamlaştırıp editör geliştirmeye erken başlanması kararlaştırıldı:
-
-1. Editör MVP kapsamını ve kabul ölçütlerini belirle: Vulkan viewport, entity hierarchy, Transform inspector, Play/Pause, sürümlü scene save/load, hata/çıktı paneli.
-2. Bu kapsamın gerekli asgari arayüzlerini belirle: kamera/projection; Engine/World lifecycle; AssetManager ve GPU kaynak sahipliği/serbest bırakma; scene serialization ve açık hata yönetimi.
-3. 2D/3D viewport, hierarchy, Transform inspector, Play/Pause, asset-ID çözümleme ve scene save/load akışlarını Dear ImGui uygulamasına bağla.
-4. Gerçek editör kullanımı sırasında ortaya çıkan ihtiyaçları regresyon testleriyle yinelemeli çöz.
-
-“Kararlı” burada tüm modül özelliklerinin bitmesi değil; editörün kullandığı arayüzlerin davranışının açık, test edilebilir ve kaynak yaşam döngüsünün güvenilir olması demektir. Texture/sprite/batching, Lua hot reload, ileri asset pipeline ve Linux/macOS hedefleri bu ilk editör MVP'sinin önkoşulu değildir.
+Önerilen yakın işler: (1) GLB importer için gerçek dosyalar, hatalı/güvenilmeyen girdiler ve sahne tekrar açma dahil otomatik testler; (2) GLB texture/alpha ve 3D materyal/ışık desteğini renderer sözleşmeleriyle geliştirme; (3) Editör undo/redo ve içerik/scene iş akışı regresyon testleri. Sonraki büyük özellik olarak Lua script component yaşam döngüsü ve güvenli deferred ECS değişiklikleri ele alınabilir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -153,7 +153,9 @@ Tüm modülleri editörden önce bitirmek yerine editörün doğrudan tüketece�
 - `modules/physics/` — Jolt 3D ve Box2D 2D physics.
 - `modules/scripting/` — sol2 ve Lua runtime seçimi.
 - `modules/assets/` — root-restricted file assets.
+- `modules/editor/` — Dear ImGui uygulaması, ECS editör panelleri ve GLB importer.
 - `examples/2DPhysicsDemo.cpp`, `examples/3DRendererDemo.cpp` — gerçek Vulkan pencere smoke test'leri.
+- `docs/EDITOR_PREPARATION.md`, `docs/THIRD_PARTY_NOTICES.md` — editör kabiliyet/sınırları ve importer lisans bildirimi.
 - `docs/BUILDING.md`, `docs/USER_GUIDE.md`, `docs/ROADMAP.md`, `docs/CONTRIBUTING.md` — mevcut rehberler ve yön.
 
 ## English
@@ -177,7 +179,7 @@ Subsystems are being built first as working prototypes/foundational APIs. A comp
 | Audio/input | miniaudio and SDL3 |
 | Scripting | sol2 bindings with LuaJIT and Lua 5.4 backend options |
 | Asset management | Engine-owned initial file-loading module rooted at a configured asset directory |
-| Editor | Future phase; Dear ImGui is planned |
+| Editor | Separate Dear ImGui SDL3/SDL_GPU application, isolated from runtime modules |
 
 Module targets are `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets`, and `Stratium::Scripting`.
 
@@ -269,30 +271,31 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - The optional `StratiumEngine.Editor.Backend.Demo` validates Dear ImGui v1.92.5 SDL3/SDL_GPU backends on a real Vulkan render pass. Backend buffer preparation runs through a pre-render callback before the pass begins.
 - The backend demo validates integration/smoke behavior only; it is not the full editor and has no hierarchy, inspector, or asset resolver.
 
+#### 12. Dear ImGui editor and content-authoring workflows
+
+- `StratiumEngine.Editor` is a standalone CMake target visible to CLion. Its Dear ImGui dockspace provides Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels. Dark/light/device themes, SDL3 events, and the SDL_GPU overlay integration are used without adding Dear ImGui to runtime modules.
+- ECS entity creation, deletion, duplication, hierarchy/Transform and supported render-component editing; 2D/3D cameras, selection, W/E/R transform gizmos, snapping, pan/zoom/orbit, Play/Pause/Stop, and restoration of the edit scene on Stop were added.
+- SceneSerializer v4 persists entity names, Transforms/parents, 2D/3D asset IDs, sprite settings, and 2D/3D Physics body/collider settings. v1-v3 files remain readable; runtime Physics handles/velocities and GPU handles are not persisted. Scene loading validates in a staging World, and unsaved edits are guarded.
+- The project `AssetManager` is rooted at `assets`. PNG sprites load through AssetManager and can be dropped into the 2D viewport; the Asset Inspector shows type, size, and PNG resolution. Asset-root restrictions remain in effect.
+- The first static glTF 2.0 `.glb` importer uses cgltf v1.14. It supports triangle, triangle-strip/fan geometry, node world transforms, and base-color factors; it creates one ECS `MeshRender` and stable asset ID per part. GPU meshes are rebuilt from the GLB when reopening a scene; failed imports attempt GPU-resource rollback, and the importer enforces a 256 MiB file limit.
+- This is not full glTF support: textures/alpha, normal/PBR lighting, skinning/animation, and external URI buffers are unsupported; models render unlit like the existing Renderer. cgltf licensing is recorded in `docs/THIRD_PARTY_NOTICES.md`.
+- The Content Browser lists project scenes/assets, creates and runs Lua files, and integrates with external VS Code; there is no embedded code editor. Windows Editor icon/branding assets are also configured.
+
 ### Build and test history
 
 - Windows Debug and Release builds/CTest were run repeatedly as modules were implemented.
 - Both LuaJIT and Lua 5.4 backends were built and exercised with scripting tests during earlier development.
 - The shader fallback path was separately configured/built with the Vulkan SDK removed from the environment.
 - Latest validation: Debug and Release builds passed, CTest passed **11/11** in both configurations, and 2D renderer, 2D physics, 3D renderer, and 3D physics demos each completed 120 Vulkan frames. The optional Dear ImGui backend target also built and rendered 120 Vulkan frames.
+- Latest editor/GLB validation: Debug and Release `StratiumEngine.Editor` targets built; CTest passed **11/11** in both configurations and the Editor `--frames=120` smoke test completed. A separately generated GLB passed cgltf parse/load/validate/accessor checks. This parser check is not a substitute for visual/render regression testing with real production assets.
 - `git diff --check` and local Markdown-link checks were clean for the latest changes.
 - See [Building and testing](BUILDING.md) for render smoke-test commands and [Learning and user guide](USER_GUIDE.md) for API examples.
 
-### Current status and important distinction
+### Current status and next direction
 
-This document preserves project context; it does not claim that every module is stable or production-ready. Both 2D and 3D foundations exist and are tested, but editor UI, asset resolution in the editor, full Physics scene persistence, and content-authoring workflows remain incomplete.
+The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-The latest 2D/3D Vulkan demo targets, 2D body-Transform synchronization, related tests, and bilingual documentation changes may exist in the working tree. Before continuing in a new session, inspect `git status --short`; do not assume these changes are committed, and preserve existing user changes.
-
-### Recommended next phase: Dear ImGui Editor MVP
-
-The decision is to stabilize only the contracts the editor directly consumes, start the editor early, and avoid waiting for every module to be “finished”:
-
-1. Connect the 2D/3D viewport, entity hierarchy, Transform inspector, Play/Pause, asset-ID resolution, and scene save/load to the Dear ImGui application.
-2. Validate the complete editor workflows with smoke tests and regression coverage.
-3. Use actual editor use to identify and fix additional module requirements iteratively.
-
-“Stable” here means editor-consumed APIs have explicit, testable behavior and reliable resource lifetimes—not that every possible feature of every module is complete. Textures/sprites/batching, Lua hot reload, an advanced asset pipeline, and Linux/macOS support are not prerequisites for the initial editor MVP.
+Recommended near-term work: (1) automated importer tests using real files, malformed/untrusted inputs, and scene reopen; (2) GLB texture/alpha and 3D material/lighting support aligned with Renderer contracts; (3) editor undo/redo and content/scene workflow regression tests. Lua script-component lifecycle and safe deferred ECS changes can follow as a larger feature. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 
@@ -303,5 +306,7 @@ The decision is to stabilize only the contracts the editor directly consumes, st
 - `modules/physics/` — Jolt 3D and Box2D 2D physics.
 - `modules/scripting/` — sol2 and Lua runtime selection.
 - `modules/assets/` — root-restricted file assets.
+- `modules/editor/` — Dear ImGui application, ECS editor panels, and GLB importer.
 - `examples/2DPhysicsDemo.cpp`, `examples/3DRendererDemo.cpp` — real Vulkan-window smoke tests.
+- `docs/EDITOR_PREPARATION.md`, `docs/THIRD_PARTY_NOTICES.md` — editor capabilities/limits and importer license notice.
 - `docs/BUILDING.md`, `docs/USER_GUIDE.md`, `docs/ROADMAP.md`, `docs/CONTRIBUTING.md` — current guides and direction.

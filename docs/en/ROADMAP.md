@@ -17,30 +17,31 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **Editor runtime foundation:** named entities, versioned Transform/hierarchy scenes and stable mesh asset IDs, Engine Play/Pause, 2D/3D viewport rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
 - **Initial editor slice:** a separate `modules/editor` Dear ImGui target with dockable panels, dark/light themes, ECS hierarchy/Transform editing, interactive 2D/3D scene view, scene load/save, Play/Pause, and a Lua console.
 - **Editor workflow:** device-theme following and edit-scene snapshot/restore when entering and stopping Play mode.
+- **Editor content workflows:** scene/asset persistence, unsaved-change protection, PNG Asset Inspector and 2D sprite drag-and-drop, plus external VS Code integration.
+- **Initial glTF 2.0 workflow:** static triangle mesh import from `.glb`, node transforms and base-color factor, 3D viewport placement, and asset-ID-based GPU mesh resolution after reopening a scene. This is not full glTF material/animation support.
+- **Scene/Physics persistence:** SceneSerializer v4 stores sprite and 2D/3D Physics settings; v1-v3 files remain readable. Runtime Physics velocities and GPU handles are not persisted.
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
 
 ## Next development goals
 
-### 1. Improve editor runtime and content contracts
+### 1. Extend GLB and 3D visual workflows
 
-- Resolve stable 2D/3D mesh asset IDs to Renderer resources and restore handles after scene loading.
-- Persist Physics collider/motion/material settings; separately evaluate whether runtime velocities need persistence.
-- Define a SceneSerializer reflection/metadata contract for custom ECS components.
-- Complete tests for scene persistence, renderer resource ownership, resize/DPI, and World lifecycle.
+- Add automated GLB importer coverage for real assets, malformed/untrusted files, resource cleanup, and scene reopen.
+- Add GLB base-color textures/alpha, normal/PBR materials, and lighting to the Renderer/importer in stages.
+- Design requirements and resource lifetimes for skinning/animation, indexed geometry, and external URI buffers; report unsupported cases explicitly.
 
-### 2. Improve 2D and 3D visual workflows
+### 2. Mature editor workflows
 
-- Extend the 2D texture/sprite foundation with batching, sprite sheets/animation, and more image importers.
-- Develop 3D materials, textures, and indexed geometry.
-- Extend reliable loading/reopening workflows for 2D/3D assets and safe GPU-resource cleanup.
-- Measure frame interpolation, visibility/culling, and large-scene performance.
+- Add undo/redo, keyboard shortcuts, and clear error/rollback behavior for content and scene operations.
+- Move beyond center-point viewport selection; improve placement with 3D raycast/hit testing.
+- Define and measure requirements for an asset metadata/GUID catalog, import pipeline, and hot reload before implementing.
+- Expand regression/automation coverage for DPI/resize, GPU resource ownership, and scene save/load.
 
-### 3. Mature the editor and content-authoring tools
+### 3. 2D rendering and performance
 
-- Add viewport camera interaction, selection tools, and broader Transform/render editing.
-- Build an asset catalog with asset inspection and scene placement workflows.
-- Improve undo/redo, shortcuts, panel usability, and editor automation tests.
+- Add sprite batching, sprite sheets/animation, and additional image importers as needed.
+- Measure frame interpolation, visibility/culling, and bottlenecks in high-entity-count strategy scenes.
 
 ### 4. Prepare Lua scripting for game development
 
@@ -50,8 +51,9 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - Define and test the supported common script API across LuaJIT and Lua 5.4.
 - Measure memory usage, error reporting, and script execution budgets before addressing them.
 
-### 5. Engine infrastructure and platform scope
+### 5. ECS persistence and engine/platform scope
 
+- Define an explicit reflection/metadata and scene-serialization contract for custom ECS components.
 - Mature module APIs, lifecycle rules, and examples.
 - Maintain Debug/Release configurations and automated tests.
 - Plan non-Windows support as a separate compatibility and validation phase.

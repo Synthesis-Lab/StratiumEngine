@@ -63,7 +63,13 @@ Dear ImGui tabanlı editör her CMake yapılandırmasında bulunur; eski CLion p
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
 ```
 
-Editör ilk aşamadadır: ECS Hierarchy/Transform inspector, 2D/3D scene görünümü, scene load/save, Lua konsolu ve tema seçimi bulunur. Mesh asset kataloğu/GPU çözümleme henüz bulunmadığından eşleşmeyen asset referansları scene önizlemesini durdurur. Dear ImGui backend smoke uygulaması ayrıca şu şekilde etkinleştirilebilir:
+Editör MVP'si Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop ve Lua konsolunu içerir. PNG sprite'lar 2D, statik GLB modelleri 3D viewport'a bırakılabilir; destek ve sınırlamalar için [Editor hazırlık notlarına](EDITOR_PREPARATION.md) bakın. Gerçek Vulkan pencere smoke testi:
+
+```powershell
+& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe --frames=120
+```
+
+Dear ImGui backend smoke uygulaması ayrıca şu şekilde etkinleştirilebilir:
 
 Scene görünümünde 2D pan için orta fare tuşuyla sürükleyin ve tekerlekle yakınlaştırın; 3D orbit için sağ fare tuşuyla sürükleyip tekerlekle yakınlaştırın/uzaklaştırın.
 
@@ -89,7 +95,7 @@ Her iki uygulama Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend
 
 ## QC testlerini çalıştırma
 
-Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D ve Scripting modülleri için testler bulunur:
+Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser testleri bulunur. Core scene testleri sahne kayıt/yükleme davranışını da kapsar:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -103,6 +109,8 @@ Ya da build dizininde doğrudan:
 ```
 
 Audio testleri cihazdan bağımsız giriş doğrulaması ve başlatma/volume hata yollarını kontrol eder; gerçek aygıtta ses oynatma için ayrı bir manuel çalışma zamanı testi gerekir.
+
+Editor test hedefi GLB ayrıştırma ve CPU mesh üretimini doğrular; GPU upload/rollback ve etkileşimli UI akışları için gerçek Vulkan Editor smoke testi ayrıca çalıştırılmalıdır.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 

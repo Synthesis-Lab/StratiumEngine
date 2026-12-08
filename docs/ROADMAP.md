@@ -17,30 +17,31 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **Editör runtime temeli:** isimli entity'ler, sürümlü Transform/hiyerarşi ve kararlı mesh asset ID'leri, Engine Play/Pause, 2D/3D viewport çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
 - **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
 - **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
+- **Editör içerik akışları:** sahne/asset kalıcılığı, kaydedilmemiş değişiklik koruması, PNG Asset Inspector ve 2D sprite sürükle-bırak; VS Code harici editör bağlantısı.
+- **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri ve base-color faktörü; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU mesh çözümleme. Tam glTF materyal/animasyon desteği değildir.
+- **Sahne/Physics kalıcılığı:** SceneSerializer v4, sprite ve 2D/3D Physics ayarlarını saklar; v1-v3 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
 
 ## Sıradaki geliştirme hedefleri
 
-### 1. Editör runtime ve içerik sözleşmelerini geliştirme
+### 1. GLB ve 3D görsel iş akışını derinleştirme
 
-- 2D/3D mesh asset ID'lerini Renderer kaynaklarıyla eşleyip sahne yükleme sonrası handle'ları yeniden kurmak.
-- Physics collider/motion/malzeme ayarlarını sahnede saklamak; runtime hızlarının kalıcılık gereksinimini ayrı değerlendirmek.
-- Özel ECS component'leri için SceneSerializer reflection/metadata sözleşmesini belirlemek.
-- Scene load/save, renderer kaynak sahipliği, resize/DPI ve World yaşam döngüsü için test kapsamını tamamlamak.
+- GLB importer'ını gerçek varlıklar, hatalı/güvenilmeyen dosyalar, kaynak temizliği ve sahne tekrar açma senaryolarıyla otomatik test etmek.
+- Renderer ve importer'a GLB base-color texture/alpha, normal/PBR materyal ve ışık desteğini aşamalı eklemek.
+- Skinning/animasyon, indeksli geometri ve harici URI buffer'ları için gereksinim ve kaynak yaşam döngüsü tasarlamak; sınırları kullanıcıya açıkça raporlamak.
 
-### 2. 2D ve 3D görsel iş akışını geliştirme
+### 2. Editör iş akışlarını olgunlaştırma
 
-- Texture/sprite temelini geliştirmek: batching, sprite sheet/animasyon ve daha fazla image importer eklemek.
-- 3D materyal, texture ve indeksli geometri desteğini geliştirmek.
-- 2D/3D asset'leri güvenilir biçimde yükleme, yeniden açma ve GPU kaynaklarını temizleme akışını genişletmek.
-- Frame interpolation, görünürlük/culling ve büyük sahne performansını ölçmek.
+- Undo/redo, klavye kısayolları ve içerik/sahne işlemleri için net hata/geri alma davranışı eklemek.
+- Viewport seçimini merkez-nokta yaklaşımının ötesine taşımak; 3D raycast/hit-test ile sahne yerleştirmeyi geliştirmek.
+- Asset metadata/GUID kataloğu, import pipeline ve hot reload gereksinimlerini tanımlayıp ölçerek uygulamak.
+- DPI/resize, GPU kaynak sahipliği ve scene save/load için regresyon/otomasyon testlerini genişletmek.
 
-### 3. Editör ve içerik üretim araçlarını olgunlaştırma
+### 3. 2D çizim ve performans
 
-- Viewport kamera etkileşimi, seçim araçları ve daha kapsamlı Transform/render düzenlemeyi eklemek.
-- Asset kataloğu, asset inceleme ve sahneye yerleştirme iş akışlarını oluşturmak.
-- Undo/redo, kısayollar, panellerin kullanılabilirliği ve editör otomasyon testlerini geliştirmek.
+- Sprite batching, sprite sheet/animasyon ve ihtiyaç duyulan ilave image importer'larını eklemek.
+- Frame interpolation, görünürlük/culling ve yüksek entity sayılı strateji sahnelerindeki darboğazları ölçmek.
 
 ### 4. Lua scripting'i oyun geliştirmeye hazırlama
 
@@ -50,8 +51,9 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - LuaJIT ve Lua 5.4 arasında desteklenen ortak script API'sini tanımlamak ve test etmek.
 - Bellek kullanımı, hata raporlama ve script çalışma bütçesi ihtiyaçlarını ölçerek ele almak.
 
-### 5. Motor altyapısı ve platform kapsamı
+### 5. ECS kalıcılığı ve motor/platform kapsamı
 
+- Özel ECS component'leri için açık reflection/metadata ve scene serialization sözleşmesi belirlemek.
 - Modüller arası API'leri, yaşam döngüsü kurallarını ve örnekleri olgunlaştırmak.
 - Debug/Release yapılandırmaları ve otomatik testleri sürdürmek.
 - Windows dışındaki platform desteğini ayrı bir uyumluluk ve doğrulama aşaması olarak planlamak.

@@ -45,7 +45,7 @@ Stratium Engine, C++20 ile geliştirilen; **2D ve 3D oyun geliştirmeyi hedefley
 | **3D fizik** | Jolt Physics ve World/Transform senkronizasyonu |
 | **Ortak sistemler** | C++20 Core, ECS, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 tabanlı Lua scripting |
 
-Temel PNG sprite yükleme, ECS çizimi ve sahne kalıcılığı vardır; batching, sprite sheet/animasyon, geniş formatlı asset import ve tam editör iş akışları henüz yoktur. Ayrıntılar ve sınırlamalar [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
+Temel PNG sprite yükleme, statik geometri için sınırlı glTF 2.0 `.glb` import'u, ECS çizimi ve sahne kalıcılığı vardır; GLB materyal texture'ları/animasyonu, batching, sprite sheet/animasyon, geniş formatlı asset import ve tam üretim editör iş akışları henüz yoktur. Ayrıntılar ve sınırlamalar [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
 
 ### Başlangıç ve proje rehberi
 
@@ -74,7 +74,7 @@ Stratium Engine is an open-source C++20 game engine **targeting both 2D and 3D g
 | **3D physics** | Jolt Physics with World/Transform synchronization |
 | **Shared systems** | C++20 Core, ECS, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
 
-Basic PNG sprite loading, ECS rendering, and scene persistence are available; batching, sprite sheets/animation, broad asset import, and complete editor workflows are not. See the [user guide](docs/en/USER_GUIDE.md) and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
+Basic PNG sprite loading, limited static-geometry glTF 2.0 `.glb` import, ECS rendering, and scene persistence are available; GLB material textures/animation, batching, sprite sheets/animation, broad asset import, and production-complete editor workflows are not. See the [user guide](docs/en/USER_GUIDE.md) and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
 
 ### Getting started and project guides
 

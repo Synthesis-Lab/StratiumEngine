@@ -313,7 +313,8 @@ namespace {
         source.AddTransform(entity).SetLocalPosition({3.0f, 4.0f, 0.0f});
         source.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
             entity,
-            Stratium::Graphics::MeshRender{{7, 2}, false, "mesh:unit-cube"});
+            Stratium::Graphics::MeshRender{
+                {7, 2}, false, "gltf://models/ship.glb#0/0"});
         source.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
             entity,
             Stratium::Graphics::MeshRender2D{
@@ -332,8 +333,10 @@ namespace {
             loaded.GetRegistry().Get<Stratium::Graphics::MeshRender>(loaded_entity);
         const auto& mesh_2d =
             loaded.GetRegistry().Get<Stratium::Graphics::MeshRender2D>(loaded_entity);
-        Check(mesh_3d.asset_id == "mesh:unit-cube" && !mesh_3d.visible,
-            "3D stable asset ID and visibility should round-trip");
+        Check(
+            mesh_3d.asset_id == "gltf://models/ship.glb#0/0" &&
+                !mesh_3d.visible,
+            "GLB mesh asset ID and visibility should round-trip");
         Check(!mesh_3d.mesh,
             "GPU mesh handles must not be persisted in the scene file");
         Check(mesh_2d.asset_id == "mesh:ui-panel" && mesh_2d.layer == 12 &&

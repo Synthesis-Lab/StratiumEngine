@@ -1,5 +1,6 @@
 add_library(StratiumEngine.Editor.UI STATIC
     src/Editor.cpp
+    src/GltfAssetParser.cpp
     src/GltfImport.cpp
     include/StratiumEngine/Editor/Editor.hpp
 )
@@ -61,5 +62,19 @@ if(TARGET StratiumEngine.LuaJIT)
             "${_stratium_lua_runtime_dll}"
             "$<TARGET_FILE_DIR:StratiumEngine.Editor>"
         VERBATIM
+    )
+endif()
+
+if(BUILD_TESTING)
+    add_executable(StratiumEngine.Editor.Tests
+        tests/GltfAssetParserTests.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_link_libraries(StratiumEngine.Editor.Tests PRIVATE Stratium::Editor)
+    add_test(
+        NAME StratiumEngine.Editor.Tests
+        COMMAND StratiumEngine.Editor.Tests
     )
 endif()
