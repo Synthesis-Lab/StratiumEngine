@@ -95,7 +95,7 @@ Her iki uygulama Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend
 
 ## QC testlerini çalıştırma
 
-Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser/history/viewport-math testleri bulunur. Core scene testleri sahne kayıt/yükleme davranışını da kapsar:
+Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser/history/viewport-math/palette/asset catalog testleri bulunur. Core scene testleri sahne kayıt/yükleme davranışını da kapsar:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -110,7 +110,7 @@ Ya da build dizininde doğrudan:
 
 Audio testleri cihazdan bağımsız giriş doğrulaması ve başlatma/volume hata yollarını kontrol eder; gerçek aygıtta ses oynatma için ayrı bir manuel çalışma zamanı testi gerekir.
 
-Editor test hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini ve viewport ray/hit-test/yerleştirme matematiğini doğrular. GPU upload/rollback ve gerçek fare/klavye UI akışları için Vulkan Editor smoke testi ayrıca çalıştırılmalıdır.
+Editor test hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU upload/rollback ve gerçek fare/klavye UI akışları için Vulkan Editor smoke testi ayrıca çalıştırılmalıdır.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 

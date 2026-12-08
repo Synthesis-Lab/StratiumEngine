@@ -95,7 +95,7 @@ To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure com
 
 ## Running QC tests
 
-After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math. Core scene tests also cover scene serialization/loading:
+After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math/palette/asset catalog. Core scene tests also cover scene serialization/loading:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -112,7 +112,7 @@ MinGW test targets copy required runtime DLLs next to their executables, so the 
 
 Audio tests cover device-independent input validation and initialization/volume error paths. Actual audio playback on a device requires a separate manual runtime check.
 
-Editor test targets validate GLB parsing and CPU mesh generation, undo/redo history, and viewport ray/hit-test/placement math. GPU upload/rollback and real mouse/keyboard UI workflows require the Vulkan Editor smoke test separately.
+Editor test targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. GPU upload/rollback and real mouse/keyboard UI workflows require the Vulkan Editor smoke test separately.
 
 ## Dependency versions
 

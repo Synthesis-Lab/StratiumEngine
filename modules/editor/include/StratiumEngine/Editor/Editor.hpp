@@ -22,6 +22,7 @@ struct ImDrawList;
 namespace Stratium::Editor {
 
     namespace Detail {
+        class EditorAssetCatalog;
         class EditorHistory;
         struct EditorHistorySnapshot;
     }
@@ -109,6 +110,7 @@ namespace Stratium::Editor {
         bool CreateNewScene();
         bool LoadProjectSettings();
         bool SaveProjectSettings(std::string_view startup_scene);
+        void RefreshAssetCatalog();
         bool ResolveScenePath(
             std::string_view relative_path,
             std::filesystem::path& absolute_path,
@@ -149,7 +151,9 @@ namespace Stratium::Editor {
         std::array<char, 512> m_scene_path{};
         std::array<char, 2048> m_lua_source{};
         std::vector<std::string> m_output;
+        std::unique_ptr<Detail::EditorAssetCatalog> m_asset_catalog;
         std::unique_ptr<Detail::EditorHistory> m_history;
+        std::string m_asset_catalog_error;
         std::string m_saved_scene_snapshot;
         Scripting::ScriptEngine m_script_engine;
         Graphics::Viewport m_scene_viewport;

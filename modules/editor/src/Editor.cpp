@@ -5,6 +5,9 @@
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
 #include "EditorHistory.hpp"
+#include "EditorAssetCatalog.hpp"
+#include "EditorPalette.hpp"
+#include "GltfAssetParser.hpp"
 #include "ViewportMath.hpp"
 
 #include "imgui.h"
@@ -50,6 +53,30 @@ namespace Stratium::Editor {
             0xFFFFFFFFFFFFFFFFULL;
         constexpr std::size_t MaximumGltfAssetBytes = 256u * 1024u * 1024u;
         constexpr std::size_t MaximumGltfPrimitiveVertices = 5u * 1024u * 1024u;
+
+        ImVec4 ToImGuiColor(Detail::SrgbColor color)
+        {
+            return {
+                Detail::SrgbChannelToUnit(color.red),
+                Detail::SrgbChannelToUnit(color.green),
+                Detail::SrgbChannelToUnit(color.blue),
+                Detail::SrgbChannelToUnit(color.alpha)};
+        }
+
+        constexpr ImU32 ToImGuiColorU32(Detail::SrgbColor color)
+        {
+            return IM_COL32(color.red, color.green, color.blue, color.alpha);
+        }
+
+        glm::vec4 ToRendererColor(Detail::SrgbColor color)
+        {
+            // The editor requests SDL's SDR UNORM swapchain, which stores sRGB code values directly.
+            return {
+                Detail::SrgbChannelToUnit(color.red),
+                Detail::SrgbChannelToUnit(color.green),
+                Detail::SrgbChannelToUnit(color.blue),
+                Detail::SrgbChannelToUnit(color.alpha)};
+        }
 
         std::string MakeGltfMeshAssetId(
             std::string_view asset_path, std::size_t node_index,
@@ -189,6 +216,11 @@ namespace Stratium::Editor {
         void ApplyTheme(bool light)
         {
             auto& style = ImGui::GetStyle();
+            if (light) {
+                ImGui::StyleColorsLight();
+            } else {
+                ImGui::StyleColorsDark();
+            }
             style.WindowRounding = 7.0f;
             style.ChildRounding = 5.0f;
             style.FrameRounding = 4.0f;
@@ -200,43 +232,85 @@ namespace Stratium::Editor {
             style.ItemSpacing = {8.0f, 6.0f};
             style.WindowBorderSize = 1.0f;
             style.FrameBorderSize = 0.0f;
+            style.PopupBorderSize = 1.0f;
+            style.DockingSeparatorSize = 2.0f;
 
-            ImVec4* colors = style.Colors;
-            if (light) {
-                ImGui::StyleColorsLight();
-                colors[ImGuiCol_WindowBg] = {0.91f, 0.92f, 0.94f, 1.0f};
-                colors[ImGuiCol_ChildBg] = {0.95f, 0.96f, 0.97f, 1.0f};
-                colors[ImGuiCol_PopupBg] = {0.96f, 0.97f, 0.98f, 1.0f};
-                colors[ImGuiCol_Border] = {0.78f, 0.80f, 0.83f, 0.75f};
-                colors[ImGuiCol_FrameBg] = {0.86f, 0.88f, 0.90f, 1.0f};
-                colors[ImGuiCol_FrameBgHovered] = {0.80f, 0.85f, 0.91f, 1.0f};
-                colors[ImGuiCol_Header] = {0.30f, 0.47f, 0.68f, 0.25f};
-                colors[ImGuiCol_HeaderHovered] = {0.30f, 0.47f, 0.68f, 0.40f};
-                colors[ImGuiCol_HeaderActive] = {0.25f, 0.43f, 0.65f, 0.55f};
-                colors[ImGuiCol_Button] = {0.30f, 0.47f, 0.68f, 0.82f};
-                colors[ImGuiCol_ButtonHovered] = {0.25f, 0.42f, 0.64f, 1.0f};
-                colors[ImGuiCol_ButtonActive] = {0.20f, 0.36f, 0.58f, 1.0f};
-                colors[ImGuiCol_Tab] = {0.80f, 0.83f, 0.87f, 1.0f};
-                colors[ImGuiCol_TabHovered] = {0.43f, 0.59f, 0.78f, 1.0f};
-                colors[ImGuiCol_TabActive] = {0.94f, 0.95f, 0.97f, 1.0f};
-            } else {
-                ImGui::StyleColorsDark();
-                colors[ImGuiCol_WindowBg] = {0.105f, 0.118f, 0.145f, 1.0f};
-                colors[ImGuiCol_ChildBg] = {0.085f, 0.097f, 0.12f, 1.0f};
-                colors[ImGuiCol_PopupBg] = {0.13f, 0.145f, 0.17f, 0.98f};
-                colors[ImGuiCol_Border] = {0.24f, 0.26f, 0.30f, 0.70f};
-                colors[ImGuiCol_FrameBg] = {0.17f, 0.19f, 0.22f, 1.0f};
-                colors[ImGuiCol_FrameBgHovered] = {0.23f, 0.27f, 0.33f, 1.0f};
-                colors[ImGuiCol_Header] = {0.25f, 0.39f, 0.57f, 0.45f};
-                colors[ImGuiCol_HeaderHovered] = {0.28f, 0.45f, 0.66f, 0.68f};
-                colors[ImGuiCol_HeaderActive] = {0.25f, 0.42f, 0.64f, 0.90f};
-                colors[ImGuiCol_Button] = {0.23f, 0.38f, 0.58f, 0.85f};
-                colors[ImGuiCol_ButtonHovered] = {0.28f, 0.46f, 0.68f, 1.0f};
-                colors[ImGuiCol_ButtonActive] = {0.20f, 0.35f, 0.55f, 1.0f};
-                colors[ImGuiCol_Tab] = {0.14f, 0.16f, 0.19f, 1.0f};
-                colors[ImGuiCol_TabHovered] = {0.28f, 0.45f, 0.66f, 1.0f};
-                colors[ImGuiCol_TabActive] = {0.20f, 0.23f, 0.28f, 1.0f};
-            }
+            const auto& palette = Detail::GetEditorPalette(light);
+            auto set_color = [&](ImGuiCol index, Detail::SrgbColor color) {
+                style.Colors[index] = ToImGuiColor(color);
+            };
+            set_color(ImGuiCol_Text, palette.text);
+            set_color(ImGuiCol_TextDisabled, palette.text_disabled);
+            set_color(ImGuiCol_WindowBg, palette.window_background);
+            set_color(ImGuiCol_ChildBg, palette.panel_background);
+            set_color(ImGuiCol_PopupBg, palette.popup_background);
+            set_color(ImGuiCol_Border, palette.border);
+            set_color(ImGuiCol_BorderShadow, {0, 0, 0, 0});
+            set_color(ImGuiCol_FrameBg, palette.frame);
+            set_color(ImGuiCol_FrameBgHovered, palette.frame_hovered);
+            set_color(ImGuiCol_FrameBgActive, palette.frame_active);
+            set_color(ImGuiCol_TitleBg, palette.title_bar);
+            set_color(ImGuiCol_TitleBgActive, palette.title_bar_active);
+            set_color(ImGuiCol_TitleBgCollapsed, palette.title_bar);
+            set_color(ImGuiCol_MenuBarBg, palette.menu_bar);
+            set_color(ImGuiCol_ScrollbarBg, palette.scrollbar_background);
+            set_color(ImGuiCol_ScrollbarGrab, palette.scrollbar_grab);
+            set_color(
+                ImGuiCol_ScrollbarGrabHovered, palette.scrollbar_grab_hovered);
+            set_color(
+                ImGuiCol_ScrollbarGrabActive, palette.scrollbar_grab_active);
+            set_color(ImGuiCol_CheckMark, palette.accent);
+            set_color(ImGuiCol_SliderGrab, palette.accent);
+            set_color(ImGuiCol_SliderGrabActive, palette.accent_active);
+            set_color(ImGuiCol_Button, palette.button);
+            set_color(ImGuiCol_ButtonHovered, palette.button_hovered);
+            set_color(ImGuiCol_ButtonActive, palette.button_active);
+            set_color(ImGuiCol_Header, palette.header);
+            set_color(ImGuiCol_HeaderHovered, palette.header_hovered);
+            set_color(ImGuiCol_HeaderActive, palette.header_active);
+            set_color(ImGuiCol_Separator, palette.separator);
+            set_color(ImGuiCol_SeparatorHovered, palette.separator_hovered);
+            set_color(ImGuiCol_SeparatorActive, palette.separator_active);
+            set_color(ImGuiCol_ResizeGrip, palette.header);
+            set_color(ImGuiCol_ResizeGripHovered, palette.accent_hovered);
+            set_color(ImGuiCol_ResizeGripActive, palette.accent_active);
+            set_color(ImGuiCol_InputTextCursor, palette.accent);
+            set_color(ImGuiCol_Tab, palette.tab);
+            set_color(ImGuiCol_TabHovered, palette.tab_hovered);
+            set_color(ImGuiCol_TabSelected, palette.tab_active);
+            set_color(ImGuiCol_TabSelectedOverline, palette.accent);
+            set_color(ImGuiCol_TabDimmed, palette.tab_unfocused);
+            set_color(ImGuiCol_TabDimmedSelected, palette.tab_unfocused_active);
+            set_color(ImGuiCol_TabDimmedSelectedOverline, palette.accent);
+            set_color(ImGuiCol_DockingPreview, palette.docking_preview);
+            set_color(ImGuiCol_DockingEmptyBg, palette.panel_background);
+            set_color(ImGuiCol_PlotLines, palette.accent);
+            set_color(ImGuiCol_PlotLinesHovered, palette.accent_hovered);
+            set_color(ImGuiCol_PlotHistogram, palette.warning);
+            set_color(ImGuiCol_PlotHistogramHovered, palette.error);
+            set_color(ImGuiCol_TableHeaderBg, palette.table_header);
+            set_color(ImGuiCol_TableBorderStrong, palette.border);
+            set_color(ImGuiCol_TableBorderLight, palette.separator);
+            set_color(ImGuiCol_TableRowBg, palette.panel_background);
+            set_color(
+                ImGuiCol_TableRowBgAlt,
+                light ? palette.window_background : palette.popup_background);
+            set_color(ImGuiCol_TextLink, palette.accent);
+            set_color(ImGuiCol_TextSelectedBg, palette.selection);
+            set_color(ImGuiCol_TreeLines, palette.border);
+            set_color(ImGuiCol_DragDropTarget, palette.drag_drop);
+            set_color(ImGuiCol_DragDropTargetBg, palette.selection);
+            set_color(ImGuiCol_UnsavedMarker, palette.warning);
+            set_color(ImGuiCol_NavCursor, palette.accent);
+            set_color(ImGuiCol_NavWindowingHighlight, palette.accent);
+            set_color(
+                ImGuiCol_NavWindowingDimBg,
+                light ? Detail::SrgbColor{32, 43, 58, 64}
+                      : Detail::SrgbColor{0, 0, 0, 96});
+            set_color(
+                ImGuiCol_ModalWindowDimBg,
+                light ? Detail::SrgbColor{32, 43, 58, 96}
+                      : Detail::SrgbColor{0, 0, 0, 128});
         }
 
     } // namespace
@@ -246,6 +320,7 @@ namespace Stratium::Editor {
           m_preferences_directory(std::move(preferences_directory)),
           m_project_root(STRATIUM_PROJECT_ROOT),
           m_asset_directory(m_project_root / "assets"),
+          m_asset_catalog(std::make_unique<Detail::EditorAssetCatalog>()),
           m_history(std::make_unique<Detail::EditorHistory>())
     {
         constexpr char default_scene[] = "scenes/main.stratium";
@@ -317,6 +392,7 @@ namespace Stratium::Editor {
         if (!LoadProjectSettings()) {
             return false;
         }
+        RefreshAssetCatalog();
 
         constexpr std::array<Graphics::Vertex2D, 6> quad_vertices{{
             {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
@@ -1143,9 +1219,11 @@ namespace Stratium::Editor {
         const ImVec2 origin_ui{origin.x, origin.y};
         if (m_transform_tool == TransformTool::Rotate) {
             draw_list->AddCircle(
-                origin_ui, 42.0f, IM_COL32(232, 190, 80, 230), 48, 2.0f);
+                origin_ui, 42.0f,
+                ToImGuiColorU32(Detail::GizmoRotate), 48, 2.0f);
             draw_list->AddCircleFilled(
-                origin_ui, 5.0f, IM_COL32(245, 245, 245, 240));
+                origin_ui, 5.0f,
+                ToImGuiColorU32(Detail::GizmoCenter));
             return;
         }
 
@@ -1157,9 +1235,9 @@ namespace Stratium::Editor {
                   {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
                   {0.0f, 0.0f, 1.0f}}};
         constexpr std::array<ImU32, 3> AxisColors{{
-            IM_COL32(235, 82, 82, 245),
-            IM_COL32(95, 220, 125, 245),
-            IM_COL32(90, 150, 245, 245)}};
+            ToImGuiColorU32(Detail::GizmoAxisX),
+            ToImGuiColorU32(Detail::GizmoAxisY),
+            ToImGuiColorU32(Detail::GizmoAxisZ)}};
         for (std::size_t axis_index = 0; axis_index < axes.size(); ++axis_index) {
             if (glm::length(axes[axis_index]) == 0.0f) {
                 continue;
@@ -1180,7 +1258,8 @@ namespace Stratium::Editor {
             draw_list->AddCircleFilled(end_ui, 6.0f, color);
         }
         draw_list->AddCircleFilled(
-            origin_ui, 5.0f, IM_COL32(245, 245, 245, 240));
+            origin_ui, 5.0f,
+            ToImGuiColorU32(Detail::GizmoCenter));
     }
 
     void Editor::DrawSceneView()
@@ -1699,8 +1778,9 @@ namespace Stratium::Editor {
                 ImGui::EndDragDropTarget();
             }
             ImGui::SetCursorPos({12.0f, 12.0f});
-            ImGui::TextColored({0.82f, 0.86f, 0.93f, 0.9f},
-                               m_scene_mode == SceneMode::TwoD ? "2D Scene" : "3D Scene");
+            ImGui::TextColored(
+                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).text),
+                m_scene_mode == SceneMode::TwoD ? "2D Scene" : "3D Scene");
             ImGui::SameLine();
             ImGui::TextDisabled(
                 m_scene_mode == SceneMode::TwoD
@@ -1708,12 +1788,16 @@ namespace Stratium::Editor {
                     : "Right-drag: orbit | Middle-drag: pan | Wheel: zoom");
             if (!m_engine.IsPaused()) {
                 ImGui::SameLine();
-                ImGui::TextColored({0.40f, 0.85f, 0.55f, 1.0f}, "RUNNING");
+                ImGui::TextColored(
+                    ToImGuiColor(
+                        Detail::GetEditorPalette(m_light_theme).success),
+                    "RUNNING");
             }
             if (!m_scene_asset_diagnostics.empty()) {
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
                 ImGui::TextColored(
-                    {1.0f, 0.72f, 0.35f, 1.0f},
+                    ToImGuiColor(
+                        Detail::GetEditorPalette(m_light_theme).warning),
                     "%zu unresolved renderable asset(s) are skipped; resolved assets remain visible.",
                     m_scene_asset_diagnostics.size());
             } else if (GetVisibleRenderableCount() == 0) {
@@ -1737,6 +1821,21 @@ namespace Stratium::Editor {
         ImGui::TextWrapped("Project: %s", m_project_root.string().c_str());
         ImGui::TextDisabled(
             "Drag PNGs to a 2D Scene or GLB models to a 3D Scene.");
+        if (ImGui::Button("Refresh Asset Catalog")) {
+            RefreshAssetCatalog();
+        }
+        if (m_asset_catalog) {
+            ImGui::SameLine();
+            ImGui::TextDisabled(
+                "%zu assets indexed; %zu changes",
+                m_asset_catalog->GetEntries().size(),
+                m_asset_catalog->GetChanges().size());
+        }
+        if (!m_asset_catalog_error.empty()) {
+            ImGui::TextColored(
+                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
+                "Asset catalog: %s", m_asset_catalog_error.c_str());
+        }
         if (ImGui::Button("Open Project in VS Code")) {
             OpenInVSCode(m_project_root);
         }
@@ -1881,7 +1980,8 @@ namespace Stratium::Editor {
             }
             if (!m_asset_browser_error.empty()) {
                 ImGui::TextColored(
-                    {1.0f, 0.43f, 0.40f, 1.0f}, "%s",
+                    ToImGuiColor(
+                        Detail::GetEditorPalette(m_light_theme).error), "%s",
                     m_asset_browser_error.c_str());
             }
         }
@@ -1904,12 +2004,25 @@ namespace Stratium::Editor {
             ImGui::TextWrapped(
                 "Asset ID: assets/%s",
                 asset_relative_path.generic_string().c_str());
+            if (m_asset_catalog) {
+                const auto* catalog_entry =
+                    m_asset_catalog->Find(asset_relative_path.generic_string());
+                if (catalog_entry) {
+                    ImGui::Text(
+                        "Source: %s",
+                        Detail::GetAssetChangeName(catalog_entry->change));
+                } else if (m_asset_catalog_error.empty()) {
+                    ImGui::TextDisabled(
+                        "Source: not indexed; refresh the asset catalog.");
+                }
+            }
             if (!m_asset_inspection_summary.empty()) {
                 ImGui::TextWrapped("%s", m_asset_inspection_summary.c_str());
             }
             if (!m_asset_inspection_error.empty()) {
                 ImGui::TextColored(
-                    {1.0f, 0.43f, 0.40f, 1.0f}, "%s",
+                    ToImGuiColor(
+                        Detail::GetEditorPalette(m_light_theme).error), "%s",
                     m_asset_inspection_error.c_str());
             }
         }
@@ -1956,13 +2069,15 @@ namespace Stratium::Editor {
             }
             if (scenes_error) {
                 ImGui::TextColored(
-                    {1.0f, 0.43f, 0.40f, 1.0f},
+                    ToImGuiColor(
+                        Detail::GetEditorPalette(m_light_theme).error),
                     "Could not read project scenes: %s",
                     scenes_error.message().c_str());
             }
         } else if (scenes_error) {
             ImGui::TextColored(
-                {1.0f, 0.43f, 0.40f, 1.0f},
+                ToImGuiColor(
+                    Detail::GetEditorPalette(m_light_theme).error),
                 "Could not inspect scene directory: %s",
                 scenes_error.message().c_str());
         } else {
@@ -1992,7 +2107,8 @@ namespace Stratium::Editor {
         ImGui::EndDisabled();
         if (selected_asset_error) {
             ImGui::TextColored(
-                {1.0f, 0.43f, 0.40f, 1.0f},
+                ToImGuiColor(
+                    Detail::GetEditorPalette(m_light_theme).error),
                 "Could not inspect selected asset: %s",
                 selected_asset_error.message().c_str());
         }
@@ -2020,7 +2136,8 @@ namespace Stratium::Editor {
         if (!m_scene_asset_diagnostics.empty()) {
             ImGui::Separator();
             ImGui::TextColored(
-                {1.0f, 0.72f, 0.35f, 1.0f},
+                ToImGuiColor(
+                    Detail::GetEditorPalette(m_light_theme).warning),
                 "Unresolved scene renderable references: %zu",
                 m_scene_asset_diagnostics.size());
             for (std::size_t index = 0;
@@ -2088,8 +2205,10 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Output");
         if (!m_last_error.empty()) {
-            ImGui::TextColored({1.0f, 0.43f, 0.40f, 1.0f}, "%s",
-                               m_last_error.c_str());
+            ImGui::TextColored(
+                ToImGuiColor(
+                    Detail::GetEditorPalette(m_light_theme).error),
+                "%s", m_last_error.c_str());
         }
         for (const auto& line : m_output) {
             ImGui::TextWrapped("%s", line.c_str());
@@ -2110,9 +2229,8 @@ namespace Stratium::Editor {
         m_light_theme = light;
         ApplyTheme(light);
         m_theme_initialized = true;
-        m_engine.GetRenderer().SetClearColor(
-            light ? glm::vec4{0.91f, 0.92f, 0.94f, 1.0f}
-                  : glm::vec4{0.085f, 0.097f, 0.12f, 1.0f});
+        m_engine.GetRenderer().SetClearColor(ToRendererColor(
+            Detail::GetEditorPalette(light).window_background));
         const auto path = m_preferences_directory / "theme.ini";
         std::ofstream theme_file(path, std::ios::trunc);
         if (!theme_file) {
@@ -2149,9 +2267,8 @@ namespace Stratium::Editor {
         m_light_theme = light;
         ApplyTheme(light);
         m_theme_initialized = true;
-        m_engine.GetRenderer().SetClearColor(
-            light ? glm::vec4{0.91f, 0.92f, 0.94f, 1.0f}
-                  : glm::vec4{0.085f, 0.097f, 0.12f, 1.0f});
+        m_engine.GetRenderer().SetClearColor(ToRendererColor(
+            Detail::GetEditorPalette(light).window_background));
     }
 
     bool Editor::StartPlaySession()
@@ -2303,7 +2420,9 @@ namespace Stratium::Editor {
                 m_engine.GetAssets().GetLastError());
             return;
         }
+        RefreshAssetCatalog();
         m_selected_asset_path = script_path;
+        InspectSelectedAsset();
         PushOutput("Created Lua script asset: " + asset_path);
         OpenInVSCode(script_path);
     }
@@ -2580,20 +2699,20 @@ namespace Stratium::Editor {
             [](unsigned char character) {
                 return static_cast<char>(std::tolower(character));
             });
-        const char* asset_type = "File";
-        if (extension == ".png") {
-            asset_type = "PNG Image";
-        } else if (extension == ".glb") {
-            asset_type = "glTF 2.0 Binary Model";
-        } else if (extension == ".lua") {
-            asset_type = "Lua Script";
-        } else if (extension == ".stratium") {
-            asset_type = "Scene";
-        }
+        const auto asset_kind = extension == ".png"
+            ? Detail::AssetKind::Image
+            : extension == ".glb"
+                ? Detail::AssetKind::GltfBinary
+                : extension == ".lua"
+                    ? Detail::AssetKind::LuaScript
+                    : extension == ".stratium"
+                        ? Detail::AssetKind::Scene
+                        : Detail::AssetKind::Unsupported;
         m_asset_inspection_summary =
-            std::string{"Type: "} + asset_type + "\nSize: " +
+            std::string{"Type: "} + Detail::GetAssetKindName(asset_kind) +
+            "\nSize: " +
             std::to_string(file_size) + " bytes";
-        if (extension != ".png") {
+        if (extension != ".png" && extension != ".glb") {
             return;
         }
 
@@ -2602,40 +2721,54 @@ namespace Stratium::Editor {
         if (relative_path.empty() || relative_path.is_absolute() ||
             *relative_path.begin() == "..") {
             m_asset_inspection_error =
-                "Selected PNG must be inside the project assets directory.";
+                "Selected asset must be inside the project assets directory.";
             return;
         }
         auto& assets = m_engine.GetAssets();
         const auto asset = assets.Load(relative_path.generic_string());
         if (!asset) {
             m_asset_inspection_error =
-                "Could not load PNG metadata: " + assets.GetLastError();
+                "Could not load asset for inspection: " + assets.GetLastError();
             return;
         }
         const auto* data = assets.Get(asset);
         if (!data) {
             const bool unloaded = assets.Unload(asset);
             m_asset_inspection_error =
-                "Loaded PNG asset could not be accessed." +
+                "Loaded asset could not be accessed." +
                 (unloaded
                      ? std::string{}
                      : " Asset cleanup failed: " + assets.GetLastError());
             return;
         }
         const auto& bytes = data->GetBytes();
-        SDL_IOStream* stream =
-            SDL_IOFromConstMem(bytes.data(), bytes.size());
-        SDL_Surface* surface = stream ? SDL_LoadPNG_IO(stream, true) : nullptr;
         std::string decode_error;
-        if (surface) {
-            m_asset_inspection_summary +=
-                "\nResolution: " + std::to_string(surface->w) + " x " +
-                std::to_string(surface->h) + " px";
-            SDL_DestroySurface(surface);
+        if (extension == ".png") {
+            SDL_IOStream* stream =
+                SDL_IOFromConstMem(bytes.data(), bytes.size());
+            SDL_Surface* surface = stream ? SDL_LoadPNG_IO(stream, true) : nullptr;
+            if (surface) {
+                m_asset_inspection_summary +=
+                    "\nResolution: " + std::to_string(surface->w) + " x " +
+                    std::to_string(surface->h) + " px";
+                SDL_DestroySurface(surface);
+            } else {
+                decode_error =
+                    std::string{"Could not decode PNG dimensions: "} +
+                    SDL_GetError();
+            }
         } else {
-            decode_error =
-                std::string{"Could not decode PNG dimensions: "} +
-                SDL_GetError();
+            std::string parse_error;
+            const auto validate_mesh =
+                [](Detail::ImportedGltfMesh&&, std::string&) { return true; };
+            if (Detail::ParseGltfMeshes(
+                    relative_path.generic_string(), bytes, validate_mesh,
+                    parse_error)) {
+                m_asset_inspection_summary +=
+                    "\nImport validation: passed";
+            } else {
+                decode_error = "GLB import validation failed: " + parse_error;
+            }
         }
         const bool unloaded = assets.Unload(asset);
         if (!decode_error.empty()) {
@@ -2647,6 +2780,25 @@ namespace Stratium::Editor {
             }
             m_asset_inspection_error +=
                 "Asset cleanup failed: " + assets.GetLastError();
+        }
+    }
+
+    void Editor::RefreshAssetCatalog()
+    {
+        if (!m_asset_catalog) {
+            m_asset_catalog_error = "Asset catalog is not initialized.";
+            return;
+        }
+        std::string error;
+        if (!m_asset_catalog->Refresh(
+                m_project_root / "assets",
+                m_project_root / ".stratium" / "asset_catalog.v1", error)) {
+            m_asset_catalog_error = std::move(error);
+            return;
+        }
+        m_asset_catalog_error.clear();
+        if (!m_selected_asset_path.empty()) {
+            InspectSelectedAsset();
         }
     }
 

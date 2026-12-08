@@ -1,5 +1,6 @@
 add_library(StratiumEngine.Editor.UI STATIC
     src/Editor.cpp
+    src/EditorAssetCatalog.cpp
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
     src/GltfImport.cpp
@@ -103,5 +104,30 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Viewport.Tests
         COMMAND StratiumEngine.Editor.Viewport.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Palette.Tests
+        tests/EditorPaletteTests.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Palette.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Palette.Tests PRIVATE cxx_std_20)
+    add_test(
+        NAME StratiumEngine.Editor.Palette.Tests
+        COMMAND StratiumEngine.Editor.Palette.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.AssetCatalog.Tests
+        tests/EditorAssetCatalogTests.cpp
+        src/EditorAssetCatalog.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.AssetCatalog.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.AssetCatalog.Tests PRIVATE cxx_std_20)
+    add_test(
+        NAME StratiumEngine.Editor.AssetCatalog.Tests
+        COMMAND StratiumEngine.Editor.AssetCatalog.Tests
     )
 endif()
