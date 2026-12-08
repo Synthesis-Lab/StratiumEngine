@@ -77,7 +77,6 @@ __pycache__/
 *.glb
 *.gltf
 *.fbx
-*.obj
 
 # Test ve coverage
 coverage*
