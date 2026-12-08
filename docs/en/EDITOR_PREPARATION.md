@@ -39,7 +39,7 @@ Physics bodies require root Transforms. Deserialization validates input and buil
 
 ## Limitations and next gates
 
-1. Replace the editor's washed-out gray appearance with a centralized semantic palette; make panel, text, selection, hover, focus, and warning contrast consistent across dark/light and system themes.
+1. Replace the editor's washed-out gray appearance with a centralized semantic palette authored in sRGB; verify color encoding at the UI rendering boundary, avoid double gamma conversion, and keep panel, text, selection, hover, focus, and warning contrast consistent across dark/light and system themes.
 2. Add plane constraints to gizmos and GUI automation for viewport interactions.
 3. Add glTF material textures, normal/roughness/metallic channels, skinning, and animation to the Renderer/import pipeline.
 4. Define a suitable reflection/metadata contract for custom ECS components; the current serializer rejects these component pools.

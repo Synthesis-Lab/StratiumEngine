@@ -12,6 +12,7 @@ Testing/
 CTestTestfile.cmake
 CTestCostData.txt
 install_manifest.txt
+.run/
 
 # Ninja
 .ninja*
@@ -67,7 +68,6 @@ install_manifest.txt
 *.directory
 *.pyc
 __pycache__/
-.stratium/
 
 # Binary assets
 *.png
@@ -103,3 +103,5 @@ node_modules/
 !assets/StratiumReadme.png
 !assets/Stratium2DPhysics.gif
 !assets/Stratium3DPhysics.gif
+.stratium/
+imgui.ini

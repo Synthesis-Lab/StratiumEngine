@@ -39,7 +39,7 @@ Physics body'leri root Transform gerektirir. Deserialize girdiyi doğrular, Phys
 
 ## Sınırlamalar ve sonraki kapılar
 
-1. Editor'ın soluk/gri görünümünü merkezi semantik renk paletiyle iyileştirmek; dark/light ve sistem temalarında panel, metin, seçim, hover, odak ve uyarı kontrastını tutarlı hale getirmek.
+1. Editor'ın soluk/gri görünümünü sRGB'de tanımlanan merkezi semantik renk paletiyle iyileştirmek; UI render sınırında doğru renk kodlamasını doğrulayıp çift gamma dönüşümünü önlemek ve dark/light/sistem temalarında panel, metin, seçim, hover, odak ve uyarı kontrastını tutarlı hale getirmek.
 2. Gizmo için düzlem kısıtları ve viewport etkileşimleri için GUI otomasyonunu geliştirmek.
 3. glTF materyal texture'ları, normal/roughness/metallic kanalları, skinning ve animation desteğini Renderer/import pipeline'ına eklemek.
 4. Özel ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek; bu havuzlar mevcut serializer tarafından reddedilir.
