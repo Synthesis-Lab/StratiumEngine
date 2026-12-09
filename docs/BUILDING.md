@@ -110,7 +110,14 @@ Ya da build dizininde doğrudan:
 
 Audio testleri cihazdan bağımsız giriş doğrulaması ve başlatma/volume hata yollarını kontrol eder; gerçek aygıtta ses oynatma için ayrı bir manuel çalışma zamanı testi gerekir.
 
-Editor test hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. MSAA seçenekleri GPU desteğine bağlı olarak `View > Scene Anti-Aliasing` menüsünden denenebilir; Vulkan Editor smoke testi sahne/overlay render akışını doğrular. GPU upload/rollback ve gerçek fare/klavye UI akışları için smoke testi ayrıca çalıştırılmalıdır.
+CTest Editor hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU gerektiren GLB upload/rollback, `BLEND` kaynaklarının yeniden bağlanması, gerçek `TrafficCone.glb` import'u, scene reopen, alpha-blended frame çizimi ve desteklenen MSAA seviyelerinde frame submit CTest'e kaydedilmemiş ayrı entegrasyon hedefindedir; Vulkan destekli makinede derleyip çalıştırın:
+
+```powershell
+& $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
+& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
+```
+
+Release için `windows-debug` yollarını `windows-release` ile değiştirin. Gerçek fare/klavye UI akışları ayrıca manuel doğrulama gerektirir.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 

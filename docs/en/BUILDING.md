@@ -112,7 +112,14 @@ MinGW test targets copy required runtime DLLs next to their executables, so the 
 
 Audio tests cover device-independent input validation and initialization/volume error paths. Actual audio playback on a device requires a separate manual runtime check.
 
-Editor test targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. MSAA options can be exercised from `View > Scene Anti-Aliasing` when supported by the GPU; the Vulkan Editor smoke test validates the Scene/overlay render path. GPU upload/rollback and real mouse/keyboard UI workflows also require the smoke test.
+CTest Editor targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. GPU-dependent GLB upload/rollback, rebinding `BLEND` resources, importing the real `TrafficCone.glb`, scene reopen, alpha-blended frame rendering, and frame submission at supported MSAA levels are covered by a separate integration target that is not registered with CTest. Build and run it on a Vulkan-capable machine:
+
+```powershell
+& $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
+& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
+```
+
+Replace `windows-debug` with `windows-release` for Release. Real mouse/keyboard UI workflows still require separate manual verification.
 
 ## Dependency versions
 

@@ -30,6 +30,9 @@ namespace Stratium::Graphics {
     struct Vertex3D {
         glm::vec3 position;
         glm::vec3 color;
+        glm::vec2 uv{0.0f};
+        float alpha = 1.0f;
+        float alpha_cutoff = 0.0f;
     };
 
     struct Vertex2D {
@@ -115,6 +118,13 @@ namespace Stratium::Graphics {
         bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;
         bool IsTextureValid(TextureHandle texture) const noexcept;
         bool DrawMesh(MeshHandle mesh, const glm::mat4& model_view_projection);
+        bool DrawMesh(
+            MeshHandle mesh, TextureHandle texture,
+            const glm::mat4& model_view_projection,
+            bool alpha_blended = false);
+        bool DrawMesh(
+            MeshHandle mesh, const glm::mat4& model_view_projection,
+            bool alpha_blended);
         bool DrawMesh2D(MeshHandle mesh, const glm::mat4& projection);
         bool DrawMesh2D(
             MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,

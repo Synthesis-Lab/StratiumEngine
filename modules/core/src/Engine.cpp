@@ -5,6 +5,8 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 namespace Stratium {
@@ -183,24 +185,43 @@ namespace Stratium {
             return Graphics::FrameResult::Error;
         }
 
-        bool draw_succeeded = true;
+        struct DrawItem {
+            Graphics::MeshHandle mesh;
+            Graphics::TextureHandle texture;
+            glm::mat4 model;
+            bool alpha_blended;
+        };
+        std::vector<DrawItem> draw_items;
         m_world.GetRegistry().Each<Transform, Graphics::MeshRender>(
-            [this, &draw_succeeded](
+            [&draw_items](
                 ECS::Entity,
                 Transform& transform,
                 Graphics::MeshRender& mesh_render) {
-                if (!draw_succeeded || !mesh_render.visible) {
+                if (!mesh_render.visible) {
                     return;
                 }
-                if (!m_renderer.DrawMesh(mesh_render.mesh, transform.GetWorldMatrix())) {
-                    m_last_error = m_renderer.GetLastError();
-                    draw_succeeded = false;
-                }
+                draw_items.push_back({
+                    mesh_render.mesh, mesh_render.texture,
+                    transform.GetWorldMatrix(), mesh_render.alpha_blended});
             });
 
-        if (!draw_succeeded) {
-            m_renderer.EndFrame();
-            return Graphics::FrameResult::Error;
+        std::stable_sort(
+            draw_items.begin(), draw_items.end(),
+            [](const DrawItem& left, const DrawItem& right) {
+                return left.alpha_blended < right.alpha_blended;
+            });
+        for (const auto& item : draw_items) {
+            const bool mesh_draw_succeeded = item.texture
+                ? m_renderer.DrawMesh(
+                      item.mesh, item.texture, item.model,
+                      item.alpha_blended)
+                : m_renderer.DrawMesh(
+                      item.mesh, item.model, item.alpha_blended);
+            if (!mesh_draw_succeeded) {
+                m_last_error = m_renderer.GetLastError();
+                m_renderer.EndFrame();
+                return Graphics::FrameResult::Error;
+            }
         }
         return frame_result;
     }
@@ -232,25 +253,63 @@ namespace Stratium {
             return Graphics::FrameResult::Error;
         }
 
-        bool draw_succeeded = true;
+        struct DrawItem {
+            Graphics::MeshHandle mesh;
+            Graphics::TextureHandle texture;
+            glm::mat4 model_view_projection;
+            bool alpha_blended;
+            float clip_depth;
+        };
+        std::vector<DrawItem> draw_items;
         m_world.GetRegistry().Each<Transform, Graphics::MeshRender>(
-            [this, &draw_succeeded, &view_projection](
+            [&draw_items, &view_projection](
                 ECS::Entity,
                 Transform& transform,
                 Graphics::MeshRender& mesh_render) {
-                if (!draw_succeeded || !mesh_render.visible) {
+                if (!mesh_render.visible) {
                     return;
                 }
-                if (!m_renderer.DrawMesh(
-                        mesh_render.mesh,
-                        view_projection * transform.GetWorldMatrix())) {
-                    m_last_error = m_renderer.GetLastError();
-                    draw_succeeded = false;
+                const auto& world = transform.GetWorldMatrix();
+                const auto clip_position = view_projection * world[3];
+                float clip_depth = -std::numeric_limits<float>::infinity();
+                if (std::isfinite(clip_position.z) &&
+                    std::isfinite(clip_position.w) &&
+                    std::abs(clip_position.w) >
+                        std::numeric_limits<float>::epsilon()) {
+                    const float projected_depth =
+                        clip_position.z / clip_position.w;
+                    if (std::isfinite(projected_depth)) {
+                        clip_depth = projected_depth;
+                    }
                 }
+                draw_items.push_back({
+                    mesh_render.mesh, mesh_render.texture,
+                    view_projection * world, mesh_render.alpha_blended,
+                    clip_depth});
             });
-        if (!draw_succeeded) {
-            m_renderer.EndFrame();
-            return Graphics::FrameResult::Error;
+
+        std::stable_sort(
+            draw_items.begin(), draw_items.end(),
+            [](const DrawItem& left, const DrawItem& right) {
+                if (left.alpha_blended != right.alpha_blended) {
+                    return !left.alpha_blended;
+                }
+                return left.alpha_blended &&
+                       left.clip_depth > right.clip_depth;
+            });
+        for (const auto& item : draw_items) {
+            const bool mesh_draw_succeeded = item.texture
+                ? m_renderer.DrawMesh(
+                      item.mesh, item.texture, item.model_view_projection,
+                      item.alpha_blended)
+                : m_renderer.DrawMesh(
+                      item.mesh, item.model_view_projection,
+                      item.alpha_blended);
+            if (!mesh_draw_succeeded) {
+                m_last_error = m_renderer.GetLastError();
+                m_renderer.EndFrame();
+                return Graphics::FrameResult::Error;
+            }
         }
         m_last_error.clear();
         return frame_result;

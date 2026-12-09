@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 namespace Stratium::Editor::Detail {
@@ -32,6 +33,13 @@ namespace Stratium::Editor::Detail {
             return std::string{GltfAssetPrefix} + std::string{asset_path} + "#" +
                    std::to_string(node_index) + "/" +
                    std::to_string(primitive_index);
+        }
+
+        std::string MakeGltfTextureAssetId(
+            std::string_view asset_path, std::size_t image_index)
+        {
+            return std::string{GltfAssetPrefix} + std::string{asset_path} +
+                   "#texture/" + std::to_string(image_index);
         }
 
     } // namespace
@@ -92,6 +100,9 @@ namespace Stratium::Editor::Detail {
         }
 
         std::size_t supported_primitive_count = 0;
+        std::unordered_map<
+            const cgltf_image*,
+            std::shared_ptr<const ImportedGltfTexture>> imported_textures;
         try {
             for (cgltf_size node_index = 0;
                  node_index < document->nodes_count; ++node_index) {
@@ -172,17 +183,111 @@ namespace Stratium::Editor::Detail {
                             transformed.x, transformed.y, transformed.z};
                     }
 
-                    glm::vec3 base_color{1.0f};
-                    if (primitive.material &&
-                        primitive.material->has_pbr_metallic_roughness) {
-                        const auto& factor =
-                            primitive.material->pbr_metallic_roughness
-                                .base_color_factor;
-                        base_color = {factor[0], factor[1], factor[2]};
+                    glm::vec4 base_color{1.0f};
+                    float alpha_cutoff = 0.0f;
+                    bool alpha_blended = false;
+                    std::shared_ptr<const ImportedGltfTexture> base_color_texture;
+                    const cgltf_accessor* texcoords = nullptr;
+                    if (primitive.material) {
+                        const auto& material = *primitive.material;
+                        if (material.alpha_mode == cgltf_alpha_mode_blend) {
+                            alpha_blended = true;
+                        }
+                        if (material.alpha_mode == cgltf_alpha_mode_mask) {
+                            if (!std::isfinite(material.alpha_cutoff) ||
+                                material.alpha_cutoff < 0.0f ||
+                                material.alpha_cutoff > 1.0f) {
+                                return fail(
+                                    "glTF material has an invalid alpha cutoff.");
+                            }
+                            alpha_cutoff = material.alpha_cutoff;
+                        }
+                        if (material.has_pbr_metallic_roughness) {
+                            const auto& pbr = material.pbr_metallic_roughness;
+                            base_color = {
+                                pbr.base_color_factor[0],
+                                pbr.base_color_factor[1],
+                                pbr.base_color_factor[2],
+                                pbr.base_color_factor[3]};
+                            const auto& texture_view = pbr.base_color_texture;
+                            if (texture_view.texture) {
+                                if (texture_view.texcoord != 0 ||
+                                    texture_view.has_transform) {
+                                    return fail(
+                                        "glTF base-color textures currently support "
+                                        "only TEXCOORD_0 without KHR_texture_transform.");
+                                }
+                                if (texture_view.texture->image == nullptr) {
+                                    return fail(
+                                        "glTF base-color texture has no embedded image.");
+                                }
+                                const auto* image = texture_view.texture->image;
+                                const auto existing = imported_textures.find(image);
+                                if (existing != imported_textures.end()) {
+                                    base_color_texture = existing->second;
+                                } else {
+                                    if (image->uri != nullptr ||
+                                        image->buffer_view == nullptr ||
+                                        image->mime_type == nullptr ||
+                                        std::string_view{image->mime_type} !=
+                                            "image/png") {
+                                        return fail(
+                                            "glTF base-color textures must be embedded "
+                                            "PNG images; external and JPEG images are "
+                                            "not supported yet.");
+                                    }
+                                    const auto* image_bytes =
+                                        cgltf_buffer_view_data(image->buffer_view);
+                                    if (image_bytes == nullptr ||
+                                        image->buffer_view->size == 0 ||
+                                        image->buffer_view->size >
+                                            MaximumGltfAssetBytes) {
+                                        return fail(
+                                            "glTF embedded base-color PNG data is invalid.");
+                                    }
+                                    const auto image_index = static_cast<std::size_t>(
+                                        image - document->images);
+                                    auto texture =
+                                        std::make_shared<ImportedGltfTexture>();
+                                    texture->asset_id = MakeGltfTextureAssetId(
+                                        asset_path, image_index);
+                                    const auto* first_byte =
+                                        reinterpret_cast<const std::byte*>(
+                                            image_bytes);
+                                    texture->png_bytes.assign(
+                                        first_byte,
+                                        first_byte + image->buffer_view->size);
+                                    base_color_texture = std::move(texture);
+                                    imported_textures.emplace(
+                                        image, base_color_texture);
+                                }
+                                for (cgltf_size attribute_index = 0;
+                                     attribute_index <
+                                         primitive.attributes_count;
+                                     ++attribute_index) {
+                                    const auto& attribute =
+                                        primitive.attributes[attribute_index];
+                                    if (attribute.type ==
+                                            cgltf_attribute_type_texcoord &&
+                                        attribute.index == 0) {
+                                        texcoords = attribute.data;
+                                        break;
+                                    }
+                                }
+                                if (texcoords == nullptr ||
+                                    texcoords->count != positions->count ||
+                                    texcoords->type != cgltf_type_vec2) {
+                                    return fail(
+                                        "glTF base-color texture requires matching "
+                                        "TEXCOORD_0 data.");
+                                }
+                            }
+                        }
                     }
                     if (!std::isfinite(base_color.r) ||
                         !std::isfinite(base_color.g) ||
-                        !std::isfinite(base_color.b)) {
+                        !std::isfinite(base_color.b) ||
+                        !std::isfinite(base_color.a)) {
                         return fail(
                             "glTF material contains a non-finite base color.");
                     }
@@ -190,9 +295,12 @@ namespace Stratium::Editor::Detail {
                     ImportedGltfMesh mesh;
                     mesh.asset_id = MakeGltfMeshAssetId(
                         asset_path, node_index, primitive_index);
+                    mesh.base_color_texture = base_color_texture;
+                    mesh.alpha_blended = alpha_blended;
                     mesh.vertices.reserve(std::min<std::size_t>(
                         source_index_count, MaximumGltfExpandedVertices));
                     bool exceeded_vertex_limit = false;
+                    bool invalid_texcoord_data = false;
                     const auto append_triangle =
                         [&](cgltf_size first, cgltf_size second,
                             cgltf_size third) {
@@ -204,9 +312,24 @@ namespace Stratium::Editor::Detail {
                             for (const auto index : {first, second, third}) {
                                 const auto& position =
                                     transformed_positions[index];
+                                glm::vec2 uv{0.0f};
+                                if (texcoords != nullptr) {
+                                    float source_uv[2];
+                                    if (!cgltf_accessor_read_float(
+                                            texcoords, index, source_uv, 2) ||
+                                        !std::isfinite(source_uv[0]) ||
+                                        !std::isfinite(source_uv[1])) {
+                                        invalid_texcoord_data = true;
+                                        return;
+                                    }
+                                    uv = {source_uv[0], source_uv[1]};
+                                }
                                 mesh.vertices.push_back({
                                     {position[0], position[1], position[2]},
-                                    base_color});
+                                    {base_color.r, base_color.g, base_color.b},
+                                    uv,
+                                    base_color.a,
+                                    alpha_cutoff});
                             }
                         };
                     if (primitive.type == cgltf_primitive_type_triangles) {
@@ -244,6 +367,10 @@ namespace Stratium::Editor::Detail {
                                 source_indices[0], source_indices[index],
                                 source_indices[index + 1]);
                         }
+                    }
+                    if (invalid_texcoord_data) {
+                        return fail(
+                            "Could not decode finite glTF TEXCOORD_0 data.");
                     }
                     if (exceeded_vertex_limit) {
                         return fail(

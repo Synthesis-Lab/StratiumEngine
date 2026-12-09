@@ -25,6 +25,7 @@ namespace Stratium::Editor {
         class EditorAssetCatalog;
         class EditorHistory;
         struct EditorHistorySnapshot;
+        struct EditorIntegrationTestAccess;
     }
 
     class Editor {
@@ -62,6 +63,8 @@ namespace Stratium::Editor {
         const std::string& GetLastError() const noexcept;
 
     private:
+        friend struct Detail::EditorIntegrationTestAccess;
+
         void DrawMenuBar();
         void DrawToolbar();
         void DrawHierarchy();
@@ -147,6 +150,10 @@ namespace Stratium::Editor {
         std::string m_play_snapshot;
         std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
         std::unordered_map<std::string, Graphics::MeshHandle> m_gltf_meshes;
+        std::unordered_map<std::string, Graphics::TextureHandle> m_gltf_textures;
+        std::unordered_map<std::string, Graphics::TextureHandle>
+            m_gltf_mesh_textures;
+        std::unordered_map<std::string, bool> m_gltf_mesh_alpha_blending;
         std::vector<std::string> m_loaded_gltf_assets;
         ECS::Entity m_selected_entity;
         ECS::Entity m_entity_to_delete;

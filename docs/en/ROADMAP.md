@@ -18,7 +18,7 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **Initial editor slice:** a separate `modules/editor` Dear ImGui target with dockable panels, dark/light themes, ECS hierarchy/Transform editing, interactive 2D/3D scene view, scene load/save, Play/Pause, and a Lua console.
 - **Editor workflow:** device-theme following and edit-scene snapshot/restore when entering and stopping Play mode.
 - **Editor content workflows:** scene/asset persistence, unsaved-change protection, PNG Asset Inspector and 2D sprite drag-and-drop, plus external VS Code integration.
-- **Initial glTF 2.0 workflow:** static triangle mesh import from `.glb`, node transforms and base-color factor, 3D viewport placement, and asset-ID-based GPU mesh resolution after reopening a scene. This is not full glTF material/animation support.
+- **Initial glTF 2.0 workflow:** static triangle mesh import from `.glb`, node transforms, embedded PNG base-color textures, `MASK` cutoff and basic `BLEND` alpha blending, 3D viewport placement, and asset-ID-based GPU resource resolution after reopening a scene. This is not full glTF material/animation support.
 - **Scene/Physics persistence:** SceneSerializer v4 stores sprite and 2D/3D Physics settings; v1-v3 files remain readable. Runtime Physics velocities and GPU handles are not persisted.
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
@@ -27,8 +27,8 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 1. Extend GLB and 3D visual workflows
 
-- Add automated GLB importer coverage for real assets, malformed/untrusted files, resource cleanup, and scene reopen.
-- Add GLB base-color textures/alpha, normal/PBR materials, and lighting to the Renderer/importer in stages.
+- Automated GLB coverage for malformed files, resource rollback, real asset import, and scene reopen is in place; keep expanding it with new material features.
+- Add normal/PBR materials and lighting to the Renderer/importer in staged increments; basic `MASK` and `BLEND` alpha handling is implemented.
 - Design requirements and resource lifetimes for skinning/animation, indexed geometry, and external URI buffers; report unsupported cases explicitly.
 
 ### 2. Mature editor workflows

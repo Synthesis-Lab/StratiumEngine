@@ -3,6 +3,8 @@
 #include <glm/geometric.hpp>
 
 #include <bit>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -93,6 +95,87 @@ namespace {
         return glb;
     }
 
+    std::vector<std::byte> BuildTexturedTriangleGlb(
+        std::string_view alpha_mode = "MASK",
+        std::string_view image_mime_type = "image/png",
+        bool include_texcoords = true)
+    {
+        std::string json =
+            "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,"
+            "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+            "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0";
+        if (include_texcoords) {
+            json += ",\"TEXCOORD_0\":1";
+        }
+        json +=
+            "},\"material\":0}]}],"
+            "\"materials\":[{\"alphaMode\":\"" + std::string{alpha_mode} +
+            "\",\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{"
+            "\"baseColorFactor\":[0.25,0.5,0.75,0.8],"
+            "\"baseColorTexture\":{\"index\":0}}}],"
+            "\"textures\":[{\"source\":0}],"
+            "\"images\":[{\"bufferView\":2,\"mimeType\":\"" +
+            std::string{image_mime_type} + "\"}],"
+            "\"buffers\":[{\"byteLength\":128}],"
+            "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,"
+            "\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,"
+            "\"byteLength\":24},{\"buffer\":0,\"byteOffset\":60,"
+            "\"byteLength\":68}],"
+            "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,"
+            "\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":1,"
+            "\"componentType\":5126,\"count\":3,\"type\":\"VEC2\"}]}";
+        while (json.size() % 4 != 0) {
+            json.push_back(' ');
+        }
+
+        std::vector<std::byte> binary;
+        constexpr float vertex_data[] = {
+            0.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f,
+            0.0f, 1.0f, 0.0f,
+            0.0f, 0.0f,
+            1.0f, 0.0f,
+            0.0f, 1.0f};
+        for (const float value : vertex_data) {
+            AppendUint32(binary, std::bit_cast<std::uint32_t>(value));
+        }
+        constexpr std::array<std::byte, 68> embedded_png{
+            std::byte{0x89}, std::byte{0x50}, std::byte{0x4E}, std::byte{0x47},
+            std::byte{0x0D}, std::byte{0x0A}, std::byte{0x1A}, std::byte{0x0A},
+            std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x0D},
+            std::byte{0x49}, std::byte{0x48}, std::byte{0x44}, std::byte{0x52},
+            std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x01},
+            std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x01},
+            std::byte{0x08}, std::byte{0x04}, std::byte{0x00}, std::byte{0x00},
+            std::byte{0x00}, std::byte{0xB5}, std::byte{0x1C}, std::byte{0x0C},
+            std::byte{0x02}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+            std::byte{0x0B}, std::byte{0x49}, std::byte{0x44}, std::byte{0x41},
+            std::byte{0x54}, std::byte{0x78}, std::byte{0xDA}, std::byte{0x63},
+            std::byte{0xFC}, std::byte{0xFF}, std::byte{0x1F}, std::byte{0x00},
+            std::byte{0x03}, std::byte{0x03}, std::byte{0x02}, std::byte{0x00},
+            std::byte{0xEF}, std::byte{0xA3}, std::byte{0x7F}, std::byte{0x9B},
+            std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+            std::byte{0x49}, std::byte{0x45}, std::byte{0x4E}, std::byte{0x44},
+            std::byte{0xAE}, std::byte{0x42}, std::byte{0x60}, std::byte{0x82}};
+        binary.insert(binary.end(), embedded_png.begin(), embedded_png.end());
+
+        const auto total_size = 12 + 8 + json.size() + 8 + binary.size();
+        std::vector<std::byte> glb;
+        glb.reserve(total_size);
+        AppendUint32(glb, 0x46546C67u);
+        AppendUint32(glb, 2);
+        AppendUint32(glb, static_cast<std::uint32_t>(total_size));
+        AppendUint32(glb, static_cast<std::uint32_t>(json.size()));
+        AppendUint32(glb, 0x4E4F534Au);
+        for (const char character : json) {
+            glb.push_back(static_cast<std::byte>(character));
+        }
+        AppendUint32(glb, static_cast<std::uint32_t>(binary.size()));
+        AppendUint32(glb, 0x004E4942u);
+        glb.insert(glb.end(), binary.begin(), binary.end());
+        return glb;
+    }
+
     bool Parse(
         const std::vector<std::byte>& bytes,
         std::vector<Stratium::Editor::Detail::ImportedGltfMesh>& meshes,
@@ -131,6 +214,74 @@ namespace {
                 meshes[0].vertices[0].color - glm::vec3{0.25f, 0.5f, 0.75f}) <
                 0.0001f,
             "base-color factor should be retained on imported vertices");
+    }
+
+    void TestParsesEmbeddedBaseColorTextureAndAlphaMask()
+    {
+        const auto bytes = BuildTexturedTriangleGlb();
+        std::vector<Stratium::Editor::Detail::ImportedGltfMesh> meshes;
+        std::string error;
+        Check(Parse(bytes, meshes, error),
+            "embedded PNG base-color texture should import");
+        Check(meshes.size() == 1, "textured triangle should produce one mesh");
+        Check(
+            meshes[0].base_color_texture != nullptr,
+            "base-color texture should be retained for GPU upload");
+        Check(
+            meshes[0].base_color_texture->asset_id ==
+                "gltf://models/triangle.glb#texture/0",
+            "embedded image should receive a stable texture asset ID");
+        Check(
+            meshes[0].base_color_texture->png_bytes.size() == 68,
+            "embedded PNG bytes should be retained");
+        Check(
+            meshes[0].vertices[1].uv == glm::vec2{1.0f, 0.0f} &&
+                meshes[0].vertices[2].uv == glm::vec2{0.0f, 1.0f},
+            "TEXCOORD_0 should be copied to expanded vertices");
+        Check(
+            std::abs(meshes[0].vertices[0].alpha - 0.8f) < 0.0001f &&
+                std::abs(meshes[0].vertices[0].alpha_cutoff - 0.4f) <
+                    0.0001f,
+            "MASK material alpha and cutoff should be retained");
+        Check(
+            !meshes[0].alpha_blended,
+            "MASK material should not use alpha blending");
+    }
+
+    void TestParsesBlendMaterials()
+    {
+        const auto bytes = BuildTexturedTriangleGlb("BLEND");
+        std::vector<Stratium::Editor::Detail::ImportedGltfMesh> meshes;
+        std::string error;
+        Check(Parse(bytes, meshes, error),
+            "BLEND materials should parse when their geometry is supported");
+        Check(meshes.size() == 1,
+            "transparent primitive should produce one mesh");
+        Check(
+            meshes[0].alpha_blended &&
+                std::abs(meshes[0].vertices[0].alpha - 0.8f) < 0.0001f &&
+                meshes[0].vertices[0].alpha_cutoff == 0.0f,
+            "BLEND material should preserve base alpha without a mask cutoff");
+    }
+
+    void TestRejectsUnsupportedTextureFormatsAndMissingUv()
+    {
+        std::vector<Stratium::Editor::Detail::ImportedGltfMesh> meshes;
+        std::string error;
+        Check(
+            !Parse(BuildTexturedTriangleGlb("MASK", "image/jpeg"), meshes, error),
+            "JPEG base-color textures should be rejected until decoding exists");
+        Check(
+            error.find("embedded PNG") != std::string::npos,
+            "unsupported texture format should explain the supported image type");
+
+        Check(
+            !Parse(BuildTexturedTriangleGlb("MASK", "image/png", false),
+                meshes, error),
+            "a textured mesh without TEXCOORD_0 should be rejected");
+        Check(
+            error.find("TEXCOORD_0") != std::string::npos,
+            "missing texture coordinates should have a clear diagnostic");
     }
 
     void TestRejectsMalformedAndUnsupportedAssets()
@@ -183,6 +334,9 @@ namespace {
 int main()
 {
     TestParsesTriangleAndTransformsNode();
+    TestParsesEmbeddedBaseColorTextureAndAlphaMask();
+    TestParsesBlendMaterials();
+    TestRejectsUnsupportedTextureFormatsAndMissingUv();
     TestRejectsMalformedAndUnsupportedAssets();
     TestRejectsGlbWithoutSupportedTriangleMeshes();
     std::cout << "Editor GLB parser tests passed.\n";

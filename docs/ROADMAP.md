@@ -18,7 +18,7 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
 - **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
 - **Editör içerik akışları:** sahne/asset kalıcılığı, kaydedilmemiş değişiklik koruması, PNG Asset Inspector ve 2D sprite sürükle-bırak; VS Code harici editör bağlantısı.
-- **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri ve base-color faktörü; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU mesh çözümleme. Tam glTF materyal/animasyon desteği değildir.
+- **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri, base-color faktörü ve gömülü PNG base-color texture/`MASK` alpha; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU kaynak çözümleme. Transparan materyaller opaklardan sonra, mesh origin derinliğine göre geriden öne çizilir. Tam glTF materyal/animasyon desteği değildir.
 - **Sahne/Physics kalıcılığı:** SceneSerializer v4, sprite ve 2D/3D Physics ayarlarını saklar; v1-v3 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
@@ -28,7 +28,7 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 ### 1. GLB ve 3D görsel iş akışını derinleştirme
 
 - GLB importer'ını gerçek varlıklar, hatalı/güvenilmeyen dosyalar, kaynak temizliği ve sahne tekrar açma senaryolarıyla otomatik test etmek.
-- Renderer ve importer'a GLB base-color texture/alpha, normal/PBR materyal ve ışık desteğini aşamalı eklemek.
+- Tamamlandı: GLB gömülü PNG base-color texture, UV0, `MASK` alpha ve temel `BLEND` alpha blending/sıralaması; GPU import rollback'i, gerçek `TrafficCone.glb` import'u, scene reopen ve blended frame çizimi için Vulkan entegrasyon testi. Normal/PBR materyal ve ışık desteği sıradaki alt dilimlerdir.
 - Skinning/animasyon, indeksli geometri ve harici URI buffer'ları için gereksinim ve kaynak yaşam döngüsü tasarlamak; sınırları kullanıcıya açıkça raporlamak.
 
 ### 2. Editör iş akışlarını olgunlaştırma

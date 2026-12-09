@@ -314,7 +314,7 @@ namespace {
         source.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
             entity,
             Stratium::Graphics::MeshRender{
-                {7, 2}, false, "gltf://models/ship.glb#0/0"});
+                {7, 2}, false, "gltf://models/ship.glb#0/0", {11, 4}});
         source.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
             entity,
             Stratium::Graphics::MeshRender2D{
@@ -339,6 +339,8 @@ namespace {
             "GLB mesh asset ID and visibility should round-trip");
         Check(!mesh_3d.mesh,
             "GPU mesh handles must not be persisted in the scene file");
+        Check(!mesh_3d.texture,
+            "GPU material texture handles must not be persisted in the scene file");
         Check(mesh_2d.asset_id == "mesh:ui-panel" && mesh_2d.layer == 12 &&
               mesh_2d.visible,
             "2D stable asset ID, layer, and visibility should round-trip");

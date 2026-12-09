@@ -67,7 +67,9 @@ namespace Stratium::Graphics {
         SDL_GPUTexture* multisample_color_texture = nullptr;
         SDL_GPUTexture* depth_texture = nullptr;
         SDL_GPUSampler* sprite_sampler = nullptr;
+        SDL_GPUSampler* mesh_sampler = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_3d = nullptr;
+        SDL_GPUGraphicsPipeline* pipeline_3d_alpha_blended = nullptr;
         SDL_GPUGraphicsPipeline* pipeline_2d = nullptr;
         SDL_GPUSampleCount msaa_sample_count = SDL_GPU_SAMPLECOUNT_1;
         std::string vertex_shader_path;
@@ -115,6 +117,7 @@ namespace Stratium::Graphics {
 
         bool Create3DPipeline(
             SDL_GPUSampleCount sample_count,
+            bool alpha_blended,
             SDL_GPUGraphicsPipeline*& output)
         {
             const std::string vertex_path = vertex_shader_path.empty()
@@ -152,6 +155,7 @@ namespace Stratium::Graphics {
             fragment_shader_info.entrypoint = "main";
             fragment_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
             fragment_shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+            fragment_shader_info.num_samplers = 1;
 
             SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device, &fragment_shader_info);
             if (!fragment_shader) {
@@ -169,12 +173,30 @@ namespace Stratium::Graphics {
             };
             const SDL_GPUVertexAttribute vertex_attributes[] = {
                 {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, position))},
-                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, color))}
+                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, color))},
+                {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Vertex3D, uv))},
+                {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, alpha))},
+                {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, alpha_cutoff))}
             };
 
             SDL_GPUColorTargetDescription color_target_description{};
             color_target_description.format =
                 SDL_GetGPUSwapchainTextureFormat(device, window);
+            if (alpha_blended) {
+                color_target_description.blend_state.enable_blend = true;
+                color_target_description.blend_state.src_color_blendfactor =
+                    SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+                color_target_description.blend_state.dst_color_blendfactor =
+                    SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+                color_target_description.blend_state.color_blend_op =
+                    SDL_GPU_BLENDOP_ADD;
+                color_target_description.blend_state.src_alpha_blendfactor =
+                    SDL_GPU_BLENDFACTOR_ONE;
+                color_target_description.blend_state.dst_alpha_blendfactor =
+                    SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+                color_target_description.blend_state.alpha_blend_op =
+                    SDL_GPU_BLENDOP_ADD;
+            }
 
             SDL_GPUGraphicsPipelineCreateInfo pipeline_info{};
             pipeline_info.vertex_shader = vertex_shader;
@@ -183,7 +205,7 @@ namespace Stratium::Graphics {
                 &vertex_buffer_description,
                 1,
                 vertex_attributes,
-                2
+                5
             };
             pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
             pipeline_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
@@ -193,7 +215,8 @@ namespace Stratium::Graphics {
             pipeline_info.multisample_state.sample_count = sample_count;
             pipeline_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
             pipeline_info.depth_stencil_state.enable_depth_test = true;
-            pipeline_info.depth_stencil_state.enable_depth_write = true;
+            pipeline_info.depth_stencil_state.enable_depth_write =
+                !alpha_blended;
             pipeline_info.target_info.color_target_descriptions = &color_target_description;
             pipeline_info.target_info.num_color_targets = 1;
             pipeline_info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -656,9 +679,18 @@ namespace Stratium::Graphics {
                     SDL_ReleaseGPUSampler(device, sprite_sampler);
                     sprite_sampler = nullptr;
                 }
+                if (mesh_sampler) {
+                    SDL_ReleaseGPUSampler(device, mesh_sampler);
+                    mesh_sampler = nullptr;
+                }
                 if (pipeline_3d) {
                     SDL_ReleaseGPUGraphicsPipeline(device, pipeline_3d);
                     pipeline_3d = nullptr;
+                }
+                if (pipeline_3d_alpha_blended) {
+                    SDL_ReleaseGPUGraphicsPipeline(
+                        device, pipeline_3d_alpha_blended);
+                    pipeline_3d_alpha_blended = nullptr;
                 }
                 if (pipeline_2d) {
                     SDL_ReleaseGPUGraphicsPipeline(device, pipeline_2d);
@@ -792,6 +824,13 @@ namespace Stratium::Graphics {
         if (!m_impl->sprite_sampler) {
             return m_impl->Fail("SDL_GPU sprite sampler creation failed");
         }
+        sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+        sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+        m_impl->mesh_sampler =
+            SDL_CreateGPUSampler(m_impl->device, &sampler_info);
+        if (!m_impl->mesh_sampler) {
+            return m_impl->Fail("SDL_GPU mesh sampler creation failed");
+        }
         constexpr std::array<std::byte, 4> white_pixel{
             std::byte{0xFF}, std::byte{0xFF},
             std::byte{0xFF}, std::byte{0xFF}};
@@ -805,7 +844,10 @@ namespace Stratium::Graphics {
         }
 
         if (!m_impl->Create3DPipeline(
-                SDL_GPU_SAMPLECOUNT_1, m_impl->pipeline_3d) ||
+                SDL_GPU_SAMPLECOUNT_1, false, m_impl->pipeline_3d) ||
+            !m_impl->Create3DPipeline(
+                SDL_GPU_SAMPLECOUNT_1, true,
+                m_impl->pipeline_3d_alpha_blended) ||
             !m_impl->Create2DPipeline(
                 SDL_GPU_SAMPLECOUNT_1, m_impl->pipeline_2d)) {
             const std::string error = m_impl->last_error;
@@ -838,7 +880,7 @@ namespace Stratium::Graphics {
     bool Renderer::SetMSAASampleCount(SDL_GPUSampleCount sample_count)
     {
         if (!m_impl || !m_impl->device || !m_impl->pipeline_3d ||
-            !m_impl->pipeline_2d) {
+            !m_impl->pipeline_3d_alpha_blended || !m_impl->pipeline_2d) {
             if (m_impl) {
                 m_impl->last_error =
                     "MSAA settings require an initialized renderer.";
@@ -863,11 +905,21 @@ namespace Stratium::Graphics {
         }
 
         SDL_GPUGraphicsPipeline* new_pipeline_3d = nullptr;
+        SDL_GPUGraphicsPipeline* new_pipeline_3d_alpha_blended = nullptr;
         SDL_GPUGraphicsPipeline* new_pipeline_2d = nullptr;
-        if (!m_impl->Create3DPipeline(sample_count, new_pipeline_3d)) {
+        if (!m_impl->Create3DPipeline(
+                sample_count, false, new_pipeline_3d)) {
+            return false;
+        }
+        if (!m_impl->Create3DPipeline(
+                sample_count, true, new_pipeline_3d_alpha_blended)) {
+            SDL_ReleaseGPUGraphicsPipeline(
+                m_impl->device, new_pipeline_3d);
             return false;
         }
         if (!m_impl->Create2DPipeline(sample_count, new_pipeline_2d)) {
+            SDL_ReleaseGPUGraphicsPipeline(
+                m_impl->device, new_pipeline_3d_alpha_blended);
             SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_3d);
             return false;
         }
@@ -879,6 +931,8 @@ namespace Stratium::Graphics {
             m_impl->last_error = "Could not query drawable size for MSAA targets: ";
             m_impl->last_error += SDL_GetError();
             SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_2d);
+            SDL_ReleaseGPUGraphicsPipeline(
+                m_impl->device, new_pipeline_3d_alpha_blended);
             SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_3d);
             return false;
         }
@@ -890,15 +944,23 @@ namespace Stratium::Graphics {
                 static_cast<Uint32>(drawable_height))) {
             m_impl->msaa_sample_count = previous_sample_count;
             SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_2d);
+            SDL_ReleaseGPUGraphicsPipeline(
+                m_impl->device, new_pipeline_3d_alpha_blended);
             SDL_ReleaseGPUGraphicsPipeline(m_impl->device, new_pipeline_3d);
             return false;
         }
 
         auto* old_pipeline_3d = m_impl->pipeline_3d;
+        auto* old_pipeline_3d_alpha_blended =
+            m_impl->pipeline_3d_alpha_blended;
         auto* old_pipeline_2d = m_impl->pipeline_2d;
         m_impl->pipeline_3d = new_pipeline_3d;
+        m_impl->pipeline_3d_alpha_blended =
+            new_pipeline_3d_alpha_blended;
         m_impl->pipeline_2d = new_pipeline_2d;
         SDL_ReleaseGPUGraphicsPipeline(m_impl->device, old_pipeline_3d);
+        SDL_ReleaseGPUGraphicsPipeline(
+            m_impl->device, old_pipeline_3d_alpha_blended);
         SDL_ReleaseGPUGraphicsPipeline(m_impl->device, old_pipeline_2d);
         m_impl->last_error.clear();
         return true;
@@ -1321,6 +1383,25 @@ namespace Stratium::Graphics {
         MeshHandle mesh,
         const glm::mat4& model_view_projection)
     {
+        return DrawMesh(
+            mesh, m_impl->white_texture, model_view_projection, false);
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh,
+        const glm::mat4& model_view_projection,
+        bool alpha_blended)
+    {
+        return DrawMesh(
+            mesh, m_impl->white_texture, model_view_projection,
+            alpha_blended);
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh, TextureHandle texture,
+        const glm::mat4& model_view_projection,
+        bool alpha_blended)
+    {
         if (!m_impl->render_pass || !m_impl->command_buffer) {
             m_impl->last_error = "DrawMesh must be called between BeginFrame and EndFrame.";
             return false;
@@ -1332,10 +1413,21 @@ namespace Stratium::Graphics {
             m_impl->last_error = "DrawMesh received an invalid mesh handle.";
             return false;
         }
+        if (!IsTextureValid(texture)) {
+            m_impl->last_error = "DrawMesh received an invalid texture handle.";
+            return false;
+        }
 
         const Impl::Mesh& mesh_data = m_impl->meshes[mesh.index];
         const SDL_GPUBufferBinding vertex_binding{mesh_data.vertex_buffer, 0};
-        SDL_BindGPUGraphicsPipeline(m_impl->render_pass, m_impl->pipeline_3d);
+        const SDL_GPUTextureSamplerBinding texture_binding{
+            m_impl->textures[texture.index].texture, m_impl->mesh_sampler};
+        SDL_BindGPUGraphicsPipeline(
+            m_impl->render_pass,
+            alpha_blended ? m_impl->pipeline_3d_alpha_blended
+                          : m_impl->pipeline_3d);
+        SDL_BindGPUFragmentSamplers(
+            m_impl->render_pass, 0, &texture_binding, 1);
         SDL_PushGPUVertexUniformData(
             m_impl->command_buffer,
             0,

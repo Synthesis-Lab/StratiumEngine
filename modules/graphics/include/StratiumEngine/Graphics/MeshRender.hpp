@@ -10,6 +10,8 @@ namespace Stratium::Graphics {
         MeshHandle mesh;
         bool visible = true;
         std::string asset_id;
+        TextureHandle texture;
+        bool alpha_blended = false;
     };
 
 } // namespace Stratium::Graphics

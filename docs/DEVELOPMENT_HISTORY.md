@@ -54,8 +54,8 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 - SDL3 event/input yönetimi; klavye, mouse, frame başına geçici input durumu ve quit isteği eklendi.
 - SDL_GPU `Renderer`, SDL GPU aygıtını `"vulkan"` backend'iyle oluşturur ve seçilen backend'in gerçekten Vulkan olduğunu doğrular.
-- İlk 3D pipeline triangle-list `Vertex3D` (position/color) verisini, MVP matrisiyle ve derinlik testi/yazımı açık olarak çizer.
-- `MeshRender` ECS component'i non-owning `MeshHandle` ve visibility tutar. `Engine::BeginFrame()` Transform + `MeshRender` entity'lerini otomatik çizer.
+- İlk 3D pipeline triangle-list `Vertex3D` (position/color/UV/alpha) verisini, MVP matrisiyle, base-color texture örneklemesi ve derinlik testi/yazımı açık olarak çizer.
+- `MeshRender` ECS component'i non-owning `MeshHandle`, opsiyonel `TextureHandle` ve visibility tutar. `Engine::BeginFrame()` Transform + `MeshRender` entity'lerini otomatik çizer.
 - Perspektif kamera ve viewport temeli vardır. Material, texture, lighting/normals, indexed geometry ve culling/batching henüz yoktur. Kamera matrisini uygulama oluşturur.
 
 #### 5. Jolt 3D fizik senkronizasyonu
@@ -124,8 +124,8 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - ECS entity oluşturma, silme, kopyalama, hiyerarşi/Transform ve desteklenen render bileşenlerini düzenleme; 2D/3D kamera, seçim, W/E/R transform gizmo'ları, snap, pan/zoom/orbit, Play/Pause/Stop ve Stop'ta edit sahnesini geri yükleme eklendi.
 - SceneSerializer v4, entity adı, Transform/parent ilişkisi, 2D/3D asset ID'leri, sprite ayarları ve 2D/3D Physics collider/body ayarlarını saklar. Eski v1-v3 dosyaları okunur; Physics runtime handle/hızları ve GPU handle'ları kaydedilmez. Scene load staging World'de doğrulanır; kaydedilmemiş değişiklikler için koruma akışı vardır.
 - Proje `AssetManager`'ı `assets` köküne bağlanır. PNG sprite'ları AssetManager üzerinden yüklenip 2D viewport'a bırakılabilir; Asset Inspector tür, boyut ve PNG çözünürlüğünü gösterir. Asset dosyaları için root kısıtlaması korunur.
-- cgltf v1.14 ile `.glb` için ilk glTF 2.0 statik mesh import'u eklendi. Triangle, triangle strip/fan, node world dönüşümleri ve base-color faktörü desteklenir; parça başına ECS `MeshRender` ve kararlı asset ID'leri oluşturulur. Scene yeniden açılırken GLB'den GPU mesh'leri tekrar kurulur; başarısız import GPU kaynaklarını geri almaya çalışır ve 256 MiB dosya sınırı uygulanır.
-- GLB kapsamı tam glTF desteği değildir: texture/alpha, normal/PBR aydınlatma, skinning/animasyon ve dış URI buffer'ları desteklenmez; model mevcut Renderer gibi ışıksız çizilir. cgltf lisansı `docs/THIRD_PARTY_NOTICES.md` içinde kayıtlıdır.
+- cgltf v1.14 `.glb` importer'ı triangle/strip/fan, node world dönüşümleri, base-color faktörü ve gömülü PNG base-color texture (`TEXCOORD_0`) desteği sunar. `MASK` alpha cutoff ve temel `BLEND` alpha blending uygulanır; transparan mesh'ler opaklardan sonra kamera derinliğinde mesh origin'e göre sıralanır. JPEG/harici görseller, texture transform ve sampler override'ları açık hata ile reddedilir. GPU mesh/texture handle'ları scene'e yazılmaz; stable asset ID'leriyle tekrar yüklenir. Başarısız import GPU kaynaklarını geri alır; 256 MiB sınırı uygulanır.
+- GLB kapsamı tam glTF desteği değildir: modeller mevcut Renderer gibi ışıksız çizilir; normal/PBR aydınlatma, skinning/animasyon ve dış URI buffer'ları desteklenmez. cgltf lisansı `docs/THIRD_PARTY_NOTICES.md` içinde kayıtlıdır.
 - Content Browser proje sahnelerini ve asset'leri listeler, Lua dosyası oluşturup çalıştırır ve harici VS Code entegrasyonu sağlar; gömülü kod editörü yoktur. Windows Editor ikon/markalama varlıkları ayrıca yapılandırılmıştır.
 
 ### Build ve test geçmişi
@@ -134,7 +134,8 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - LuaJIT ve Lua 5.4 backend'leri önceki geliştirme sırasında derlenip scripting testleriyle doğrulandı.
 - Vulkan SDK ortamdan kaldırılarak shader fallback yolu ayrıca configure/build edildi.
 - Güncel doğrulamada Debug ve Release build başarılı; her yapılandırmada CTest **11/11** geçti. 2D renderer, 2D Physics, 3D renderer ve 3D Physics demoları 120 Vulkan frame çalıştı. Opsiyonel Dear ImGui backend hedefi de derlendi ve 120 Vulkan frame çizdi.
-- Son editör/GLB doğrulamasında Debug ve Release `StratiumEngine.Editor` target'ları derlendi; CTest her ikisinde **11/11** geçti ve Editor `--frames=120` smoke testi tamamlandı. Ayrı oluşturulan GLB örneği cgltf parse/load/validate/accessor kontrolünden geçti. Bu parser kontrolü tam gerçek-varlık görsel/render regresyon testi yerine geçmez.
+- GLB GPU yaşam döngüsü entegrasyon hedefi Debug ve Release'te derlenip Vulkan üzerinde çalıştırıldı. Test, kısmi GPU import hatasında mesh/texture rollback ve AssetManager referansının bırakılmasını, gerçek `TrafficCone.glb` import'unu, scene serialize/deserialize sonrası kaynakların yeniden kurulmasını ve textured mesh frame submit'ini doğrular. Test pencere/GPU gerektirdiği için CTest'e dahil değildir; `docs/BUILDING.md` içinde manuel komutları belgelenmiştir. Her iki yapılandırmada CTest **16/16** geçti.
+- GLB `BLEND` dilimi: importer alpha modunu ve base alpha değerini korur; 3D renderer ayrı alpha blend/depth-write kapalı pipeline kullanır; Engine opak çizimleri önce, transparan mesh'leri kamera clip derinliğine göre geriden öne gönderir. GPU entegrasyon testi blend modunun scene reopen sonrasında korunmasını ve desteklenen 1x/2x/4x/8x örnek seviyelerinde frame sunumunu doğrular. Debug/Release CTest **16/16**, GPU integration testleri ve 120-frame Editor Vulkan smoke testleri geçti. Üçgen/mesh-içi transparency sorting sınırlı kalır; normal/PBR ve ışıklandırma sonraki alt dilimdir.
 - `git diff --check` ve dokümantasyon içi yerel Markdown link kontrolü son değişikliklerde temiz geçti.
 - Render penceresi smoke test komutları [Derleme ve test](BUILDING.md) içinde; API örnekleri [Kullanım kılavuzu](USER_GUIDE.md) içinde bulunur.
 
@@ -142,7 +143,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Önerilen yakın işler: (1) GLB importer için gerçek dosyalar, hatalı/güvenilmeyen girdiler ve sahne tekrar açma dahil otomatik testler; (2) GLB texture/alpha ve 3D materyal/ışık desteğini renderer sözleşmeleriyle geliştirme; (3) Editör undo/redo ve içerik/scene iş akışı regresyon testleri. Sonraki büyük özellik olarak Lua script component yaşam döngüsü ve güvenli deferred ECS değişiklikleri ele alınabilir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Önerilen yakın işler: normal/PBR materyal ve ışık desteğini renderer sözleşmeleriyle geliştirmek; ardından Editör içerik/scene iş akışı regresyonlarını genişletmek. Sonraki büyük özellik olarak Lua script component yaşam döngüsü ve güvenli deferred ECS değişiklikleri ele alınabilir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -208,8 +209,8 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 - SDL3 input/event management includes keyboard, mouse, per-frame transient state, and quit requests.
 - The SDL_GPU `Renderer` creates its device using the `"vulkan"` backend and verifies that the selected backend is Vulkan.
-- The initial 3D pipeline draws triangle-list `Vertex3D` (position/color) data with an MVP matrix and depth test/write enabled.
-- The `MeshRender` ECS component stores a non-owning `MeshHandle` and visibility. `Engine::BeginFrame()` automatically draws entities with Transform + `MeshRender`.
+- The 3D pipeline draws triangle-list `Vertex3D` (position/color/UV/alpha) data with an MVP matrix, base-color texture sampling, and depth test/write enabled.
+- The `MeshRender` ECS component stores non-owning `MeshHandle`, optional `TextureHandle`, and visibility. `Engine::BeginFrame()` automatically draws entities with Transform + `MeshRender`.
 - Perspective camera and viewport foundations are available. Materials, textures, lighting/normals, indexed geometry, and culling/batching are not available yet. The application builds camera matrices.
 
 #### 5. Jolt 3D physics synchronization
@@ -277,8 +278,8 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - ECS entity creation, deletion, duplication, hierarchy/Transform and supported render-component editing; 2D/3D cameras, selection, W/E/R transform gizmos, snapping, pan/zoom/orbit, Play/Pause/Stop, and restoration of the edit scene on Stop were added.
 - SceneSerializer v4 persists entity names, Transforms/parents, 2D/3D asset IDs, sprite settings, and 2D/3D Physics body/collider settings. v1-v3 files remain readable; runtime Physics handles/velocities and GPU handles are not persisted. Scene loading validates in a staging World, and unsaved edits are guarded.
 - The project `AssetManager` is rooted at `assets`. PNG sprites load through AssetManager and can be dropped into the 2D viewport; the Asset Inspector shows type, size, and PNG resolution. Asset-root restrictions remain in effect.
-- The first static glTF 2.0 `.glb` importer uses cgltf v1.14. It supports triangle, triangle-strip/fan geometry, node world transforms, and base-color factors; it creates one ECS `MeshRender` and stable asset ID per part. GPU meshes are rebuilt from the GLB when reopening a scene; failed imports attempt GPU-resource rollback, and the importer enforces a 256 MiB file limit.
-- This is not full glTF support: textures/alpha, normal/PBR lighting, skinning/animation, and external URI buffers are unsupported; models render unlit like the existing Renderer. cgltf licensing is recorded in `docs/THIRD_PARTY_NOTICES.md`.
+- The cgltf v1.14 `.glb` importer supports triangle/strip/fan geometry, node world transforms, base-color factors, and embedded PNG base-color textures (`TEXCOORD_0`). `MASK` alpha cutoff and basic `BLEND` alpha blending are applied; transparent meshes are drawn after opaque geometry and sorted back-to-front by mesh-origin clip depth. JPEG/external images, texture transforms, and sampler overrides are rejected with explicit errors. GPU mesh/texture handles are rebuilt from stable asset IDs when reopening a scene; failed imports roll back GPU resources, and the importer enforces a 256 MiB file limit.
+- This is not full glTF support: models remain unlit; normal/PBR lighting, skinning/animation, and external URI buffers are unsupported. cgltf licensing is recorded in `docs/THIRD_PARTY_NOTICES.md`.
 - The Content Browser lists project scenes/assets, creates and runs Lua files, and integrates with external VS Code; there is no embedded code editor. Windows Editor icon/branding assets are also configured.
 
 ### Build and test history
@@ -287,7 +288,8 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - Both LuaJIT and Lua 5.4 backends were built and exercised with scripting tests during earlier development.
 - The shader fallback path was separately configured/built with the Vulkan SDK removed from the environment.
 - Latest validation: Debug and Release builds passed, CTest passed **11/11** in both configurations, and 2D renderer, 2D physics, 3D renderer, and 3D physics demos each completed 120 Vulkan frames. The optional Dear ImGui backend target also built and rendered 120 Vulkan frames.
-- Latest editor/GLB validation: Debug and Release `StratiumEngine.Editor` targets built; CTest passed **11/11** in both configurations and the Editor `--frames=120` smoke test completed. A separately generated GLB passed cgltf parse/load/validate/accessor checks. This parser check is not a substitute for visual/render regression testing with real production assets.
+- The GLB GPU lifecycle integration target built and ran on Vulkan in Debug and Release. It verifies rollback of partial mesh/texture uploads and release of the AssetManager reference after import failure, imports the real `TrafficCone.glb`, rebuilds GPU resources after scene serialization/deserialization, and submits a textured mesh frame. The window/GPU-dependent target is intentionally not registered with CTest; manual commands are documented in `docs/en/BUILDING.md`. CTest passed **16/16** in both configurations.
+- The GLB `BLEND` slice preserves alpha mode/factor through import and scene reopen, uses a dedicated alpha-blended 3D pipeline with depth writes disabled, and sorts transparent meshes back-to-front after opaque draws. Vulkan integration tests submit the blended scene at every supported 1x/2x/4x/8x sample count. Debug/Release CTest passed **16/16** and the 120-frame Editor Vulkan smoke passed; per-triangle sorting, normal/PBR materials, and lighting remain future work.
 - `git diff --check` and local Markdown-link checks were clean for the latest changes.
 - See [Building and testing](BUILDING.md) for render smoke-test commands and [Learning and user guide](USER_GUIDE.md) for API examples.
 
@@ -295,7 +297,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-Recommended near-term work: (1) automated importer tests using real files, malformed/untrusted inputs, and scene reopen; (2) GLB texture/alpha and 3D material/lighting support aligned with Renderer contracts; (3) editor undo/redo and content/scene workflow regression tests. Lua script-component lifecycle and safe deferred ECS changes can follow as a larger feature. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Recommended near-term work: add normal/PBR materials and lighting aligned with Renderer contracts, then expand editor content/scene workflow regression tests. Lua script-component lifecycle and safe deferred ECS changes can follow as a larger feature. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 

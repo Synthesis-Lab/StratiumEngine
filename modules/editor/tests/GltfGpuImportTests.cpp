@@ -1,0 +1,495 @@
+#include "StratiumEngine/Core/Engine.hpp"
+#include "StratiumEngine/Core/SceneSerializer.hpp"
+#include "StratiumEngine/Editor/Editor.hpp"
+#include "StratiumEngine/Graphics/MeshRender.hpp"
+
+#include <array>
+#include <bit>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#ifndef STRATIUM_TEST_PROJECT_ROOT
+#error "STRATIUM_TEST_PROJECT_ROOT must be defined"
+#endif
+
+namespace Stratium::Editor::Detail {
+
+    struct EditorIntegrationTestAccess {
+        static bool LoadGltfAsset(Editor& editor, std::string_view path)
+        {
+            return editor.LoadGltfAsset(path);
+        }
+
+        static void CreateEntitiesFromGltfAsset(
+            Editor& editor, std::string_view path,
+            const glm::vec3& placement_position = glm::vec3{0.0f})
+        {
+            editor.CreateEntitiesFromGltfAsset(path, placement_position);
+        }
+
+        static void ResolveGltfMeshes(Editor& editor)
+        {
+            editor.ResolveGltfMeshes();
+        }
+
+        static std::size_t MeshCount(const Editor& editor)
+        {
+            return editor.m_gltf_meshes.size();
+        }
+
+        static std::size_t TextureCount(const Editor& editor)
+        {
+            return editor.m_gltf_textures.size();
+        }
+
+        static bool IsAlphaBlended(
+            const Editor& editor, std::string_view mesh_asset_id)
+        {
+            const auto found =
+                editor.m_gltf_mesh_alpha_blending.find(
+                    std::string{mesh_asset_id});
+            return found != editor.m_gltf_mesh_alpha_blending.end() &&
+                   found->second;
+        }
+
+        static std::pair<Graphics::MeshHandle, Graphics::TextureHandle>
+        GetHandles(const Editor& editor, std::string_view mesh_asset_id)
+        {
+            const auto mesh = editor.m_gltf_meshes.find(std::string{mesh_asset_id});
+            if (mesh == editor.m_gltf_meshes.end()) {
+                return {};
+            }
+            const auto texture =
+                editor.m_gltf_mesh_textures.find(std::string{mesh_asset_id});
+            return {
+                mesh->second,
+                texture == editor.m_gltf_mesh_textures.end()
+                    ? Graphics::TextureHandle{}
+                    : texture->second};
+        }
+    };
+
+} // namespace Stratium::Editor::Detail
+
+namespace {
+
+    using namespace Stratium;
+    using EditorInstance = Stratium::Editor::Editor;
+    namespace EditorTestAccess = Stratium::Editor::Detail;
+
+    constexpr std::array<std::byte, 68> EmbeddedPng{
+        std::byte{0x89}, std::byte{0x50}, std::byte{0x4E}, std::byte{0x47},
+        std::byte{0x0D}, std::byte{0x0A}, std::byte{0x1A}, std::byte{0x0A},
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x0D},
+        std::byte{0x49}, std::byte{0x48}, std::byte{0x44}, std::byte{0x52},
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x01},
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x01},
+        std::byte{0x08}, std::byte{0x04}, std::byte{0x00}, std::byte{0x00},
+        std::byte{0x00}, std::byte{0xB5}, std::byte{0x1C}, std::byte{0x0C},
+        std::byte{0x02}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+        std::byte{0x0B}, std::byte{0x49}, std::byte{0x44}, std::byte{0x41},
+        std::byte{0x54}, std::byte{0x78}, std::byte{0xDA}, std::byte{0x63},
+        std::byte{0xFC}, std::byte{0xFF}, std::byte{0x1F}, std::byte{0x00},
+        std::byte{0x03}, std::byte{0x03}, std::byte{0x02}, std::byte{0x00},
+        std::byte{0xEF}, std::byte{0xA3}, std::byte{0x7F}, std::byte{0x9B},
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+        std::byte{0x49}, std::byte{0x45}, std::byte{0x4E}, std::byte{0x44},
+        std::byte{0xAE}, std::byte{0x42}, std::byte{0x60}, std::byte{0x82}};
+
+    class TemporaryDirectory {
+    public:
+        TemporaryDirectory()
+        {
+            const auto nonce = std::chrono::steady_clock::now()
+                                   .time_since_epoch()
+                                   .count();
+            m_path = std::filesystem::temp_directory_path() /
+                     ("StratiumEngine.Editor.Gltf.GPU.Tests-" +
+                      std::to_string(nonce));
+            std::filesystem::create_directories(m_path);
+        }
+
+        ~TemporaryDirectory()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(m_path, error);
+        }
+
+        const std::filesystem::path& Path() const noexcept
+        {
+            return m_path;
+        }
+
+    private:
+        std::filesystem::path m_path;
+    };
+
+    void Check(bool condition, const std::string& message)
+    {
+        if (!condition) {
+            throw std::runtime_error(message);
+        }
+    }
+
+    void AppendUint32(std::vector<std::byte>& bytes, std::uint32_t value)
+    {
+        for (std::size_t shift = 0; shift < 32; shift += 8) {
+            bytes.push_back(static_cast<std::byte>((value >> shift) & 0xFFu));
+        }
+    }
+
+    std::vector<std::byte> BuildTexturedGlb(
+        bool append_unsupported_primitive, bool blend_material = false)
+    {
+        std::string json =
+            "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,"
+            "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+            "\"meshes\":[{\"primitives\":[{\"attributes\":{"
+            "\"POSITION\":0,\"TEXCOORD_0\":1},\"material\":0}";
+        if (append_unsupported_primitive) {
+            json +=
+                ",{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
+                "\"material\":1}";
+        }
+        json +=
+            "]}],\"materials\":[{\"alphaMode\":\"" +
+            std::string{blend_material ? "BLEND" : "MASK"} + "\","
+            "\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{"
+            "\"baseColorFactor\":[0.25,0.5,0.75,0.8],"
+            "\"baseColorTexture\":{\"index\":0}}}";
+        if (append_unsupported_primitive) {
+            json +=
+                ",{\"alphaMode\":\"BLEND\",\"pbrMetallicRoughness\":{"
+                "\"baseColorTexture\":{\"index\":0,\"texCoord\":1}}}";
+        }
+        json +=
+            "],\"textures\":[{\"source\":0}],"
+            "\"images\":[{\"bufferView\":2,\"mimeType\":\"image/png\"}],"
+            "\"buffers\":[{\"byteLength\":128}],"
+            "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,"
+            "\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,"
+            "\"byteLength\":24},{\"buffer\":0,\"byteOffset\":60,"
+            "\"byteLength\":68}],"
+            "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,"
+            "\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":1,"
+            "\"componentType\":5126,\"count\":3,\"type\":\"VEC2\"}]}";
+        while (json.size() % 4 != 0) {
+            json.push_back(' ');
+        }
+
+        std::vector<std::byte> binary;
+        constexpr float vertices[] = {
+            0.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f,
+            0.0f, 1.0f, 0.0f,
+            0.0f, 0.0f,
+            1.0f, 0.0f,
+            0.0f, 1.0f};
+        for (const float value : vertices) {
+            AppendUint32(binary, std::bit_cast<std::uint32_t>(value));
+        }
+        binary.insert(binary.end(), EmbeddedPng.begin(), EmbeddedPng.end());
+
+        const auto total_size = 12 + 8 + json.size() + 8 + binary.size();
+        std::vector<std::byte> glb;
+        glb.reserve(total_size);
+        AppendUint32(glb, 0x46546C67u);
+        AppendUint32(glb, 2);
+        AppendUint32(glb, static_cast<std::uint32_t>(total_size));
+        AppendUint32(glb, static_cast<std::uint32_t>(json.size()));
+        AppendUint32(glb, 0x4E4F534Au);
+        for (const char character : json) {
+            glb.push_back(static_cast<std::byte>(character));
+        }
+        AppendUint32(glb, static_cast<std::uint32_t>(binary.size()));
+        AppendUint32(glb, 0x004E4942u);
+        glb.insert(glb.end(), binary.begin(), binary.end());
+        return glb;
+    }
+
+    void WriteBytes(
+        const std::filesystem::path& path,
+        std::span<const std::byte> bytes)
+    {
+        std::ofstream file(path, std::ios::binary);
+        if (!file) {
+            throw std::runtime_error("Could not create GLB fixture: " +
+                                     path.string());
+        }
+        file.write(
+            reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+        if (!file) {
+            throw std::runtime_error("Could not write GLB fixture: " +
+                                     path.string());
+        }
+    }
+
+    void TestImportRollbackAndSceneReopen()
+    {
+        TemporaryDirectory temporary_directory;
+        const auto asset_root = temporary_directory.Path() / "assets";
+        std::filesystem::create_directories(asset_root / "models");
+        WriteBytes(
+            asset_root / "models" / "rollback.glb",
+            BuildTexturedGlb(true));
+        WriteBytes(
+            asset_root / "models" / "textured.glb",
+            BuildTexturedGlb(false));
+        WriteBytes(
+            asset_root / "models" / "blended.glb",
+            BuildTexturedGlb(false, true));
+        std::filesystem::copy_file(
+            std::filesystem::path{STRATIUM_TEST_PROJECT_ROOT} /
+                "assets" / "models" / "TrafficCone.glb",
+            asset_root / "models" / "TrafficCone.glb");
+
+        Engine engine;
+        Graphics::RendererConfig renderer_config;
+        renderer_config.window_title = "Stratium GLB GPU integration test";
+        renderer_config.window_width = 640;
+        renderer_config.window_height = 480;
+        Check(engine.Initialize(renderer_config),
+            "Engine/Vulkan initialization failed: " + engine.GetLastError());
+        struct ShutdownEngine {
+            Engine& engine;
+            ~ShutdownEngine()
+            {
+                engine.Shutdown();
+            }
+        } shutdown_engine{engine};
+
+        Check(
+            engine.GetAssets().Initialize({asset_root}),
+            "Temporary AssetManager initialization failed: " +
+                engine.GetAssets().GetLastError());
+        auto& renderer = engine.GetRenderer();
+        constexpr std::array<Graphics::Vertex3D, 3> sentinel_vertices{{
+            {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
+            {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+            {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}}};
+        const auto sentinel_mesh = renderer.CreateMesh(sentinel_vertices);
+        Check(static_cast<bool>(sentinel_mesh),
+            "Could not reserve a mesh handle before rollback test.");
+        const auto sentinel_texture = renderer.CreateTextureFromPNG(EmbeddedPng);
+        Check(renderer.IsTextureValid(sentinel_texture),
+            "Could not reserve a texture handle before rollback test.");
+
+        std::string saved_scene;
+        Graphics::MeshHandle imported_mesh;
+        Graphics::TextureHandle imported_texture;
+        Graphics::MeshHandle imported_blended_mesh;
+        Graphics::TextureHandle imported_blended_texture;
+        {
+            EditorInstance editor{
+                engine, temporary_directory.Path() / "preferences"};
+            Check(
+                !EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
+                    editor, "models/rollback.glb"),
+                "An unsupported second primitive should fail the GLB import.");
+            Check(
+                editor.GetLastError().find("only TEXCOORD_0") !=
+                    std::string::npos,
+                "Failed GLB import should report the unsupported texture coordinates.");
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::MeshCount(editor) ==
+                        0 &&
+                    EditorTestAccess::EditorIntegrationTestAccess::TextureCount(
+                        editor) == 0,
+                "Failed GLB import must leave the Editor resource cache empty.");
+
+            const auto asset_probe =
+                engine.GetAssets().Load("models/rollback.glb");
+            Check(static_cast<bool>(asset_probe),
+                "Failed GLB import must release its AssetManager reference.");
+            Check(engine.GetAssets().Unload(asset_probe),
+                "Could not release the AssetManager rollback probe.");
+
+            const auto mesh_probe = renderer.CreateMesh(sentinel_vertices);
+            Check(mesh_probe && mesh_probe.index == sentinel_mesh.index + 1 &&
+                      mesh_probe.generation == 2,
+                "Failed GLB import did not release its partial GPU mesh.");
+            const auto texture_probe =
+                renderer.CreateTextureFromPNG(EmbeddedPng);
+            Check(
+                renderer.IsTextureValid(texture_probe) &&
+                    texture_probe.index == sentinel_texture.index + 1 &&
+                    texture_probe.generation == 2,
+                "Failed GLB import did not release its partial GPU texture.");
+            Check(renderer.DestroyMesh(mesh_probe),
+                "Could not release mesh rollback probe.");
+            Check(renderer.DestroyTexture(texture_probe),
+                "Could not release texture rollback probe.");
+
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
+                    editor, "models/textured.glb"),
+                "Embedded textured GLB import failed: " + editor.GetLastError());
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::MeshCount(editor) ==
+                        1 &&
+                    EditorTestAccess::EditorIntegrationTestAccess::TextureCount(
+                        editor) == 1,
+                "Successful GLB import should cache one mesh and texture.");
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
+                    editor, "models/textured.glb") &&
+                    EditorTestAccess::EditorIntegrationTestAccess::MeshCount(
+                        editor) == 1 &&
+                    EditorTestAccess::EditorIntegrationTestAccess::TextureCount(
+                        editor) == 1,
+                "Reloading a cached GLB should not duplicate GPU resources.");
+
+            EditorTestAccess::EditorIntegrationTestAccess::
+                CreateEntitiesFromGltfAsset(
+                editor, "models/textured.glb");
+            const auto mesh_id = "gltf://models/textured.glb#0/0";
+            const auto handles =
+                EditorTestAccess::EditorIntegrationTestAccess::GetHandles(
+                    editor, mesh_id);
+            imported_mesh = handles.first;
+            imported_texture = handles.second;
+            Check(renderer.IsMeshValid(imported_mesh),
+                "Imported scene mesh handle should be valid.");
+            Check(renderer.IsTextureValid(imported_texture),
+                "Imported scene texture handle should be valid.");
+
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
+                    editor, "models/blended.glb"),
+                "BLEND GLB import failed: " + editor.GetLastError());
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::IsAlphaBlended(
+                    editor, "gltf://models/blended.glb#0/0"),
+                "Imported BLEND material should retain its alpha mode.");
+            EditorTestAccess::EditorIntegrationTestAccess::
+                CreateEntitiesFromGltfAsset(
+                    editor, "models/blended.glb", {0.0f, 0.0f, 0.25f});
+            const auto blended_handles =
+                EditorTestAccess::EditorIntegrationTestAccess::GetHandles(
+                    editor, "gltf://models/blended.glb#0/0");
+            imported_blended_mesh = blended_handles.first;
+            imported_blended_texture = blended_handles.second;
+            Check(renderer.IsMeshValid(imported_blended_mesh),
+                "Imported BLEND mesh handle should be valid.");
+            Check(renderer.IsTextureValid(imported_blended_texture),
+                "Imported BLEND texture handle should be valid.");
+
+            std::string serialize_error;
+            Check(
+                SceneSerializer::Serialize(
+                    engine.GetWorld(), saved_scene, serialize_error),
+                "Could not serialize the imported GLB scene: " +
+                    serialize_error);
+
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
+                    editor, "models/TrafficCone.glb"),
+                "The real project GLB sample failed to import: " +
+                    editor.GetLastError());
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::MeshCount(editor) >
+                    2,
+                "The real project GLB should contribute static mesh parts.");
+        }
+        Check(!renderer.IsMeshValid(imported_mesh),
+            "Editor destruction should release imported GLB meshes.");
+        Check(!renderer.IsTextureValid(imported_texture),
+            "Editor destruction should release imported GLB textures.");
+        Check(!renderer.IsMeshValid(imported_blended_mesh),
+            "Editor destruction should release imported BLEND meshes.");
+        Check(!renderer.IsTextureValid(imported_blended_texture),
+            "Editor destruction should release imported BLEND textures.");
+
+        std::string scene_error;
+        Check(
+            SceneSerializer::Deserialize(
+                engine.GetWorld(), saved_scene, scene_error),
+            "Could not restore serialized GLB scene: " + scene_error);
+        const auto entities = engine.GetWorld().GetRegistry().GetAliveEntities();
+        Check(entities.size() == 2,
+            "Scene reopen should restore the opaque and blended model entities.");
+        for (const auto entity : entities) {
+            Check(
+                !engine.GetWorld().GetRegistry()
+                     .Get<Graphics::MeshRender>(entity)
+                     .mesh,
+                "Scene serialization must not restore stale GPU mesh handles.");
+        }
+
+        {
+            EditorInstance reopened_editor{
+                engine, temporary_directory.Path() / "preferences"};
+            EditorTestAccess::EditorIntegrationTestAccess::ResolveGltfMeshes(
+                reopened_editor);
+            bool found_blended_mesh = false;
+            for (const auto entity : entities) {
+                const auto& mesh = engine.GetWorld().GetRegistry()
+                                       .Get<Graphics::MeshRender>(entity);
+                Check(renderer.IsMeshValid(mesh.mesh),
+                    "Scene reopen should rebuild the imported GPU mesh.");
+                Check(renderer.IsTextureValid(mesh.texture),
+                    "Scene reopen should rebuild and rebind its base-color texture.");
+                if (mesh.asset_id == "gltf://models/blended.glb#0/0") {
+                    found_blended_mesh = mesh.alpha_blended;
+                }
+            }
+            Check(found_blended_mesh,
+                "Scene reopen should restore the imported BLEND material mode.");
+
+            constexpr std::array sample_counts{
+                SDL_GPU_SAMPLECOUNT_1, SDL_GPU_SAMPLECOUNT_2,
+                SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_8};
+            std::size_t rendered_sample_counts = 0;
+            for (const auto sample_count : sample_counts) {
+                if (!renderer.SupportsMSAASampleCount(sample_count)) {
+                    continue;
+                }
+                Check(renderer.SetMSAASampleCount(sample_count),
+                    "Could not configure renderer sample count: " +
+                        renderer.GetLastError());
+                const auto frame = engine.BeginFrame(
+                    glm::mat4{1.0f},
+                    Graphics::Viewport{0.0f, 0.0f, 640.0f, 480.0f});
+                Check(frame == Graphics::FrameResult::Ready,
+                    "Textured GLB scene could not begin a GPU render frame: " +
+                        engine.GetLastError());
+                Check(engine.EndFrame(),
+                    "Textured GLB scene could not submit a GPU render frame: " +
+                        renderer.GetLastError());
+                ++rendered_sample_counts;
+            }
+            Check(rendered_sample_counts > 0,
+                "Renderer did not report support for its baseline sample count.");
+        }
+
+        Check(renderer.DestroyMesh(sentinel_mesh),
+            "Could not release sentinel mesh.");
+        Check(renderer.DestroyTexture(sentinel_texture),
+            "Could not release sentinel texture.");
+    }
+
+} // namespace
+
+int main()
+{
+    try {
+        TestImportRollbackAndSceneReopen();
+    } catch (const std::exception& exception) {
+        std::cerr << "Editor GLB GPU integration test failed: "
+                  << exception.what() << '\n';
+        return 1;
+    }
+    std::cout
+        << "Editor GLB GPU blend/rollback/reopen tests passed.\n";
+    return 0;
+}

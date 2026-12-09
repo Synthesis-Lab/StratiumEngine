@@ -387,6 +387,15 @@ namespace Stratium::Editor {
                     renderer.GetLastError());
             }
         }
+        for (const auto& [asset_id, texture] : m_gltf_textures) {
+            (void)asset_id;
+            if (renderer.IsTextureValid(texture) &&
+                !renderer.DestroyTexture(texture)) {
+                SetLastError(
+                    "Could not release imported glTF texture: " +
+                    renderer.GetLastError());
+            }
+        }
     }
 
     bool Editor::Initialize()
@@ -3659,7 +3668,9 @@ namespace Stratium::Editor {
             };
         registry.Each<Transform, Graphics::MeshRender>(
             [&](ECS::Entity entity, Transform&, Graphics::MeshRender& mesh) {
-                if (!m_engine.GetRenderer().IsMeshValid(mesh.mesh)) {
+                if (!m_engine.GetRenderer().IsMeshValid(mesh.mesh) ||
+                    (mesh.texture &&
+                     !m_engine.GetRenderer().IsTextureValid(mesh.texture))) {
                     describe_unresolved_asset(entity, "3D", mesh.asset_id);
                 }
             });
@@ -3687,7 +3698,10 @@ namespace Stratium::Editor {
                 [this, &masked_3d](
                     ECS::Entity, Transform&, Graphics::MeshRender& mesh) {
                     if (mesh.visible &&
-                        !m_engine.GetRenderer().IsMeshValid(mesh.mesh)) {
+                        (!m_engine.GetRenderer().IsMeshValid(mesh.mesh) ||
+                         (mesh.texture &&
+                          !m_engine.GetRenderer().IsTextureValid(
+                              mesh.texture)))) {
                         masked_3d.push_back(&mesh);
                         mesh.visible = false;
                     }
