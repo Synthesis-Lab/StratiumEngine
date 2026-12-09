@@ -42,6 +42,11 @@ namespace Stratium {
             const glm::mat4& view_projection,
             const Graphics::Viewport& viewport,
             const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback);
+        Graphics::FrameResult BeginFrame(
+            const glm::mat4& view_projection,
+            const Graphics::Viewport& viewport,
+            const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback,
+            const glm::vec3& camera_position);
         Graphics::FrameResult BeginFrame2D(
             const glm::mat4& view_projection,
             const Graphics::Viewport& viewport);

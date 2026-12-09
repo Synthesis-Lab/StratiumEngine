@@ -211,12 +211,15 @@ namespace Stratium {
                 return left.alpha_blended < right.alpha_blended;
             });
         for (const auto& item : draw_items) {
+            Graphics::MeshDraw3DParameters parameters;
+            parameters.model = item.model;
+            parameters.model_view_projection = item.model;
+            parameters.alpha_blended = item.alpha_blended;
             const bool mesh_draw_succeeded = item.texture
                 ? m_renderer.DrawMesh(
-                      item.mesh, item.texture, item.model,
-                      item.alpha_blended)
+                      item.mesh, item.texture, parameters)
                 : m_renderer.DrawMesh(
-                      item.mesh, item.model, item.alpha_blended);
+                      item.mesh, parameters);
             if (!mesh_draw_succeeded) {
                 m_last_error = m_renderer.GetLastError();
                 m_renderer.EndFrame();
@@ -238,6 +241,17 @@ namespace Stratium {
         const Graphics::Viewport& viewport,
         const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback)
     {
+        return BeginFrame(
+            view_projection, viewport, pre_render_callback,
+            glm::vec3{0.0f, 0.0f, 3.0f});
+    }
+
+    Graphics::FrameResult Engine::BeginFrame(
+        const glm::mat4& view_projection,
+        const Graphics::Viewport& viewport,
+        const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback,
+        const glm::vec3& camera_position)
+    {
         const auto frame_result = m_renderer.BeginFrame(pre_render_callback);
         if (frame_result != Graphics::FrameResult::Ready) {
             return frame_result;
@@ -256,6 +270,7 @@ namespace Stratium {
         struct DrawItem {
             Graphics::MeshHandle mesh;
             Graphics::TextureHandle texture;
+            glm::mat4 model;
             glm::mat4 model_view_projection;
             bool alpha_blended;
             float clip_depth;
@@ -284,8 +299,8 @@ namespace Stratium {
                 }
                 draw_items.push_back({
                     mesh_render.mesh, mesh_render.texture,
-                    view_projection * world, mesh_render.alpha_blended,
-                    clip_depth});
+                    world, view_projection * world,
+                    mesh_render.alpha_blended, clip_depth});
             });
 
         std::stable_sort(
@@ -298,13 +313,17 @@ namespace Stratium {
                        left.clip_depth > right.clip_depth;
             });
         for (const auto& item : draw_items) {
+            Graphics::MeshDraw3DParameters parameters;
+            parameters.model_view_projection =
+                item.model_view_projection;
+            parameters.model = item.model;
+            parameters.camera_position = camera_position;
+            parameters.alpha_blended = item.alpha_blended;
             const bool mesh_draw_succeeded = item.texture
                 ? m_renderer.DrawMesh(
-                      item.mesh, item.texture, item.model_view_projection,
-                      item.alpha_blended)
+                      item.mesh, item.texture, parameters)
                 : m_renderer.DrawMesh(
-                      item.mesh, item.model_view_projection,
-                      item.alpha_blended);
+                      item.mesh, parameters);
             if (!mesh_draw_succeeded) {
                 m_last_error = m_renderer.GetLastError();
                 m_renderer.EndFrame();

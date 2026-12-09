@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <glm/gtc/matrix_inverse.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -28,6 +30,15 @@
 
 namespace Stratium::Graphics {
     namespace {
+
+        struct SceneUniforms {
+            glm::mat4 model_view_projection{1.0f};
+            glm::mat4 model{1.0f};
+            glm::mat4 normal_matrix{1.0f};
+            glm::vec4 camera_position{0.0f, 0.0f, 3.0f, 1.0f};
+        };
+
+        static_assert(sizeof(SceneUniforms) == 208);
 
         bool IsValidSampleCount(SDL_GPUSampleCount sample_count) noexcept
         {
@@ -176,7 +187,11 @@ namespace Stratium::Graphics {
                 {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, color))},
                 {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Vertex3D, uv))},
                 {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, alpha))},
-                {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, alpha_cutoff))}
+                {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, alpha_cutoff))},
+                {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(Vertex3D, normal))},
+                {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, metallic))},
+                {7, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, roughness))},
+                {8, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, static_cast<Uint32>(offsetof(Vertex3D, lighting_enabled))}
             };
 
             SDL_GPUColorTargetDescription color_target_description{};
@@ -205,7 +220,7 @@ namespace Stratium::Graphics {
                 &vertex_buffer_description,
                 1,
                 vertex_attributes,
-                5
+                9
             };
             pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
             pipeline_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
@@ -1402,6 +1417,22 @@ namespace Stratium::Graphics {
         const glm::mat4& model_view_projection,
         bool alpha_blended)
     {
+        MeshDraw3DParameters parameters;
+        parameters.model_view_projection = model_view_projection;
+        parameters.alpha_blended = alpha_blended;
+        return DrawMesh(mesh, texture, parameters);
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh, const MeshDraw3DParameters& parameters)
+    {
+        return DrawMesh(mesh, m_impl->white_texture, parameters);
+    }
+
+    bool Renderer::DrawMesh(
+        MeshHandle mesh, TextureHandle texture,
+        const MeshDraw3DParameters& parameters)
+    {
         if (!m_impl->render_pass || !m_impl->command_buffer) {
             m_impl->last_error = "DrawMesh must be called between BeginFrame and EndFrame.";
             return false;
@@ -1424,15 +1455,29 @@ namespace Stratium::Graphics {
             m_impl->textures[texture.index].texture, m_impl->mesh_sampler};
         SDL_BindGPUGraphicsPipeline(
             m_impl->render_pass,
-            alpha_blended ? m_impl->pipeline_3d_alpha_blended
-                          : m_impl->pipeline_3d);
+            parameters.alpha_blended
+                ? m_impl->pipeline_3d_alpha_blended
+                : m_impl->pipeline_3d);
         SDL_BindGPUFragmentSamplers(
             m_impl->render_pass, 0, &texture_binding, 1);
+        SceneUniforms scene_uniforms;
+        scene_uniforms.model_view_projection =
+            parameters.model_view_projection;
+        scene_uniforms.model = parameters.model;
+        const float model_determinant =
+            glm::determinant(glm::mat3{parameters.model});
+        if (std::isfinite(model_determinant) &&
+            std::abs(model_determinant) > 1.0e-8f) {
+            scene_uniforms.normal_matrix =
+                glm::transpose(glm::inverse(parameters.model));
+        }
+        scene_uniforms.camera_position = glm::vec4{
+            parameters.camera_position, 1.0f};
         SDL_PushGPUVertexUniformData(
             m_impl->command_buffer,
             0,
-            &model_view_projection,
-            static_cast<Uint32>(sizeof(model_view_projection))
+            &scene_uniforms,
+            static_cast<Uint32>(sizeof(scene_uniforms))
         );
         const SDL_GPUViewport viewport{
             m_impl->current_viewport.x,

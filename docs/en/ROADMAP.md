@@ -28,7 +28,7 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 ### 1. Extend GLB and 3D visual workflows
 
 - Automated GLB coverage for malformed files, resource rollback, real asset import, and scene reopen is in place; keep expanding it with new material features.
-- Add normal/PBR materials and lighting to the Renderer/importer in staged increments; basic `MASK` and `BLEND` alpha handling is implemented.
+- Completed: GLB embedded PNG base-color textures, UV0, `MASK`/basic `BLEND`, imported normals with geometric fallback, metallic/roughness factors, and basic GGX/Cook-Torrance shading with a fixed directional light. Normal maps and metallic-roughness textures remain unsupported and report explicit errors. Vulkan integration tests cover rollback, the real `TrafficCone.glb`, scene reopen, and material rendering.
 - Design requirements and resource lifetimes for skinning/animation, indexed geometry, and external URI buffers; report unsupported cases explicitly.
 
 ### 2. Mature editor workflows
@@ -58,6 +58,19 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - Maintain Debug/Release configurations and automated tests.
 - Plan non-Windows support as a separate compatibility and validation phase.
 - Improve memory, loading, and rendering bottlenecks based on measurements.
+
+## Alpha editor and content goals
+
+These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases; they are not implemented features yet. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
+
+- **Audio:** Integrate the Audio module into the Editor; recognize, preview/play, and stop WAV and OGG Vorbis assets. Test asset lifetimes, channel/volume controls, and malformed-file behavior.
+- **JSON data:** Use JSON for scenes, game data, and asset metadata. Define schema versions, validation, actionable error locations/messages, and backward-compatible scene reading or an explicit migration policy.
+- **TOML configuration:** Store project and Editor configuration separately from JSON data; validate defaults, malformed-file behavior, and atomic saves.
+- **TrueType fonts:** Load TTF fonts for the Editor UI; verify source errors, reload/cleanup, and DPI scaling.
+- **3D models:** Add OBJ import alongside existing glTF 2.0/GLB support. Initial scope is static meshes; define supported geometry, normals/UVs, OBJ/MTL material limits, and malformed-file behavior.
+- **2D images/textures:** Add JPEG/JPG and KTX2 alongside existing PNG support. Define supported GPU formats and KTX2 transcode/fallback behavior; verify memory/resource cleanup and Content Browser preview.
+
+**Alpha acceptance gate:** Each format is identified correctly in the Content Browser; valid assets load/preview or work in scenes; malformed and unsupported content reports actionable errors; project/scene data passes versioning and migration tests.
 
 ## Longer-term areas to evaluate
 

@@ -28,7 +28,7 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 ### 1. GLB ve 3D görsel iş akışını derinleştirme
 
 - GLB importer'ını gerçek varlıklar, hatalı/güvenilmeyen dosyalar, kaynak temizliği ve sahne tekrar açma senaryolarıyla otomatik test etmek.
-- Tamamlandı: GLB gömülü PNG base-color texture, UV0, `MASK` alpha ve temel `BLEND` alpha blending/sıralaması; GPU import rollback'i, gerçek `TrafficCone.glb` import'u, scene reopen ve blended frame çizimi için Vulkan entegrasyon testi. Normal/PBR materyal ve ışık desteği sıradaki alt dilimlerdir.
+- Tamamlandı: GLB gömülü PNG base-color texture, UV0, `MASK`/temel `BLEND`, normal okuma ve eksik normallerin üçgenlerden üretilmesi; metallic/roughness faktörleri ve sabit yönlü ışıkla temel GGX/Cook-Torrance shading. Normal-map ve metallic-roughness texture'ları henüz desteklenmez ve açık hata verir. GPU import rollback'i, gerçek `TrafficCone.glb` import'u, scene reopen ve materyal çizimi için Vulkan entegrasyon testi vardır.
 - Skinning/animasyon, indeksli geometri ve harici URI buffer'ları için gereksinim ve kaynak yaşam döngüsü tasarlamak; sınırları kullanıcıya açıkça raporlamak.
 
 ### 2. Editör iş akışlarını olgunlaştırma
@@ -59,6 +59,19 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - Debug/Release yapılandırmaları ve otomatik testleri sürdürmek.
 - Windows dışındaki platform desteğini ayrı bir uyumluluk ve doğrulama aşaması olarak planlamak.
 - Performans ölçümlerine göre bellek, yükleme ve render darboğazlarını iyileştirmek.
+
+## Alpha sürüm için Editor ve içerik hedefleri
+
+Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alpha sürüm kapsamına eklendi; mevcut özellikler değildir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
+
+- **Ses:** Editor'dan Audio modülü entegrasyonu; WAV ve OGG Vorbis asset'lerini tanıma, önizleme/çalma ve durdurma. Asset yaşam döngüsü, kanal/volume kontrolü ve hatalı/bozuk dosya davranışı test edilmeli.
+- **JSON verisi:** Sahne, oyun verisi ve asset metadata'sı için JSON formatı. Şema sürümü, doğrulama, hata konumu/mesajı ve mevcut scene dosyaları için geriye uyumlu okuma veya açık migration kararı belirlenmeli.
+- **TOML konfigürasyonu:** Proje ve Editor konfigürasyonlarını JSON verisinden ayrı TOML dosyalarında sakla; varsayılanlar, hatalı dosya davranışı ve atomic save doğrulanmalı.
+- **TrueType font:** TTF font yükleme ve Editor UI'da kullanma; font kaynağı hataları, yeniden yükleme/temizleme ve DPI ölçeklemesi doğrulanmalı.
+- **3D model:** Mevcut glTF 2.0/GLB'ye ek OBJ import'u. İlk kapsam statik mesh'tir; desteklenen geometri, normals/UV, OBJ/MTL materyal sınırları ve hatalı dosya davranışı ayrıca tanımlanmalı.
+- **2D görsel/texture:** Mevcut PNG'ye JPEG/JPG ve KTX2 ekle. KTX2 için desteklenen GPU formatları ve transcode/fallback politikası, bellek/kaynak temizliği ve Content Browser önizlemesi doğrulanmalı.
+
+**Alpha kabul kapısı:** Her format Content Browser'da doğru tanınır; geçerli örnek yüklenir/önizlenir veya sahnede kullanılır; hatalı ve desteklenmeyen içerik açık hata üretir; proje/sahne verisi sürüm ve migration testlerinden geçer.
 
 ## Uzun vadeli değerlendirme alanları
 

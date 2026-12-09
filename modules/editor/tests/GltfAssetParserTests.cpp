@@ -44,7 +44,8 @@ namespace {
         if (include_material) {
             json +=
                 ",\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":"
-                "{\"baseColorFactor\":[0.25,0.5,0.75,1]}}],";
+                "{\"baseColorFactor\":[0.25,0.5,0.75,1],"
+                "\"metallicFactor\":0.35,\"roughnessFactor\":0.65}}],";
         } else {
             json += "}]}],";
         }
@@ -98,7 +99,9 @@ namespace {
     std::vector<std::byte> BuildTexturedTriangleGlb(
         std::string_view alpha_mode = "MASK",
         std::string_view image_mime_type = "image/png",
-        bool include_texcoords = true)
+        bool include_texcoords = true,
+        bool include_metallic_roughness_texture = false,
+        bool include_normal_texture = false)
     {
         std::string json =
             "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,"
@@ -107,11 +110,19 @@ namespace {
         if (include_texcoords) {
             json += ",\"TEXCOORD_0\":1";
         }
+        json += "},\"material\":0}]}],\"materials\":[{\"alphaMode\":\"" +
+                std::string{alpha_mode} + "\",\"alphaCutoff\":0.4,";
+        if (include_normal_texture) {
+            json += "\"normalTexture\":{\"index\":0},";
+        }
         json +=
-            "},\"material\":0}]}],"
-            "\"materials\":[{\"alphaMode\":\"" + std::string{alpha_mode} +
-            "\",\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{"
+            "\"pbrMetallicRoughness\":{"
             "\"baseColorFactor\":[0.25,0.5,0.75,0.8],"
+            "\"metallicFactor\":0.35,\"roughnessFactor\":0.65,";
+        if (include_metallic_roughness_texture) {
+            json += "\"metallicRoughnessTexture\":{\"index\":0},";
+        }
+        json +=
             "\"baseColorTexture\":{\"index\":0}}}],"
             "\"textures\":[{\"source\":0}],"
             "\"images\":[{\"bufferView\":2,\"mimeType\":\"" +
@@ -214,6 +225,15 @@ namespace {
                 meshes[0].vertices[0].color - glm::vec3{0.25f, 0.5f, 0.75f}) <
                 0.0001f,
             "base-color factor should be retained on imported vertices");
+        Check(
+            glm::length(meshes[0].vertices[0].normal -
+                        glm::vec3{0.0f, 0.0f, 1.0f}) < 0.0001f &&
+                meshes[0].vertices[0].lighting_enabled == 1.0f,
+            "missing glTF normals should be generated and enable lighting");
+        Check(
+            std::abs(meshes[0].vertices[0].metallic - 0.35f) < 0.0001f &&
+                std::abs(meshes[0].vertices[0].roughness - 0.65f) < 0.0001f,
+            "metallic and roughness factors should be retained");
     }
 
     void TestParsesEmbeddedBaseColorTextureAndAlphaMask()
@@ -262,6 +282,25 @@ namespace {
                 std::abs(meshes[0].vertices[0].alpha - 0.8f) < 0.0001f &&
                 meshes[0].vertices[0].alpha_cutoff == 0.0f,
             "BLEND material should preserve base alpha without a mask cutoff");
+    }
+
+    void TestRejectsUnsupportedPbrTextures()
+    {
+        std::vector<Stratium::Editor::Detail::ImportedGltfMesh> meshes;
+        std::string error;
+        Check(
+            !Parse(BuildTexturedTriangleGlb(
+                      "OPAQUE", "image/png", true, true),
+                  meshes, error) &&
+                error.find("metallic-roughness textures") !=
+                    std::string::npos,
+            "unsupported metallic-roughness textures should be rejected clearly");
+        Check(
+            !Parse(BuildTexturedTriangleGlb(
+                      "OPAQUE", "image/png", true, false, true),
+                  meshes, error) &&
+                error.find("normal textures") != std::string::npos,
+            "unsupported normal textures should be rejected clearly");
     }
 
     void TestRejectsUnsupportedTextureFormatsAndMissingUv()
@@ -336,6 +375,7 @@ int main()
     TestParsesTriangleAndTransformsNode();
     TestParsesEmbeddedBaseColorTextureAndAlphaMask();
     TestParsesBlendMaterials();
+    TestRejectsUnsupportedPbrTextures();
     TestRejectsUnsupportedTextureFormatsAndMissingUv();
     TestRejectsMalformedAndUnsupportedAssets();
     TestRejectsGlbWithoutSupportedTriangleMeshes();

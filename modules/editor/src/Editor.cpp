@@ -3724,7 +3724,13 @@ namespace Stratium::Editor {
             ? m_engine.BeginFrame2D(
                   m_view_projection, m_scene_viewport, pre_render_callback)
             : m_engine.BeginFrame(
-                  m_view_projection, m_scene_viewport, pre_render_callback);
+                  m_view_projection, m_scene_viewport, pre_render_callback,
+                  m_3d_camera_target +
+                      glm::vec3{
+                          std::cos(m_3d_pitch) * std::sin(m_3d_yaw),
+                          std::sin(m_3d_pitch),
+                          std::cos(m_3d_pitch) * std::cos(m_3d_yaw)} *
+                          m_3d_distance);
         for (auto* mesh : masked_3d) {
             mesh->visible = true;
         }

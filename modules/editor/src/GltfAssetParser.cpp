@@ -1,5 +1,6 @@
 #include "GltfAssetParser.hpp"
 
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #define CGLTF_IMPLEMENTATION
@@ -124,6 +125,7 @@ namespace Stratium::Editor::Detail {
                         continue;
                     }
                     const cgltf_accessor* positions = nullptr;
+                    const cgltf_accessor* normals = nullptr;
                     for (cgltf_size attribute_index = 0;
                          attribute_index < primitive.attributes_count;
                          ++attribute_index) {
@@ -131,7 +133,10 @@ namespace Stratium::Editor::Detail {
                         if (attribute.type == cgltf_attribute_type_position &&
                             attribute.index == 0) {
                             positions = attribute.data;
-                            break;
+                        } else if (attribute.type ==
+                                       cgltf_attribute_type_normal &&
+                                   attribute.index == 0) {
+                            normals = attribute.data;
                         }
                     }
                     if (positions == nullptr || positions->count < 3 ||
@@ -145,6 +150,12 @@ namespace Stratium::Editor::Detail {
                     if (source_index_count < 3 ||
                         source_index_count > MaximumGltfPrimitiveVertices * 3) {
                         return fail("glTF primitive index data is invalid.");
+                    }
+                    if (normals != nullptr &&
+                        (normals->count != positions->count ||
+                         normals->type != cgltf_type_vec3)) {
+                        return fail(
+                            "glTF NORMAL data must match POSITION as VEC3.");
                     }
                     std::vector<cgltf_size> source_indices;
                     source_indices.reserve(source_index_count);
@@ -186,6 +197,8 @@ namespace Stratium::Editor::Detail {
                     glm::vec4 base_color{1.0f};
                     float alpha_cutoff = 0.0f;
                     bool alpha_blended = false;
+                    float metallic = 1.0f;
+                    float roughness = 1.0f;
                     std::shared_ptr<const ImportedGltfTexture> base_color_texture;
                     const cgltf_accessor* texcoords = nullptr;
                     if (primitive.material) {
@@ -204,6 +217,13 @@ namespace Stratium::Editor::Detail {
                         }
                         if (material.has_pbr_metallic_roughness) {
                             const auto& pbr = material.pbr_metallic_roughness;
+                            if (pbr.metallic_roughness_texture.texture) {
+                                return fail(
+                                    "glTF metallic-roughness textures are not "
+                                    "supported yet.");
+                            }
+                            metallic = pbr.metallic_factor;
+                            roughness = pbr.roughness_factor;
                             base_color = {
                                 pbr.base_color_factor[0],
                                 pbr.base_color_factor[1],
@@ -283,6 +303,10 @@ namespace Stratium::Editor::Detail {
                                 }
                             }
                         }
+                        if (material.normal_texture.texture) {
+                            return fail(
+                                "glTF normal textures are not supported yet.");
+                        }
                     }
                     if (!std::isfinite(base_color.r) ||
                         !std::isfinite(base_color.g) ||
@@ -290,6 +314,55 @@ namespace Stratium::Editor::Detail {
                         !std::isfinite(base_color.a)) {
                         return fail(
                             "glTF material contains a non-finite base color.");
+                    }
+                    if (!std::isfinite(metallic) || metallic < 0.0f ||
+                        metallic > 1.0f || !std::isfinite(roughness) ||
+                        roughness < 0.0f || roughness > 1.0f) {
+                        return fail(
+                            "glTF metallic and roughness factors must be "
+                            "finite values in [0, 1].");
+                    }
+
+                    std::vector<glm::vec3> transformed_normals;
+                    if (normals != nullptr) {
+                        const glm::mat3 node_linear_transform{node_transform};
+                        const float determinant =
+                            glm::determinant(node_linear_transform);
+                        if (!std::isfinite(determinant) ||
+                            std::abs(determinant) < 1.0e-8f) {
+                            return fail(
+                                "glTF node transform cannot safely transform "
+                                "NORMAL data.");
+                        }
+                        const glm::mat3 normal_transform =
+                            glm::transpose(glm::inverse(node_linear_transform));
+                        transformed_normals.reserve(normals->count);
+                        for (cgltf_size index = 0;
+                             index < normals->count; ++index) {
+                            float source_normal[3];
+                            if (!cgltf_accessor_read_float(
+                                    normals, index, source_normal, 3) ||
+                                !std::isfinite(source_normal[0]) ||
+                                !std::isfinite(source_normal[1]) ||
+                                !std::isfinite(source_normal[2])) {
+                                return fail(
+                                    "Could not decode finite glTF NORMAL data.");
+                            }
+                            glm::vec3 normal = normal_transform *
+                                glm::vec3{
+                                    source_normal[0], source_normal[1],
+                                    source_normal[2]};
+                            const float normal_length_squared =
+                                glm::dot(normal, normal);
+                            if (!std::isfinite(normal_length_squared) ||
+                                normal_length_squared < 1.0e-12f) {
+                                return fail(
+                                    "glTF NORMAL data contains a zero-length "
+                                    "or invalid vector.");
+                            }
+                            transformed_normals.push_back(
+                                normal / std::sqrt(normal_length_squared));
+                        }
                     }
 
                     ImportedGltfMesh mesh;
@@ -301,6 +374,7 @@ namespace Stratium::Editor::Detail {
                         source_index_count, MaximumGltfExpandedVertices));
                     bool exceeded_vertex_limit = false;
                     bool invalid_texcoord_data = false;
+                    bool invalid_normal_data = false;
                     const auto append_triangle =
                         [&](cgltf_size first, cgltf_size second,
                             cgltf_size third) {
@@ -308,6 +382,33 @@ namespace Stratium::Editor::Detail {
                                 MaximumGltfExpandedVertices - 3) {
                                 exceeded_vertex_limit = true;
                                 return;
+                            }
+                            glm::vec3 face_normal{0.0f, 0.0f, 1.0f};
+                            if (transformed_normals.empty()) {
+                                const glm::vec3 first_position{
+                                    transformed_positions[first][0],
+                                    transformed_positions[first][1],
+                                    transformed_positions[first][2]};
+                                const glm::vec3 second_position{
+                                    transformed_positions[second][0],
+                                    transformed_positions[second][1],
+                                    transformed_positions[second][2]};
+                                const glm::vec3 third_position{
+                                    transformed_positions[third][0],
+                                    transformed_positions[third][1],
+                                    transformed_positions[third][2]};
+                                const glm::vec3 geometric_normal =
+                                    glm::cross(
+                                        second_position - first_position,
+                                        third_position - first_position);
+                                const float normal_length_squared =
+                                    glm::dot(
+                                        geometric_normal, geometric_normal);
+                                if (std::isfinite(normal_length_squared) &&
+                                    normal_length_squared > 1.0e-12f) {
+                                    face_normal = geometric_normal /
+                                        std::sqrt(normal_length_squared);
+                                }
                             }
                             for (const auto index : {first, second, third}) {
                                 const auto& position =
@@ -324,12 +425,26 @@ namespace Stratium::Editor::Detail {
                                     }
                                     uv = {source_uv[0], source_uv[1]};
                                 }
+                                glm::vec3 normal = face_normal;
+                                if (!transformed_normals.empty()) {
+                                    normal = transformed_normals[index];
+                                    if (!std::isfinite(normal.x) ||
+                                        !std::isfinite(normal.y) ||
+                                        !std::isfinite(normal.z)) {
+                                        invalid_normal_data = true;
+                                        return;
+                                    }
+                                }
                                 mesh.vertices.push_back({
                                     {position[0], position[1], position[2]},
                                     {base_color.r, base_color.g, base_color.b},
                                     uv,
                                     base_color.a,
-                                    alpha_cutoff});
+                                    alpha_cutoff,
+                                    normal,
+                                    metallic,
+                                    roughness,
+                                    1.0f});
                             }
                         };
                     if (primitive.type == cgltf_primitive_type_triangles) {
@@ -371,6 +486,10 @@ namespace Stratium::Editor::Detail {
                     if (invalid_texcoord_data) {
                         return fail(
                             "Could not decode finite glTF TEXCOORD_0 data.");
+                    }
+                    if (invalid_normal_data) {
+                        return fail(
+                            "Could not decode finite glTF NORMAL data.");
                     }
                     if (exceeded_vertex_limit) {
                         return fail(
