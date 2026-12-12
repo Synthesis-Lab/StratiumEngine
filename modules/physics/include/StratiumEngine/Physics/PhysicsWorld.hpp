@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Stratium::Physics {
 
@@ -61,6 +62,28 @@ namespace Stratium::Physics {
         bool is_active = false;
     };
 
+    struct RayCastHit {
+        BodyHandle body;
+        glm::vec3 position{0.0f};
+        float distance = 0.0f;
+    };
+
+    enum class ContactEventType : std::uint8_t {
+        Begin,
+        End
+    };
+
+    struct ContactEvent {
+        ContactEventType type = ContactEventType::Begin;
+        BodyHandle first;
+        BodyHandle second;
+    };
+
+    struct ContactEventBatch {
+        std::vector<ContactEvent> events;
+        bool overflowed = false;
+    };
+
     class PhysicsWorld {
     public:
         PhysicsWorld();
@@ -78,6 +101,10 @@ namespace Stratium::Physics {
         BodyHandle CreateBody(const BodySettings& settings);
         bool DestroyBody(BodyHandle body);
         std::optional<BodyState> GetBodyState(BodyHandle body) const;
+        std::optional<RayCastHit> RayCast(
+            const glm::vec3& origin, const glm::vec3& direction,
+            float max_distance);
+        ContactEventBatch ConsumeContactEvents();
         bool SetPositionAndRotation(
             BodyHandle body,
             const glm::vec3& position,

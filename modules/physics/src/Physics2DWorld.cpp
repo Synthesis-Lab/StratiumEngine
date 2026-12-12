@@ -2,10 +2,13 @@
 
 #include <Box2D/Box2D.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -29,13 +32,31 @@ namespace {
 
 } // namespace
 
-    class Physics2DWorld::Impl {
+    class Physics2DWorld::Impl final : public b2ContactListener {
     public:
+        static constexpr std::size_t MaximumQueuedContactEvents = 4096;
+
         struct BodySlot {
             b2Body* body = nullptr;
             std::uint32_t generation = 0;
             bool occupied = false;
         };
+
+        void BeginContact(b2Contact* contact) override
+        {
+            QueueContactEvent(
+                Contact2DEventType::Begin,
+                contact->GetFixtureA()->GetBody(),
+                contact->GetFixtureB()->GetBody());
+        }
+
+        void EndContact(b2Contact* contact) override
+        {
+            QueueContactEvent(
+                Contact2DEventType::End,
+                contact->GetFixtureA()->GetBody(),
+                contact->GetFixtureB()->GetBody());
+        }
 
         bool Initialize(const Physics2DConfig& config)
         {
@@ -57,10 +78,13 @@ namespace {
                 error = std::string("Failed to initialize Box2D: ") + exception.what();
                 return false;
             }
+            world->SetContactListener(this);
             settings = config;
             accumulator = 0.0f;
             slots.clear();
             free_slots.clear();
+            contact_events.clear();
+            contact_events_overflowed = false;
             error.clear();
             return true;
         }
@@ -68,6 +92,7 @@ namespace {
         void Shutdown()
         {
             if (world) {
+                world->SetContactListener(nullptr);
                 for (auto& slot : slots) {
                     if (slot.occupied && slot.body) {
                         world->DestroyBody(slot.body);
@@ -80,6 +105,8 @@ namespace {
             slots.clear();
             free_slots.clear();
             accumulator = 0.0f;
+            contact_events.clear();
+            contact_events_overflowed = false;
         }
 
         bool Step(float delta_seconds)
@@ -237,6 +264,73 @@ namespace {
             };
         }
 
+        std::optional<RayCast2DHit> RayCast(
+            const glm::vec2& origin, const glm::vec2& direction,
+            float max_distance)
+        {
+            if (!world) {
+                error = "2D physics world is not initialized.";
+                return std::nullopt;
+            }
+            if (!IsFinite(origin) || !IsFinite(direction) ||
+                !std::isfinite(max_distance) || max_distance <= 0.0f) {
+                error = "2D ray query parameters must be finite and distance positive.";
+                return std::nullopt;
+            }
+            const float direction_length = glm::length(direction);
+            if (!std::isfinite(direction_length) ||
+                direction_length <= std::numeric_limits<float>::epsilon()) {
+                error = "2D ray query direction must not be zero.";
+                return std::nullopt;
+            }
+            const auto ray_direction = direction / direction_length * max_distance;
+            const b2Vec2 start(origin.x, origin.y);
+            const b2Vec2 end(
+                origin.x + ray_direction.x, origin.y + ray_direction.y);
+            class ClosestRayCast final : public b2RayCastCallback {
+            public:
+                explicit ClosestRayCast(const Impl& owner) : owner(owner) {}
+
+                float ReportFixture(
+                    b2Fixture* fixture, const b2Vec2& point,
+                    const b2Vec2& normal, float fraction) override
+                {
+                    const auto handle = owner.FindHandle(fixture->GetBody());
+                    if (!handle) {
+                        return -1.0f;
+                    }
+                    hit = RayCast2DHit{
+                        handle,
+                        {point.x, point.y},
+                        {normal.x, normal.y},
+                        max_distance * fraction};
+                    return fraction;
+                }
+
+                const Impl& owner;
+                RayCast2DHit hit;
+                float max_distance = 0.0f;
+            };
+            ClosestRayCast callback(*this);
+            callback.max_distance = max_distance;
+            world->RayCast(&callback, start, end);
+            if (!callback.hit.body) {
+                error.clear();
+                return std::nullopt;
+            }
+            error.clear();
+            return callback.hit;
+        }
+
+        Contact2DEventBatch ConsumeContactEvents()
+        {
+            Contact2DEventBatch batch;
+            batch.events.swap(contact_events);
+            batch.overflowed = contact_events_overflowed;
+            contact_events_overflowed = false;
+            return batch;
+        }
+
         bool SetTransform(Body2DHandle handle, const glm::vec2& position, float angle)
         {
             auto* slot = GetSlot(handle);
@@ -291,6 +385,39 @@ namespace {
             return slot.occupied && slot.generation == handle.generation ? &slot : nullptr;
         }
 
+        Body2DHandle FindHandle(const b2Body* body) const
+        {
+            for (std::size_t index = 0; index < slots.size(); ++index) {
+                const auto& slot = slots[index];
+                if (slot.occupied && slot.body == body) {
+                    return {static_cast<std::uint32_t>(index), slot.generation};
+                }
+            }
+            return {};
+        }
+
+        void QueueContactEvent(
+            Contact2DEventType type, const b2Body* first_body,
+            const b2Body* second_body)
+        {
+            auto first = FindHandle(first_body);
+            auto second = FindHandle(second_body);
+            if (!first || !second ||
+                (first.index == second.index &&
+                 first.generation == second.generation)) {
+                return;
+            }
+            if (std::tie(second.index, second.generation) <
+                std::tie(first.index, first.generation)) {
+                std::swap(first, second);
+            }
+            if (contact_events.size() >= MaximumQueuedContactEvents) {
+                contact_events_overflowed = true;
+                return;
+            }
+            contact_events.push_back({type, first, second});
+        }
+
         std::uint32_t NextGeneration()
         {
             const auto generation = next_generation++;
@@ -304,6 +431,8 @@ namespace {
         Physics2DConfig settings;
         std::vector<BodySlot> slots;
         std::vector<std::uint32_t> free_slots;
+        std::vector<Contact2DEvent> contact_events;
+        bool contact_events_overflowed = false;
         std::uint32_t next_generation = 1;
         float accumulator = 0.0f;
         std::string error;
@@ -323,6 +452,16 @@ namespace {
     std::optional<Body2DState> Physics2DWorld::GetBodyState(Body2DHandle body) const
     {
         return m_impl->GetBodyState(body);
+    }
+    std::optional<RayCast2DHit> Physics2DWorld::RayCast(
+        const glm::vec2& origin, const glm::vec2& direction,
+        float max_distance)
+    {
+        return m_impl->RayCast(origin, direction, max_distance);
+    }
+    Contact2DEventBatch Physics2DWorld::ConsumeContactEvents()
+    {
+        return m_impl->ConsumeContactEvents();
     }
     bool Physics2DWorld::SetTransform(Body2DHandle body, const glm::vec2& position, float angle)
     {

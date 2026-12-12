@@ -17,6 +17,13 @@ target_link_libraries(StratiumEngine.Physics
 )
 
 if(BUILD_TESTING)
+    add_executable(StratiumEngine.Physics.Tests
+        tests/PhysicsWorldTests.cpp
+    )
+    target_link_libraries(StratiumEngine.Physics.Tests PRIVATE Stratium::Physics)
+    stratium_copy_mingw_runtime(StratiumEngine.Physics.Tests)
+    add_test(NAME StratiumEngine.Physics.Tests COMMAND StratiumEngine.Physics.Tests)
+
     add_executable(StratiumEngine.Physics2D.Tests
         tests/Physics2DWorldTests.cpp
     )

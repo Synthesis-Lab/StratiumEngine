@@ -10,12 +10,16 @@
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -101,15 +105,44 @@ namespace {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
 
+    std::uint64_t PackHandle(BodyHandle handle)
+    {
+        return (static_cast<std::uint64_t>(handle.generation) << 32) |
+               handle.index;
+    }
+
+    BodyHandle UnpackHandle(std::uint64_t value)
+    {
+        return {
+            static_cast<std::uint32_t>(value),
+            static_cast<std::uint32_t>(value >> 32)};
+    }
+
 } // namespace
 
-    class PhysicsWorld::Impl {
+    class PhysicsWorld::Impl final : public JPH::ContactListener {
     public:
+        static constexpr std::size_t MaximumQueuedContactEvents = 4096;
+
         struct BodySlot {
             JPH::BodyID id;
             std::uint32_t generation = 1;
             bool occupied = false;
         };
+
+        void OnContactAdded(
+            const JPH::Body& first, const JPH::Body& second,
+            const JPH::ContactManifold&, JPH::ContactSettings&) override
+        {
+            RecordContact(first, second);
+        }
+
+        void OnContactPersisted(
+            const JPH::Body& first, const JPH::Body& second,
+            const JPH::ContactManifold&, JPH::ContactSettings&) override
+        {
+            RecordContact(first, second);
+        }
 
         bool Initialize(const PhysicsConfig& config)
         {
@@ -137,10 +170,12 @@ namespace {
                 system->Init(config.max_bodies, 0, config.max_body_pairs, config.max_contact_constraints,
                              broad_phase_layers, object_vs_broad_phase_filter, object_layer_pair_filter);
                 system->SetGravity(ToJolt(config.gravity));
+                system->SetContactListener(this);
                 settings = config;
                 slots.clear();
                 free_slots.clear();
                 accumulator = 0.0f;
+                ResetContactEvents();
                 error.clear();
                 error.clear();
                 return true;
@@ -159,6 +194,7 @@ namespace {
         void Shutdown()
         {
             if (system) {
+                system->SetContactListener(nullptr);
                 auto& body_interface = system->GetBodyInterface();
                 for (auto& slot : slots) {
                     if (slot.occupied) {
@@ -174,6 +210,7 @@ namespace {
             slots.clear();
             free_slots.clear();
             accumulator = 0.0f;
+            ResetContactEvents();
         }
 
         bool Step(float delta_seconds)
@@ -196,6 +233,7 @@ namespace {
                     error = "Jolt Physics update failed.";
                     return false;
                 }
+                FinishContactStep();
                 accumulator -= settings.fixed_timestep;
                 ++steps;
             }
@@ -293,6 +331,7 @@ namespace {
             auto& slot = slots[slot_index];
             slot.id = id;
             slot.occupied = true;
+            body_interface.SetUserData(id, PackHandle({slot_index, slot.generation}));
             error.clear();
             return {slot_index, slot.generation};
         }
@@ -333,6 +372,58 @@ namespace {
                 {velocity.GetX(), velocity.GetY(), velocity.GetZ()},
                 body_interface.IsActive(slot->id)
             };
+        }
+
+        std::optional<RayCastHit> RayCast(
+            const glm::vec3& origin, const glm::vec3& direction,
+            float max_distance)
+        {
+            if (!system) {
+                error = "Physics world is not initialized.";
+                return std::nullopt;
+            }
+            if (!IsFinite(origin) || !IsFinite(direction) ||
+                !std::isfinite(max_distance) || max_distance <= 0.0f) {
+                error = "Ray query parameters must be finite and distance positive.";
+                return std::nullopt;
+            }
+            const float direction_length = glm::length(direction);
+            if (!std::isfinite(direction_length) ||
+                direction_length <= std::numeric_limits<float>::epsilon()) {
+                error = "Ray query direction must not be zero.";
+                return std::nullopt;
+            }
+            const auto normalized_direction = direction / direction_length;
+            const auto ray_direction = normalized_direction * max_distance;
+            const JPH::RRayCast ray(
+                JPH::RVec3(origin.x, origin.y, origin.z),
+                ToJolt(ray_direction));
+            JPH::RayCastResult result;
+            if (!system->GetNarrowPhaseQuery().CastRay(ray, result)) {
+                error.clear();
+                return std::nullopt;
+            }
+            const auto handle = UnpackHandle(
+                system->GetBodyInterface().GetUserData(result.mBodyID));
+            if (GetSlot(handle) == nullptr) {
+                error = "Ray query hit a body without a live engine handle.";
+                return std::nullopt;
+            }
+            error.clear();
+            return RayCastHit{
+                handle,
+                origin + ray_direction * result.mFraction,
+                max_distance * result.mFraction};
+        }
+
+        ContactEventBatch ConsumeContactEvents()
+        {
+            std::lock_guard lock(contact_mutex);
+            ContactEventBatch batch;
+            batch.events.swap(contact_events);
+            batch.overflowed = contact_events_overflowed;
+            contact_events_overflowed = false;
+            return batch;
         }
 
         bool SetPositionAndRotation(
@@ -406,6 +497,59 @@ namespace {
             return slot.occupied && slot.generation == handle.generation ? &slot : nullptr;
         }
 
+        void RecordContact(const JPH::Body& first, const JPH::Body& second)
+        {
+            auto first_handle = first.GetUserData();
+            auto second_handle = second.GetUserData();
+            if (first_handle == 0 || second_handle == 0 ||
+                first_handle == second_handle) {
+                return;
+            }
+            if (second_handle < first_handle) {
+                std::swap(first_handle, second_handle);
+            }
+            std::lock_guard lock(contact_mutex);
+            current_contacts.emplace(first_handle, second_handle);
+        }
+
+        void FinishContactStep()
+        {
+            std::lock_guard lock(contact_mutex);
+            for (const auto& pair : current_contacts) {
+                if (!previous_contacts.contains(pair)) {
+                    QueueContactEvent(ContactEventType::Begin, pair);
+                }
+            }
+            for (const auto& pair : previous_contacts) {
+                if (!current_contacts.contains(pair)) {
+                    QueueContactEvent(ContactEventType::End, pair);
+                }
+            }
+            previous_contacts.swap(current_contacts);
+            current_contacts.clear();
+        }
+
+        void QueueContactEvent(
+            ContactEventType type,
+            const std::pair<std::uint64_t, std::uint64_t>& pair)
+        {
+            if (contact_events.size() >= MaximumQueuedContactEvents) {
+                contact_events_overflowed = true;
+                return;
+            }
+            contact_events.push_back({
+                type, UnpackHandle(pair.first), UnpackHandle(pair.second)});
+        }
+
+        void ResetContactEvents()
+        {
+            std::lock_guard lock(contact_mutex);
+            current_contacts.clear();
+            previous_contacts.clear();
+            contact_events.clear();
+            contact_events_overflowed = false;
+        }
+
         BroadPhaseLayers broad_phase_layers;
         ObjectVsBroadPhaseFilter object_vs_broad_phase_filter;
         ObjectLayerPairFilter object_layer_pair_filter;
@@ -415,6 +559,11 @@ namespace {
         PhysicsConfig settings;
         std::vector<BodySlot> slots;
         std::vector<std::uint32_t> free_slots;
+        std::mutex contact_mutex;
+        std::set<std::pair<std::uint64_t, std::uint64_t>> current_contacts;
+        std::set<std::pair<std::uint64_t, std::uint64_t>> previous_contacts;
+        std::vector<ContactEvent> contact_events;
+        bool contact_events_overflowed = false;
         float accumulator = 0.0f;
         std::string error;
     };
@@ -428,6 +577,16 @@ namespace {
     BodyHandle PhysicsWorld::CreateBody(const BodySettings& settings) { return m_impl->CreateBody(settings); }
     bool PhysicsWorld::DestroyBody(BodyHandle body) { return m_impl->DestroyBody(body); }
     std::optional<BodyState> PhysicsWorld::GetBodyState(BodyHandle body) const { return m_impl->GetBodyState(body); }
+    std::optional<RayCastHit> PhysicsWorld::RayCast(
+        const glm::vec3& origin, const glm::vec3& direction,
+        float max_distance)
+    {
+        return m_impl->RayCast(origin, direction, max_distance);
+    }
+    ContactEventBatch PhysicsWorld::ConsumeContactEvents()
+    {
+        return m_impl->ConsumeContactEvents();
+    }
     bool PhysicsWorld::SetPositionAndRotation(
         BodyHandle body,
         const glm::vec3& position,

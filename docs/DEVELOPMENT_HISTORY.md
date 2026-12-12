@@ -159,6 +159,13 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Font verisi atlas kaynağı kaldırılana kadar bellekte tutulur. Seçim/yenileme/sıfırlama atlas kilitli frame dışında uygulanır; ImGui DPI font ölçeklemesi etkinleştirilir.
 - Hatalı/kesik font girdileri için testler eklendi. Debug/Release CTest **19/19** geçti; Windows Arial TTF dosyası ayrıca validator ile doğrulandı.
 
+#### 17. Lua motor alt sistem bağları
+
+- ScriptEngine, Editor tarafından sağlanan Input, Audio, Physics 2D/3D, AssetManager ve Renderer servisleriyle başlatılır; `stratium.core`, `stratium.ecs`, `stratium.input`, `stratium.audio`, `stratium.physics`, `stratium.assets` ve `stratium.graphics` allowlist'e eklendi. `stratium.editor` ve diğer modüller Lua'ya açılmaz.
+- Input klavye/mouse/metin/modifier sorguları; Audio güvenli `assets/` altındaki WAV/OGG playback ve volume kontrolleri; Assets sadece sınırlı JSON/TOML/TXT/CSV metin okuma; Graphics yalnızca kullanılabilirlik sorgusu sağlar. Ses kaynakları Play/Stop ve runtime kapanışında temizlenir.
+- Physics API'si body state ve 2D/3D raycast sorgularıyla sınırlıdır. Jolt ve Box2D contact begin/end olayları iki ilgili Lua entity'sine `on_collision(self, event)` üzerinden iletilir. Kuyruklar 4096 olaya sınırlıdır; taşma açık hata üretir ve Editor Output'a aktarılır.
+- Lua testleri modül allowlist'i, asset path/uzantı/boyut sınırları, WAV playback, 2D/3D raycast ve 2D/3D contact begin/end callback'lerini doğrular. LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest yapılandırmalarının her birinde **22/22** test geçti.
+
 ### Build ve test geçmişi
 
 - Windows Debug ve Release yapılandırmalarında, modül ilerlemeleri sırasında build ve CTest tekrar tekrar çalıştırıldı.
@@ -182,7 +189,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Önerilen yakın işler: allocator tabanlı bellek kotası, debugger araçları ve daha kapsamlı Input/Physics/Audio API'lerini değerlendirmek. Alpha format hedeflerinden Audio, JSON, TOML, TTF ve temel OBJ tamamlandı; sıradaki işler sırasıyla JPEG/JPG ve KTX2 desteğidir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Önerilen yakın işler: allocator tabanlı bellek kotasını değerlendirmek ve debugger araçlarını incelemek. Yeni Lua alt sistem API'leri LuaJIT ve Lua 5.4 backend'lerinde test edilmiştir. Alpha format hedeflerinin tamamı (Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve başlangıç kapsamındaki KTX2) bitmiştir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -339,6 +346,13 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - Font bytes remain alive until the atlas source is removed. Selection/reload/reset runs outside locked ImGui frames, and ImGui DPI font scaling is enabled.
 - Tests cover malformed/truncated font inputs. Debug/Release CTest passed **19/19**; the installed Windows Arial TTF also passed the validator.
 
+#### 17. Lua engine subsystem bindings
+
+- `ScriptEngine` is initialized with the Input, Audio, 2D/3D Physics, AssetManager, and Renderer services supplied by Editor. Allowlisted modules include `stratium.core`, `stratium.ecs`, `stratium.input`, `stratium.audio`, `stratium.physics`, `stratium.assets`, and `stratium.graphics`; `stratium.editor` and other modules are not exposed.
+- Input provides keyboard/mouse/text/modifier queries; Audio provides WAV/OGG playback and volume controls for safe project `assets/` paths; Assets only reads bounded JSON/TOML/TXT/CSV text; Graphics only reports availability. Audio resources are released on Play/Stop and runtime shutdown.
+- Physics is limited to body-state and 2D/3D raycast queries. Jolt and Box2D contact begin/end events are delivered to both affected Lua entities through `on_collision(self, event)`. Queues are capped at 4096 events; overflow raises an explicit error and is forwarded to Editor Output.
+- Scripting tests cover module allowlisting, asset path/extension/size limits, WAV playback, 2D/3D raycasts, and 2D/3D contact begin/end callbacks. LuaJIT Debug/Release and Lua 5.4 Debug full builds/CTest each passed **22/22**.
+
 ### Build and test history
 
 - Windows Debug and Release builds/CTest were run repeatedly as modules were implemented.
@@ -362,7 +376,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-Recommended near-term work: consider allocator-based memory quotas, debugger tooling, and broader Input/Physics/Audio APIs. Audio, JSON, TOML, TTF, and basic OBJ alpha goals are complete; JPEG/JPG and KTX2 remain in that order. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Recommended near-term work: evaluate allocator-based memory quotas and investigate debugger tooling. New Lua subsystem APIs have been tested on both LuaJIT and Lua 5.4 backends. All alpha format goals (Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial KTX2 support) are complete. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 

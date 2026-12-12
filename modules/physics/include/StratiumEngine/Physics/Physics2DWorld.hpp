@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Stratium::Physics {
 
@@ -59,6 +60,29 @@ namespace Stratium::Physics {
         bool is_active = false;
     };
 
+    struct RayCast2DHit {
+        Body2DHandle body;
+        glm::vec2 position{0.0f};
+        glm::vec2 normal{0.0f};
+        float distance = 0.0f;
+    };
+
+    enum class Contact2DEventType : std::uint8_t {
+        Begin,
+        End
+    };
+
+    struct Contact2DEvent {
+        Contact2DEventType type = Contact2DEventType::Begin;
+        Body2DHandle first;
+        Body2DHandle second;
+    };
+
+    struct Contact2DEventBatch {
+        std::vector<Contact2DEvent> events;
+        bool overflowed = false;
+    };
+
     class Physics2DWorld {
     public:
         Physics2DWorld();
@@ -76,6 +100,10 @@ namespace Stratium::Physics {
         Body2DHandle CreateBody(const Body2DSettings& settings);
         bool DestroyBody(Body2DHandle body);
         std::optional<Body2DState> GetBodyState(Body2DHandle body) const;
+        std::optional<RayCast2DHit> RayCast(
+            const glm::vec2& origin, const glm::vec2& direction,
+            float max_distance);
+        Contact2DEventBatch ConsumeContactEvents();
         bool SetTransform(Body2DHandle body, const glm::vec2& position, float angle);
         bool SetLinearVelocity(Body2DHandle body, const glm::vec2& velocity);
         bool ApplyLinearImpulse(Body2DHandle body, const glm::vec2& impulse);

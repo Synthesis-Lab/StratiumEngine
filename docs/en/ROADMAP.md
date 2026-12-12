@@ -53,8 +53,10 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - **Completed:** Each load/callback has a 200,000-instruction budget; a failing instance is disabled without stopping other entity scripts. Script assets are limited to 1 MiB.
 - **Completed:** Lifecycle, hot reload, and entity destruction during callbacks are tested with both LuaJIT and Lua 5.4 backends.
 - **Completed:** Lua Script components added, enabled, or reassigned during Play are reconciled; the old instance receives `on_destroy` before the replacement receives `on_start`. Start, tick, update, and stop callbacks run in deterministic entity-index order.
+- **Completed:** Allowlisted Lua modules now expose Core/ECS, Input, Audio, Physics, Assets, and Graphics. Physics is limited to body-state/raycast queries and bounded begin/end contact events; Assets only reads text, Graphics only reports availability, and Editor is not exposed to Lua.
+- **Completed:** Lua `on_collision(self, event)` dispatches 2D/3D contact begin/end events per entity in deterministic order; event-queue overflow is reported as an explicit runtime error.
 - `DeferredCommands` batches structural work outside Registry iteration; commands enqueued during a batch run on the next flush. The current script API calls World operations outside Registry iteration; defer/rollback semantics must be designed as the structural API expands.
-- Remaining: add allocator-based memory quotas and design broader Input/Physics/Audio APIs. The instruction budget is not a security sandbox.
+- Remaining: evaluate allocator-based memory quotas. The new module APIs have been tested on both LuaJIT and Lua 5.4 backends; the instruction budget is not a security sandbox.
 
 ### 5. ECS persistence and engine/platform scope
 
@@ -66,7 +68,7 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ## Alpha editor and content goals
 
-These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases. Audio, JSON, TOML, TTF, basic OBJ, and JPEG/JPG integration are complete; KTX2 is next. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
+These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases. Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial-scope KTX2 integration are complete. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
 
 - **Audio — complete:** The Editor recognizes WAV and OGG Vorbis assets and provides preview play/stop and volume controls in the Asset Inspector. Audio tests cover WAV/OGG decoding and playback, volume, stopping, and malformed OGG errors; the Editor GPU integration test verifies preview/stop.
 - **JSON data — complete:** SceneSerializer and Asset Catalog use versioned JSON while retaining legacy scene/catalog compatibility and migration. `JsonDataSerializer` serializes and deserializes arbitrary game-data payloads in a `stratium.data` v1 envelope; it rejects unknown versions and malformed/missing fields without modifying the output on failure.

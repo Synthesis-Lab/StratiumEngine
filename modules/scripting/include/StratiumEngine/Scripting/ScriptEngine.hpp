@@ -11,9 +11,32 @@ namespace Stratium::ECS {
 
 namespace Stratium {
     class World;
+    class InputManager;
+    namespace Assets {
+        class AssetManager;
+    }
+    namespace Audio {
+        class AudioEngine;
+    }
+    namespace Graphics {
+        class Renderer;
+    }
+    namespace Physics {
+        class PhysicsWorld;
+        class Physics2DWorld;
+    }
 }
 
 namespace Stratium::Scripting {
+
+    struct ScriptServices {
+        InputManager* input = nullptr;
+        Assets::AssetManager* assets = nullptr;
+        Audio::AudioEngine* audio = nullptr;
+        Graphics::Renderer* graphics = nullptr;
+        Physics::PhysicsWorld* physics = nullptr;
+        Physics::Physics2DWorld* physics_2d = nullptr;
+    };
 
     struct ScriptConfig {
         bool open_math_library = true;
@@ -33,6 +56,9 @@ namespace Stratium::Scripting {
         ScriptEngine& operator=(ScriptEngine&&) noexcept;
 
         bool Initialize(World& world, const ScriptConfig& config = {});
+        bool Initialize(
+            World& world, const ScriptServices& services,
+            const ScriptConfig& config = {});
         bool Execute(std::string_view source, std::string_view chunk_name = "[string]");
         bool ExecuteFile(const std::string& path);
         bool StartScripts(const std::filesystem::path& asset_root);

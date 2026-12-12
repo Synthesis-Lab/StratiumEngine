@@ -1,8 +1,14 @@
-#include "StratiumEngine/Core/World.hpp"
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
+#include "StratiumEngine/Assets/AssetManager.hpp"
+#include "StratiumEngine/Audio/AudioEngine.hpp"
+#include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Input/InputManager.hpp"
+#include "StratiumEngine/Physics/Physics2DWorld.hpp"
+#include "StratiumEngine/Physics/PhysicsWorld.hpp"
 
 #include <cstdlib>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -16,6 +22,42 @@ namespace {
             std::cerr << "FAIL: " << message << '\n';
             std::exit(EXIT_FAILURE);
         }
+    }
+
+    void WriteLittleEndian16(std::ofstream& file, std::uint16_t value)
+    {
+        file.put(static_cast<char>(value & 0xFF));
+        file.put(static_cast<char>((value >> 8) & 0xFF));
+    }
+
+    void WriteLittleEndian32(std::ofstream& file, std::uint32_t value)
+    {
+        for (const int shift : {0, 8, 16, 24}) {
+            file.put(static_cast<char>((value >> shift) & 0xFF));
+        }
+    }
+
+    void WriteSilentWave(const std::filesystem::path& path)
+    {
+        constexpr std::uint32_t SampleBytes = 32;
+        std::ofstream file{path, std::ios::binary};
+        file.write("RIFF", 4);
+        WriteLittleEndian32(file, 36 + SampleBytes);
+        file.write("WAVEfmt ", 8);
+        WriteLittleEndian32(file, 16);
+        WriteLittleEndian16(file, 1);
+        WriteLittleEndian16(file, 1);
+        WriteLittleEndian32(file, 8000);
+        WriteLittleEndian32(file, 16000);
+        WriteLittleEndian16(file, 2);
+        WriteLittleEndian16(file, 16);
+        file.write("data", 4);
+        WriteLittleEndian32(file, SampleBytes);
+        for (std::uint32_t i = 0; i < SampleBytes; ++i) {
+            file.put('\0');
+        }
+        Check(static_cast<bool>(file),
+            "Lua WAV asset fixture should be writable");
     }
 
     void TestWorldBindingsAndRestrictedLibraries()
@@ -498,6 +540,315 @@ namespace {
             "temporary Lua runtime change assets should be removed");
     }
 
+    void TestSubsystemBindingsAndPhysicsEvents()
+    {
+        const auto temporary_directory =
+            std::filesystem::temp_directory_path() /
+            ("StratiumLuaSubsystems-" +
+             std::to_string(std::chrono::steady_clock::now()
+                                .time_since_epoch()
+                                .count()));
+        const auto asset_root = temporary_directory / "assets";
+        const auto scripts_directory = asset_root / "scripts";
+        std::filesystem::create_directories(scripts_directory);
+        std::filesystem::create_directories(asset_root / "audio");
+        std::filesystem::create_directories(asset_root / "data");
+        {
+            std::ofstream file(asset_root / "data" / "config.json",
+                               std::ios::binary);
+            file << R"({"difficulty":"normal"})";
+        }
+        WriteSilentWave(asset_root / "audio" / "tone.wav");
+        {
+            std::ofstream file(scripts_directory / "collision.lua",
+                               std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                end
+                function on_tick(self, dt)
+                end
+                function on_update(self, dt)
+                end
+                function on_collision(self, event)
+                    assert(event.other ~= nil)
+                    assert(event.dimension == "2d")
+                    local position = Stratium.Transform.get_position(self)
+                    if event.type == "begin" then
+                        position.x = position.x + 1
+                    elseif event.type == "end" then
+                        position.x = position.x + 10
+                    else
+                        error("unexpected collision event")
+                    end
+                    Stratium.Transform.set_position(self, position)
+                end
+            )";
+        }
+        {
+            std::ofstream file(scripts_directory / "collision3d.lua",
+                               std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                end
+                function on_tick(self, dt)
+                end
+                function on_update(self, dt)
+                end
+                function on_collision(self, event)
+                    assert(event.other ~= nil and event.dimension == "3d")
+                    local position = Stratium.Transform.get_position(self)
+                    position.x = position.x + (event.type == "begin" and 1 or 10)
+                    Stratium.Transform.set_position(self, position)
+                end
+            )";
+        }
+
+        Stratium::Assets::AssetManager assets;
+        Check(assets.Initialize({asset_root}),
+            "AssetManager should initialize for Lua asset tests");
+        Stratium::Audio::AudioEngine audio;
+        Stratium::Audio::AudioConfig audio_config;
+        audio_config.sample_rate = 48000;
+        audio_config.channels = 2;
+        audio_config.no_device = true;
+        Check(audio.Initialize(audio_config),
+            ("audio should initialize without a physical device: " +
+             audio.GetLastError()).c_str());
+        Stratium::InputManager input;
+        SDL_Event key_event{};
+        key_event.type = SDL_EVENT_KEY_DOWN;
+        key_event.key.scancode = SDL_SCANCODE_A;
+        input.ProcessEvent(key_event);
+
+        Stratium::Physics::PhysicsWorld physics;
+        Stratium::Physics::PhysicsConfig physics_config;
+        physics_config.gravity = {0.0f, 0.0f, 0.0f};
+        physics_config.worker_threads = 1;
+        Check(physics.Initialize(physics_config),
+            "3D physics should initialize for Lua query tests");
+        Stratium::Physics::Physics2DWorld physics_2d;
+        Stratium::Physics::Physics2DConfig physics_2d_config;
+        physics_2d_config.gravity = {0.0f, 0.0f};
+        Check(physics_2d.Initialize(physics_2d_config),
+            "2D physics should initialize for Lua query/event tests");
+
+        Stratium::World world;
+        Check(world.AttachPhysicsWorld(physics),
+            "World should attach the 3D Physics module");
+        Check(world.AttachPhysics2DWorld(physics_2d),
+            "World should attach the 2D Physics module");
+        const auto static_2d = world.CreateEntity("Static 2D");
+        world.AddTransform(static_2d);
+        Stratium::Physics::Body2DSettings static_2d_settings;
+        static_2d_settings.motion = Stratium::Physics::Body2DMotion::Static;
+        Check(world.AddRigidBody2D(static_2d, static_2d_settings) != nullptr,
+            "World should create a static 2D body");
+        const auto dynamic_2d = world.CreateEntity("Dynamic 2D");
+        world.AddTransform(dynamic_2d).SetLocalPosition({0.25f, 0.0f, 0.0f});
+        Stratium::Physics::Body2DSettings dynamic_2d_settings;
+        dynamic_2d_settings.shape = Stratium::Physics::Shape2DType::Circle;
+        dynamic_2d_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
+        Check(world.AddRigidBody2D(dynamic_2d, dynamic_2d_settings) != nullptr,
+            "World should create a dynamic 2D body");
+        const auto static_3d = world.CreateEntity("Static 3D");
+        world.AddTransform(static_3d).SetLocalPosition({5.0f, 0.0f, 0.0f});
+        Stratium::Physics::BodySettings static_3d_settings;
+        static_3d_settings.shape = Stratium::Physics::ShapeType::Sphere;
+        static_3d_settings.motion = Stratium::Physics::BodyMotion::Static;
+        Check(world.AddRigidBody(static_3d, static_3d_settings) != nullptr,
+            "World should create a static 3D body");
+        const auto dynamic_3d = world.CreateEntity("Dynamic 3D");
+        world.AddTransform(dynamic_3d).SetLocalPosition({5.25f, 0.0f, 0.0f});
+        auto dynamic_3d_settings = static_3d_settings;
+        dynamic_3d_settings.motion = Stratium::Physics::BodyMotion::Dynamic;
+        Check(world.AddRigidBody(dynamic_3d, dynamic_3d_settings) != nullptr,
+            "World should create a dynamic 3D body");
+
+        const Stratium::Scripting::ScriptServices services{
+            &input, &assets, &audio, nullptr, &physics, &physics_2d};
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world, services),
+            "script engine should initialize with subsystem services");
+        const char* query_source = R"(
+            local Stratium = require("stratium")
+            assert(not Stratium.Core.is_playing())
+            assert(Stratium.Core.entity_count() == 4)
+            assert(Stratium.ECS.get_name(Stratium.ECS.find_by_name("Static 2D")) ==
+                "Static 2D")
+            assert(Stratium.ECS.has_transform(Stratium.ECS.find_by_name("Static 2D")))
+            assert(Stratium.Input.is_available())
+            assert(Stratium.Input.was_key_pressed("A"))
+            assert(Stratium.Input.is_key_down("A"))
+            assert(not Stratium.Graphics.is_available())
+            assert(not pcall(require, "stratium.editor"))
+
+            local config, config_error =
+                Stratium.Assets.read_text("assets/data/config.json")
+            assert(config == '{"difficulty":"normal"}' and config_error == "")
+            local forbidden, forbidden_error =
+                Stratium.Assets.read_text("assets/audio/tone.wav")
+            assert(forbidden == nil and forbidden_error ~= "")
+            local escaped, escaped_error =
+                Stratium.Assets.read_text("assets/../outside.json")
+            assert(escaped == nil and escaped_error ~= "")
+
+            local sound_ok, sound_error =
+                Stratium.Audio.play("assets/audio/tone.wav")
+            assert(sound_ok, sound_error)
+            assert(Stratium.Audio.is_playing("assets/audio/tone.wav"))
+            local volume_ok, volume_error =
+                Stratium.Audio.set_volume("assets/audio/tone.wav", 0.5)
+            assert(volume_ok, volume_error)
+            local master_ok, master_error = Stratium.Audio.set_master_volume(0.75)
+            assert(master_ok, master_error)
+            local stop_ok, stop_error =
+                Stratium.Audio.stop("assets/audio/tone.wav")
+            assert(stop_ok, stop_error)
+            assert(not Stratium.Audio.is_playing("assets/audio/tone.wav"))
+
+            local static_2d = Stratium.ECS.find_by_name("Static 2D")
+            local static_state = Stratium.Physics.get_body_state(static_2d)
+            assert(static_state.dimension == "2d")
+            local hit_2d, hit_2d_error = Stratium.Physics.raycast_2d(
+                Stratium.Math.vec2(-3, 0), Stratium.Math.vec2(1, 0), 10)
+            assert(hit_2d ~= nil, hit_2d_error)
+            assert(hit_2d.entity == static_2d and hit_2d.distance > 2.4)
+
+            local static_3d = Stratium.ECS.find_by_name("Static 3D")
+            local static_3d_state =
+                Stratium.Physics.get_body_state(static_3d)
+            assert(static_3d_state.dimension == "3d")
+            local hit_3d, hit_3d_error = Stratium.Physics.raycast_3d(
+                Stratium.Math.vec3(3, 0, 0),
+                Stratium.Math.vec3(1, 0, 0), 5)
+            assert(hit_3d ~= nil, hit_3d_error)
+            assert(hit_3d.entity == static_3d and hit_3d.distance > 1.4)
+        )";
+        Check(scripting.Execute(query_source, "subsystem-query-tests"),
+            "Core/ECS/Input/Audio/Assets/Physics/Graphics Lua APIs should work");
+
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            static_2d,
+            Stratium::LuaScriptComponent{
+                "assets/scripts/collision.lua", true});
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            dynamic_2d,
+            Stratium::LuaScriptComponent{
+                "assets/scripts/collision.lua", true});
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            static_3d,
+            Stratium::LuaScriptComponent{
+                "assets/scripts/collision3d.lua", true});
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            dynamic_3d,
+            Stratium::LuaScriptComponent{
+                "assets/scripts/collision3d.lua", true});
+        Check(scripting.StartScripts(asset_root),
+            "collision scripts should start");
+        Check(scripting.Execute(
+                  "assert(require('stratium').Core.is_playing())",
+                  "play-state-test"),
+            "Core Lua module should report Play state");
+
+        const auto static_before = world.TryGetTransform(static_2d)->GetLocalPosition();
+        const auto dynamic_before = world.TryGetTransform(dynamic_2d)->GetLocalPosition();
+        const auto static_3d_before =
+            world.TryGetTransform(static_3d)->GetLocalPosition();
+        const auto dynamic_3d_before =
+            world.TryGetTransform(dynamic_3d)->GetLocalPosition();
+        Check(physics_2d.Step(1.0f / 60.0f) &&
+                  physics.Step(1.0f / 60.0f),
+            "overlapping 2D and 3D bodies should step");
+        scripting.FixedUpdate(1.0f / 60.0f);
+        const auto static_after_begin =
+            world.TryGetTransform(static_2d)->GetLocalPosition();
+        const auto dynamic_after_begin =
+            world.TryGetTransform(dynamic_2d)->GetLocalPosition();
+        const auto static_3d_after_begin =
+            world.TryGetTransform(static_3d)->GetLocalPosition();
+        const auto dynamic_3d_after_begin =
+            world.TryGetTransform(dynamic_3d)->GetLocalPosition();
+        const auto begin_error =
+            std::string{ scripting.GetScriptError(static_2d) } + " / " +
+            std::string{ scripting.GetScriptError(dynamic_2d) } + " / " +
+            std::string{ scripting.GetScriptError(static_3d) } + " / " +
+            std::string{ scripting.GetScriptError(dynamic_3d) };
+        Check(std::abs(static_after_begin.x - static_before.x - 1.0f) < 0.01f &&
+                  std::abs(dynamic_after_begin.x - dynamic_before.x - 1.0f) <
+                      0.01f &&
+                  std::abs(static_3d_after_begin.x - static_3d_before.x - 1.0f) <
+                      0.01f &&
+                  std::abs(dynamic_3d_after_begin.x - dynamic_3d_before.x - 1.0f) <
+                      0.01f,
+            ("collision begin should notify both script entities; deltas " +
+             std::to_string(static_after_begin.x - static_before.x) + ", " +
+             std::to_string(dynamic_after_begin.x - dynamic_before.x) +
+             ", " + std::to_string(static_3d_after_begin.x - static_3d_before.x) +
+             ", " + std::to_string(dynamic_3d_after_begin.x - dynamic_3d_before.x) +
+             "; script errors: " + begin_error).c_str());
+
+        const auto* dynamic_body =
+            world.GetRegistry().TryGet<Stratium::RigidBody2D>(dynamic_2d);
+        Check(dynamic_body != nullptr &&
+                  physics_2d.SetTransform(
+                      dynamic_body->GetHandle(), {10.0f, 0.0f}, 0.0f),
+            "dynamic body should move before contact-end event");
+        const auto* dynamic_body_3d =
+            world.GetRegistry().TryGet<Stratium::RigidBody>(dynamic_3d);
+        Check(dynamic_body_3d != nullptr &&
+                  physics.SetPositionAndRotation(
+                      dynamic_body_3d->GetHandle(), {10.0f, 0.0f, 0.0f},
+                      {1.0f, 0.0f, 0.0f, 0.0f}),
+            "dynamic 3D body should move before contact-end event");
+        Check(physics_2d.Step(1.0f / 60.0f) &&
+                  physics.Step(1.0f / 60.0f),
+            "2D and 3D physics should emit contact-end events");
+        const auto static_before_end =
+            world.TryGetTransform(static_2d)->GetLocalPosition();
+        const auto dynamic_before_end =
+            world.TryGetTransform(dynamic_2d)->GetLocalPosition();
+        const auto static_3d_before_end =
+            world.TryGetTransform(static_3d)->GetLocalPosition();
+        const auto dynamic_3d_before_end =
+            world.TryGetTransform(dynamic_3d)->GetLocalPosition();
+        scripting.FixedUpdate(1.0f / 60.0f);
+        const auto static_after_end =
+            world.TryGetTransform(static_2d)->GetLocalPosition();
+        const auto dynamic_after_end =
+            world.TryGetTransform(dynamic_2d)->GetLocalPosition();
+        const auto static_3d_after_end =
+            world.TryGetTransform(static_3d)->GetLocalPosition();
+        const auto dynamic_3d_after_end =
+            world.TryGetTransform(dynamic_3d)->GetLocalPosition();
+        Check(std::abs(static_after_end.x - static_before_end.x - 10.0f) <
+                      0.01f &&
+                  std::abs(dynamic_after_end.x - dynamic_before_end.x - 10.0f) < 0.01f &&
+                  std::abs(static_3d_after_end.x - static_3d_before_end.x - 10.0f) <
+                      0.01f &&
+                  std::abs(dynamic_3d_after_end.x - dynamic_3d_before_end.x - 10.0f) <
+                      0.01f,
+            "collision end should notify both script entities");
+
+        scripting.StopScripts();
+        Check(scripting.Execute(
+                  "assert(not require('stratium').Core.is_playing())",
+                  "stopped-state-test"),
+            "Core Lua module should report stopped state");
+        scripting.Shutdown();
+        Check(world.DetachPhysicsWorld() && world.DetachPhysics2DWorld(),
+            "World should detach physics services before cleanup");
+        physics.Shutdown();
+        physics_2d.Shutdown();
+        audio.Shutdown();
+        assets.Shutdown();
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(temporary_directory, cleanup_error);
+        Check(!cleanup_error,
+            "temporary Lua subsystem assets should be removed");
+    }
+
 } // namespace
 
 int main()
@@ -507,6 +858,7 @@ int main()
     TestEntityIsolatedLifecycleReloadAndInstructionBudget();
     TestReloadCallbacksCanDestroyTheirEntity();
     TestRuntimeComponentChangesAndDeterministicOrder();
+    TestSubsystemBindingsAndPhysicsEvents();
     std::cout << "Scripting tests passed.\n";
     return EXIT_SUCCESS;
 }

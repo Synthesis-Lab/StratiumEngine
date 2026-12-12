@@ -432,6 +432,18 @@ namespace Stratium::Editor {
         m_play_session_active = false;
     }
 
+    bool Editor::InitializeScriptEngine()
+    {
+        Scripting::ScriptServices services;
+        services.input = &m_engine.GetInput();
+        services.assets = &m_engine.GetAssets();
+        services.audio = &m_engine.GetAudio();
+        services.graphics = &m_engine.GetRenderer();
+        services.physics = &m_engine.GetPhysics();
+        services.physics_2d = &m_engine.GetPhysics2D();
+        return m_script_engine.Initialize(m_engine.GetWorld(), services);
+    }
+
     bool Editor::Initialize()
     {
         std::error_code filesystem_error;
@@ -512,7 +524,7 @@ namespace Stratium::Editor {
                          filesystem_error.message());
         }
         RefreshSystemTheme();
-        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        m_lua_available = InitializeScriptEngine();
         if (!m_lua_available) {
             SetLastError("Could not initialize Lua tools: " +
                          m_script_engine.GetLastError());
@@ -620,6 +632,14 @@ namespace Stratium::Editor {
     {
         if (m_play_session_active && m_lua_available) {
             m_script_engine.FixedUpdate(delta_seconds);
+            const auto& script_error = m_script_engine.GetLastError();
+            constexpr std::string_view PhysicsOverflowError =
+                "Physics contact event queue overflowed";
+            if (script_error.starts_with(PhysicsOverflowError) &&
+                script_error != m_last_reported_script_error) {
+                m_last_reported_script_error = script_error;
+                SetLastError("Lua runtime error: " + script_error);
+            }
         }
     }
 
@@ -2606,6 +2626,7 @@ namespace Stratium::Editor {
         }
         m_play_saved_dirty = m_dirty;
         m_play_saved_scene_mode = m_scene_mode;
+        m_last_reported_script_error.clear();
         if (!m_script_engine.StartScripts(m_asset_root)) {
             m_play_snapshot.clear();
             SetLastError(
@@ -2664,10 +2685,11 @@ namespace Stratium::Editor {
         m_play_session_active = false;
         m_dirty = m_play_saved_dirty;
         m_scene_mode = m_play_saved_scene_mode;
+        m_last_reported_script_error.clear();
         ResolveBuiltInMeshes();
         m_sprite_resolution_pending = true;
         m_script_engine.Shutdown();
-        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        m_lua_available = InitializeScriptEngine();
         const auto entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
         m_selected_entity = entities.empty() ? ECS::Entity{} : entities.front();
         if (!m_lua_available) {
@@ -3961,7 +3983,7 @@ namespace Stratium::Editor {
             m_scene_mode = SceneMode::TwoD;
         }
         m_script_engine.Shutdown();
-        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        m_lua_available = InitializeScriptEngine();
         const auto loaded_entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
         m_selected_entity = loaded_entities.empty() ? ECS::Entity{} : loaded_entities.front();
         m_dirty = false;
@@ -4055,7 +4077,7 @@ namespace Stratium::Editor {
             return false;
         }
         m_script_engine.Shutdown();
-        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        m_lua_available = InitializeScriptEngine();
         std::copy(new_scene_path.begin(), new_scene_path.end(), m_scene_path.begin());
         m_scene_path[new_scene_path.size()] = '\0';
         m_selected_entity = {};
@@ -4212,7 +4234,7 @@ namespace Stratium::Editor {
         m_obj_resolution_pending = true;
         m_sprite_resolution_pending = true;
         m_script_engine.Shutdown();
-        m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
+        m_lua_available = InitializeScriptEngine();
         ProcessPendingResources();
         m_dirty = m_history->Current().scene != m_saved_scene_snapshot;
         PushOutput(redo ? "Redid the last scene edit." : "Undid the last scene edit.");

@@ -1,19 +1,30 @@
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
+#include "StratiumEngine/Assets/AssetManager.hpp"
+#include "StratiumEngine/Audio/AudioEngine.hpp"
 #include "StratiumEngine/Core/LuaScriptComponent.hpp"
+#include "StratiumEngine/Core/RigidBody.hpp"
+#include "StratiumEngine/Core/RigidBody2D.hpp"
 #include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Graphics/Renderer.hpp"
+#include "StratiumEngine/Input/InputManager.hpp"
+#include "StratiumEngine/Physics/Physics2DWorld.hpp"
+#include "StratiumEngine/Physics/PhysicsWorld.hpp"
 
 #include <sol/sol.hpp>
 
+#include <SDL3/SDL.h>
 #include <lua.h>
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -26,6 +37,8 @@ namespace Stratium::Scripting {
         constexpr std::size_t MaximumScriptBytes = 1024u * 1024u;
         constexpr int InstructionHookGranularity = 1000;
         constexpr std::uint64_t MaximumInstructionsPerCall = 200'000;
+        constexpr std::uintmax_t MaximumScriptReadableAssetBytes = 1024u * 1024u;
+        constexpr std::uintmax_t MaximumScriptAudioAssetBytes = 128u * 1024u * 1024u;
         constexpr auto HotReloadPollInterval = std::chrono::milliseconds{250};
 
         thread_local std::uint64_t InstructionsRemaining = 0;
@@ -103,11 +116,14 @@ namespace Stratium::Scripting {
             sol::protected_function on_destroy;
             sol::protected_function on_save;
             sol::protected_function on_reload;
+            sol::protected_function on_collision;
             std::string error;
             bool enabled = false;
         };
 
-        bool Initialize(World& world, const ScriptConfig& config)
+        bool Initialize(
+            World& world, const ScriptServices& services,
+            const ScriptConfig& config)
         {
             if (m_initialized) {
                 m_last_error = "Scripting engine is already initialized.";
@@ -143,6 +159,10 @@ namespace Stratium::Scripting {
             m_lua["debug"] = sol::nil;
 
             m_world = &world;
+            m_services = services;
+            if (m_services.assets && m_services.assets->IsInitialized()) {
+                m_asset_root = m_services.assets->GetRootDirectory();
+            }
             BindTypes();
             m_lua.set_function(
                 "_stratium_resolve_module",
@@ -242,6 +262,7 @@ namespace Stratium::Scripting {
                 return false;
             }
 
+            m_scripts_running = true;
             m_last_script_error.clear();
             m_last_error.clear();
             SynchronizeInstances();
@@ -252,6 +273,12 @@ namespace Stratium::Scripting {
 
         void FixedUpdate(float delta_seconds)
         {
+            if (!m_scripts_running || !std::isfinite(delta_seconds) ||
+                delta_seconds < 0.0f) {
+                return;
+            }
+            SynchronizeInstances();
+            DispatchPhysicsEvents();
             RunWorldCallbacks(delta_seconds, true);
         }
 
@@ -407,7 +434,9 @@ namespace Stratium::Scripting {
                 RetireInstance(key);
             }
             m_instances.clear();
+            UnloadAudioSounds();
             m_asset_root.clear();
+            m_scripts_running = false;
             m_last_script_error.clear();
         }
 
@@ -424,6 +453,7 @@ namespace Stratium::Scripting {
             StopScripts();
             m_lua = sol::state{};
             m_world = nullptr;
+            m_services = {};
             m_initialized = false;
             m_last_error.clear();
         }
@@ -501,6 +531,34 @@ namespace Stratium::Scripting {
                 return {
                     sol::make_object(m_lua, CreateMathModule()), {}};
             }
+            if (name == "stratium.core") {
+                return {
+                    sol::make_object(m_lua, CreateCoreModule()), {}};
+            }
+            if (name == "stratium.ecs") {
+                return {
+                    sol::make_object(m_lua, CreateECSModule()), {}};
+            }
+            if (name == "stratium.input") {
+                return {
+                    sol::make_object(m_lua, CreateInputModule()), {}};
+            }
+            if (name == "stratium.audio") {
+                return {
+                    sol::make_object(m_lua, CreateAudioModule()), {}};
+            }
+            if (name == "stratium.physics") {
+                return {
+                    sol::make_object(m_lua, CreatePhysicsModule()), {}};
+            }
+            if (name == "stratium.assets") {
+                return {
+                    sol::make_object(m_lua, CreateAssetsModule()), {}};
+            }
+            if (name == "stratium.graphics") {
+                return {
+                    sol::make_object(m_lua, CreateGraphicsModule()), {}};
+            }
             return {
                 sol::make_object(m_lua, sol::nil),
                 "Lua module is not allowlisted: " + name};
@@ -518,6 +576,62 @@ namespace Stratium::Scripting {
             module.set_function("is_alive", [this](ECS::Entity entity) {
                 return m_world->IsAlive(entity);
             });
+            return module;
+        }
+
+        sol::table CreateCoreModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function("is_playing", [this] {
+                return m_scripts_running;
+            });
+            module.set_function("entity_count", [this] {
+                return m_world->EntityCount();
+            });
+            return module;
+        }
+
+        sol::table CreateECSModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function("entity_count", [this] {
+                return m_world->EntityCount();
+            });
+            module.set_function("get_name", [this](ECS::Entity entity) {
+                if (!m_world->IsAlive(entity)) {
+                    return sol::make_object(m_lua, sol::nil);
+                }
+                return sol::make_object(
+                    m_lua, std::string{m_world->GetEntityName(entity)});
+            });
+            module.set_function(
+                "set_name", [this](ECS::Entity entity, const std::string& name) {
+                    return m_world->SetEntityName(entity, name);
+                });
+            module.set_function(
+                "find_by_name", [this](const std::string& name) -> sol::object {
+                    sol::object found = sol::make_object(m_lua, sol::nil);
+                    for (const auto entity :
+                         m_world->GetRegistry().GetAliveEntities()) {
+                        if (m_world->GetEntityName(entity) == name) {
+                            found = sol::make_object(m_lua, entity);
+                            break;
+                        }
+                    }
+                    return found;
+                });
+            module.set_function(
+                "has_transform", [this](ECS::Entity entity) {
+                    return m_world->TryGetTransform(entity) != nullptr;
+                });
+            module.set_function(
+                "set_parent", [this](ECS::Entity child, ECS::Entity parent) {
+                    return m_world->SetParent(child, parent);
+                });
+            module.set_function(
+                "clear_parent", [this](ECS::Entity child) {
+                    return m_world->SetParent(child, {});
+                });
             return module;
         }
 
@@ -551,25 +665,439 @@ namespace Stratium::Scripting {
                     transform->SetLocalPosition(position);
                     return true;
                 });
+            module.set_function(
+                "get_scale", [this](ECS::Entity entity) -> sol::object {
+                    const auto* transform = m_world->TryGetTransform(entity);
+                    return transform
+                        ? sol::make_object(m_lua, transform->GetLocalScale())
+                        : sol::make_object(m_lua, sol::nil);
+                });
+            module.set_function(
+                "set_scale",
+                [this](ECS::Entity entity, const glm::vec3& scale) {
+                    if (!m_world->IsAlive(entity) || !IsFinite(scale) ||
+                        scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f) {
+                        return false;
+                    }
+                    auto* transform = m_world->TryGetTransform(entity);
+                    if (!transform) {
+                        transform = &m_world->AddTransform(entity);
+                    }
+                    transform->SetLocalScale(scale);
+                    return true;
+                });
+            module.set_function(
+                "get_rotation", [this](ECS::Entity entity) -> sol::object {
+                    const auto* transform = m_world->TryGetTransform(entity);
+                    return transform
+                        ? sol::make_object(m_lua, transform->GetLocalRotation())
+                        : sol::make_object(m_lua, sol::nil);
+                });
+            module.set_function(
+                "set_rotation",
+                [this](ECS::Entity entity, const glm::quat& rotation) {
+                    if (!m_world->IsAlive(entity) ||
+                        !std::isfinite(rotation.w) ||
+                        !std::isfinite(rotation.x) ||
+                        !std::isfinite(rotation.y) ||
+                        !std::isfinite(rotation.z)) {
+                        return false;
+                    }
+                    const float length_squared =
+                        rotation.w * rotation.w + rotation.x * rotation.x +
+                        rotation.y * rotation.y + rotation.z * rotation.z;
+                    if (!std::isfinite(length_squared) ||
+                        length_squared <= std::numeric_limits<float>::epsilon()) {
+                        return false;
+                    }
+                    auto* transform = m_world->TryGetTransform(entity);
+                    if (!transform) {
+                        transform = &m_world->AddTransform(entity);
+                    }
+                    transform->SetLocalRotation(glm::normalize(rotation));
+                    return true;
+                });
             return module;
         }
 
         sol::table CreateMathModule()
         {
             auto module = m_lua.create_table();
+            module.set_function("vec2", [](float x, float y) {
+                return glm::vec2{x, y};
+            });
             module.set_function(
                 "vec3", [](float x, float y, float z) {
                     return glm::vec3{x, y, z};
                 });
+            module.set_function(
+                "quat", [](float w, float x, float y, float z) {
+                    const float length_squared =
+                        w * w + x * x + y * y + z * z;
+                    if (!std::isfinite(length_squared) ||
+                        length_squared <=
+                            std::numeric_limits<float>::epsilon()) {
+                        throw sol::error(
+                            "Quaternion values must be finite and non-zero.");
+                    }
+                    return glm::normalize(glm::quat{w, x, y, z});
+                });
+            return module;
+        }
+
+        sol::table CreateInputModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function("is_available", [this] {
+                return m_services.input != nullptr;
+            });
+            module.set_function(
+                "is_key_down", [this](const std::string& name) {
+                    const auto key = SDL_GetScancodeFromName(name.c_str());
+                    if (key == SDL_SCANCODE_UNKNOWN) {
+                        throw sol::error("Unknown SDL scancode name: " + name);
+                    }
+                    return m_services.input &&
+                           m_services.input->IsKeyDown(key);
+                });
+            module.set_function(
+                "was_key_pressed", [this](const std::string& name) {
+                    const auto key = SDL_GetScancodeFromName(name.c_str());
+                    if (key == SDL_SCANCODE_UNKNOWN) {
+                        throw sol::error("Unknown SDL scancode name: " + name);
+                    }
+                    return m_services.input &&
+                           m_services.input->WasKeyPressed(key);
+                });
+            module.set_function(
+                "was_key_released", [this](const std::string& name) {
+                    const auto key = SDL_GetScancodeFromName(name.c_str());
+                    if (key == SDL_SCANCODE_UNKNOWN) {
+                        throw sol::error("Unknown SDL scancode name: " + name);
+                    }
+                    return m_services.input &&
+                           m_services.input->WasKeyReleased(key);
+                });
+            module.set_function(
+                "is_mouse_button_down",
+                [this](const std::string& name) {
+                    const auto button = ParseMouseButton(name);
+                    return m_services.input &&
+                           m_services.input->IsMouseButtonDown(button);
+                });
+            module.set_function(
+                "was_mouse_button_pressed",
+                [this](const std::string& name) {
+                    const auto button = ParseMouseButton(name);
+                    return m_services.input &&
+                           m_services.input->WasMouseButtonPressed(button);
+                });
+            module.set_function(
+                "was_mouse_button_released",
+                [this](const std::string& name) {
+                    const auto button = ParseMouseButton(name);
+                    return m_services.input &&
+                           m_services.input->WasMouseButtonReleased(button);
+                });
+            module.set_function("mouse_position", [this] {
+                return m_services.input
+                    ? glm::vec2{
+                          m_services.input->GetMouseX(),
+                          m_services.input->GetMouseY()}
+                    : glm::vec2{0.0f};
+            });
+            module.set_function("mouse_delta", [this] {
+                return m_services.input
+                    ? glm::vec2{
+                          m_services.input->GetMouseDeltaX(),
+                          m_services.input->GetMouseDeltaY()}
+                    : glm::vec2{0.0f};
+            });
+            module.set_function("mouse_wheel", [this] {
+                return m_services.input
+                    ? glm::vec2{
+                          m_services.input->GetMouseWheelX(),
+                          m_services.input->GetMouseWheelY()}
+                    : glm::vec2{0.0f};
+            });
+            module.set_function("text_input", [this] {
+                return m_services.input
+                    ? m_services.input->GetTextInput()
+                    : std::string{};
+            });
+            module.set_function("modifiers", [this] {
+                auto modifiers = m_lua.create_table();
+                const auto mask = m_services.input
+                    ? m_services.input->GetKeyModifiers()
+                    : SDL_KMOD_NONE;
+                modifiers["shift"] = (mask & SDL_KMOD_SHIFT) != 0;
+                modifiers["ctrl"] = (mask & SDL_KMOD_CTRL) != 0;
+                modifiers["alt"] = (mask & SDL_KMOD_ALT) != 0;
+                modifiers["gui"] = (mask & SDL_KMOD_GUI) != 0;
+                return modifiers;
+            });
+            return module;
+        }
+
+        sol::table CreateAudioModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function(
+                "play", [this](const std::string& asset_id) {
+                    std::string error;
+                    const auto handle = LoadAudioSound(asset_id, error);
+                    if (!handle) {
+                        return std::tuple{false, std::move(error)};
+                    }
+                    if (!m_services.audio->Play(handle)) {
+                        return std::tuple{
+                            false, m_services.audio->GetLastError()};
+                    }
+                    return std::tuple{true, std::string{}};
+                });
+            module.set_function(
+                "stop", [this](const std::string& asset_id) {
+                    const auto found = m_audio_sounds.find(asset_id);
+                    if (!m_services.audio || found == m_audio_sounds.end()) {
+                        return std::tuple{
+                            false, std::string{"Sound is not loaded by Lua."}};
+                    }
+                    const bool stopped = m_services.audio->Stop(found->second);
+                    return std::tuple{
+                        stopped,
+                        stopped ? std::string{}
+                                : m_services.audio->GetLastError()};
+                });
+            module.set_function(
+                "is_playing", [this](const std::string& asset_id) {
+                    const auto found = m_audio_sounds.find(asset_id);
+                    return m_services.audio && found != m_audio_sounds.end() &&
+                           m_services.audio->IsPlaying(found->second);
+                });
+            module.set_function(
+                "set_volume",
+                [this](const std::string& asset_id, float volume) {
+                    const auto found = m_audio_sounds.find(asset_id);
+                    if (!m_services.audio || found == m_audio_sounds.end()) {
+                        return std::tuple{
+                            false, std::string{"Sound is not loaded by Lua."}};
+                    }
+                    if (!std::isfinite(volume) || volume < 0.0f ||
+                        volume > 1.0f) {
+                        return std::tuple{
+                            false, std::string{
+                                       "Sound volume must be between 0 and 1."}};
+                    }
+                    const bool changed =
+                        m_services.audio->SetVolume(found->second, volume);
+                    return std::tuple{
+                        changed,
+                        changed ? std::string{}
+                                : m_services.audio->GetLastError()};
+                });
+            module.set_function(
+                "set_master_volume", [this](float volume) {
+                    if (!m_services.audio) {
+                        return std::tuple{
+                            false, std::string{"Audio module is unavailable."}};
+                    }
+                    if (!std::isfinite(volume) || volume < 0.0f ||
+                        volume > 1.0f) {
+                        return std::tuple{
+                            false, std::string{
+                                       "Master volume must be between 0 and 1."}};
+                    }
+                    const bool changed =
+                        m_services.audio->SetMasterVolume(volume);
+                    return std::tuple{
+                        changed,
+                        changed ? std::string{}
+                                : m_services.audio->GetLastError()};
+                });
+            return module;
+        }
+
+        sol::table CreatePhysicsModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function(
+                "get_body_state", [this](ECS::Entity entity) -> sol::object {
+                    if (!m_world->IsAlive(entity)) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    if (m_services.physics) {
+                        const auto* body =
+                            m_world->GetRegistry().TryGet<RigidBody>(entity);
+                        if (body && body->GetHandle()) {
+                            const auto state = m_services.physics->GetBodyState(
+                                body->GetHandle());
+                            if (state) {
+                                auto result = m_lua.create_table();
+                                result["dimension"] = "3d";
+                                result["position"] = state->position;
+                                result["rotation"] = state->rotation;
+                                result["velocity"] = state->linear_velocity;
+                                result["active"] = state->is_active;
+                                return sol::make_object(m_lua, result);
+                            }
+                        }
+                    }
+                    if (m_services.physics_2d) {
+                        const auto* body =
+                            m_world->GetRegistry().TryGet<RigidBody2D>(entity);
+                        if (body && body->GetHandle()) {
+                            const auto state =
+                                m_services.physics_2d->GetBodyState(
+                                    body->GetHandle());
+                            if (state) {
+                                auto result = m_lua.create_table();
+                                result["dimension"] = "2d";
+                                result["position"] = state->position;
+                                result["angle"] = state->angle;
+                                result["velocity"] = state->linear_velocity;
+                                result["angular_velocity"] =
+                                    state->angular_velocity;
+                                result["active"] = state->is_active;
+                                return sol::make_object(m_lua, result);
+                            }
+                        }
+                    }
+                    return sol::make_object(m_lua, sol::nil);
+                });
+            module.set_function(
+                "raycast_3d",
+                [this](
+                    const glm::vec3& origin, const glm::vec3& direction,
+                    float max_distance)
+                    -> std::tuple<sol::object, std::string> {
+                    if (!m_services.physics) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "3D Physics is unavailable."};
+                    }
+                    const auto hit = m_services.physics->RayCast(
+                        origin, direction, max_distance);
+                    if (!hit) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            m_services.physics->GetLastError()};
+                    }
+                    const auto entity = FindEntity(hit->body);
+                    if (!entity) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "Ray hit a body that is not attached to an entity."};
+                    }
+                    auto result = m_lua.create_table();
+                    result["entity"] = entity;
+                    result["position"] = hit->position;
+                    result["distance"] = hit->distance;
+                    return {sol::make_object(m_lua, result), {}};
+                });
+            module.set_function(
+                "raycast_2d",
+                [this](
+                    const glm::vec2& origin, const glm::vec2& direction,
+                    float max_distance)
+                    -> std::tuple<sol::object, std::string> {
+                    if (!m_services.physics_2d) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "2D Physics is unavailable."};
+                    }
+                    const auto hit = m_services.physics_2d->RayCast(
+                        origin, direction, max_distance);
+                    if (!hit) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            m_services.physics_2d->GetLastError()};
+                    }
+                    const auto entity = FindEntity(hit->body);
+                    if (!entity) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "Ray hit a body that is not attached to an entity."};
+                    }
+                    auto result = m_lua.create_table();
+                    result["entity"] = entity;
+                    result["position"] = hit->position;
+                    result["normal"] = hit->normal;
+                    result["distance"] = hit->distance;
+                    return {sol::make_object(m_lua, result), {}};
+                });
+            return module;
+        }
+
+        sol::table CreateAssetsModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function(
+                "read_text",
+                [this](const std::string& asset_id)
+                    -> std::tuple<sol::object, std::string> {
+                    std::filesystem::path path;
+                    std::string relative_path;
+                    std::string error;
+                    if (!ResolveProjectAsset(
+                            asset_id, {".json", ".toml", ".txt", ".csv"},
+                            MaximumScriptReadableAssetBytes, path,
+                            relative_path, error)) {
+                        return {sol::make_object(m_lua, sol::nil), error};
+                    }
+                    if (!m_services.assets ||
+                        !m_services.assets->IsInitialized()) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "AssetManager is unavailable."};
+                    }
+                    const auto handle = m_services.assets->Load(relative_path);
+                    if (!handle) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            m_services.assets->GetLastError()};
+                    }
+                    const auto* asset = m_services.assets->Get(handle);
+                    if (!asset) {
+                        m_services.assets->Unload(handle);
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "AssetManager returned an invalid asset handle."};
+                    }
+                    std::string contents = asset->content;
+                    if (!m_services.assets->Unload(handle)) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            m_services.assets->GetLastError()};
+                    }
+                    return {
+                        sol::make_object(m_lua, std::move(contents)), {}};
+                });
+            return module;
+        }
+
+        sol::table CreateGraphicsModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function("is_available", [this] {
+                return m_services.graphics &&
+                       m_services.graphics->IsInitialized();
+            });
             return module;
         }
 
         sol::table CreateStratiumModule()
         {
             auto module = m_lua.create_table();
+            module["Core"] = CreateCoreModule();
+            module["ECS"] = CreateECSModule();
             module["Entity"] = CreateEntityModule();
             module["Transform"] = CreateTransformModule();
             module["Math"] = CreateMathModule();
+            module["Input"] = CreateInputModule();
+            module["Audio"] = CreateAudioModule();
+            module["Physics"] = CreatePhysicsModule();
+            module["Assets"] = CreateAssetsModule();
+            module["Graphics"] = CreateGraphicsModule();
             return module;
         }
 
@@ -584,12 +1112,25 @@ namespace Stratium::Scripting {
                 [](const ECS::Entity& left, const ECS::Entity& right) {
                     return left == right;
                 });
+            m_lua.new_usertype<glm::vec2>(
+                "Vec2",
+                sol::constructors<glm::vec2(), glm::vec2(float, float)>(),
+                "x", &glm::vec2::x,
+                "y", &glm::vec2::y);
             m_lua.new_usertype<glm::vec3>(
                 "Vec3",
                 sol::constructors<glm::vec3(), glm::vec3(float, float, float)>(),
                 "x", &glm::vec3::x,
                 "y", &glm::vec3::y,
                 "z", &glm::vec3::z);
+            m_lua.new_usertype<glm::quat>(
+                "Quat",
+                sol::constructors<
+                    glm::quat(), glm::quat(float, float, float, float)>(),
+                "w", &glm::quat::w,
+                "x", &glm::quat::x,
+                "y", &glm::quat::y,
+                "z", &glm::quat::z);
         }
 
         bool GetCallback(
@@ -651,6 +1192,125 @@ namespace Stratium::Scripting {
             return true;
         }
 
+        bool InvokeCollision(
+            sol::protected_function& function, ECS::Entity entity,
+            const sol::table& event, std::string& error)
+        {
+            if (!function.valid()) {
+                return true;
+            }
+            auto* lua_state = m_lua.lua_state();
+            InstructionsRemaining = MaximumInstructionsPerCall;
+            lua_sethook(
+                lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
+                InstructionHookGranularity);
+            const auto result = function(entity, event);
+            lua_sethook(lua_state, nullptr, 0, 0);
+            InstructionsRemaining = 0;
+            if (!result.valid()) {
+                error = ResultError(result);
+                return false;
+            }
+            return true;
+        }
+
+        void DispatchPhysicsEvents()
+        {
+            struct CollisionInvocation {
+                ECS::Entity receiver;
+                ECS::Entity other;
+                bool began = false;
+                bool is_2d = false;
+            };
+            std::vector<CollisionInvocation> invocations;
+            bool overflowed_3d = false;
+            bool overflowed_2d = false;
+
+            if (m_services.physics) {
+                auto batch = m_services.physics->ConsumeContactEvents();
+                overflowed_3d = batch.overflowed;
+                for (const auto& event : batch.events) {
+                    const auto first = FindEntity(event.first);
+                    const auto second = FindEntity(event.second);
+                    const bool began =
+                        event.type == Physics::ContactEventType::Begin;
+                    if (first) {
+                        invocations.push_back({first, second, began, false});
+                    }
+                    if (second) {
+                        invocations.push_back({second, first, began, false});
+                    }
+                }
+            }
+            if (m_services.physics_2d) {
+                auto batch = m_services.physics_2d->ConsumeContactEvents();
+                overflowed_2d = batch.overflowed;
+                for (const auto& event : batch.events) {
+                    const auto first = FindEntity(event.first);
+                    const auto second = FindEntity(event.second);
+                    const bool began =
+                        event.type == Physics::Contact2DEventType::Begin;
+                    if (first) {
+                        invocations.push_back({first, second, began, true});
+                    }
+                    if (second) {
+                        invocations.push_back({second, first, began, true});
+                    }
+                }
+            }
+            std::sort(
+                invocations.begin(), invocations.end(),
+                [](const CollisionInvocation& left,
+                   const CollisionInvocation& right) {
+                    return std::tuple{
+                               left.receiver.index, left.receiver.generation,
+                               left.other.index, left.other.generation,
+                               left.is_2d, left.began} <
+                           std::tuple{
+                               right.receiver.index, right.receiver.generation,
+                               right.other.index, right.other.generation,
+                               right.is_2d, right.began};
+                });
+            if (overflowed_3d || overflowed_2d) {
+                m_last_error = "Physics contact event queue overflowed; events were dropped.";
+            }
+
+            for (const auto& invocation : invocations) {
+                if (!m_world->IsAlive(invocation.receiver)) {
+                    continue;
+                }
+                const auto key = MakeEntityKey(invocation.receiver);
+                const auto found = m_instances.find(key);
+                if (found == m_instances.end() ||
+                    !found->second->enabled ||
+                    !found->second->on_collision.valid()) {
+                    continue;
+                }
+                auto& instance = *found->second;
+                auto event = m_lua.create_table();
+                event["type"] = invocation.began ? "begin" : "end";
+                event["dimension"] = invocation.is_2d ? "2d" : "3d";
+                if (invocation.other) {
+                    event["other"] = invocation.other;
+                }
+                m_invoking_entities.insert(key);
+                const bool callback_succeeded = InvokeCollision(
+                    instance.on_collision, invocation.receiver,
+                    event, instance.error);
+                m_invoking_entities.erase(key);
+                if (m_pending_destroy_entities.erase(key) != 0) {
+                    DestroyEntityNow(invocation.receiver);
+                    continue;
+                }
+                if (!callback_succeeded) {
+                    instance.enabled = false;
+                    if (m_last_script_error.empty()) {
+                        m_last_script_error = instance.error;
+                    }
+                }
+            }
+        }
+
         bool DestroyEntityFromScript(ECS::Entity entity)
         {
             if (!m_world || !m_world->IsAlive(entity)) {
@@ -693,6 +1353,199 @@ namespace Stratium::Scripting {
                 }
             }
             return m_world->DestroyEntity(entity);
+        }
+
+        static bool IsFinite(const glm::vec2& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y);
+        }
+
+        static bool IsFinite(const glm::vec3& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) &&
+                   std::isfinite(value.z);
+        }
+
+        static Uint8 ParseMouseButton(const std::string& name)
+        {
+            std::string normalized = name;
+            std::transform(
+                normalized.begin(), normalized.end(), normalized.begin(),
+                [](unsigned char character) {
+                    return static_cast<char>(std::tolower(character));
+                });
+            if (normalized == "left") {
+                return SDL_BUTTON_LEFT;
+            }
+            if (normalized == "middle") {
+                return SDL_BUTTON_MIDDLE;
+            }
+            if (normalized == "right") {
+                return SDL_BUTTON_RIGHT;
+            }
+            if (normalized == "x1") {
+                return SDL_BUTTON_X1;
+            }
+            if (normalized == "x2") {
+                return SDL_BUTTON_X2;
+            }
+            throw sol::error(
+                "Unknown mouse button; expected left, middle, right, x1, or x2.");
+        }
+
+        bool ResolveProjectAsset(
+            const std::string& asset_id,
+            std::initializer_list<std::string_view> allowed_extensions,
+            std::uintmax_t maximum_bytes,
+            std::filesystem::path& path, std::string& relative_path,
+            std::string& error) const
+        {
+            constexpr std::string_view AssetPrefix = "assets/";
+            if (!asset_id.starts_with(AssetPrefix) ||
+                asset_id.size() <= AssetPrefix.size() ||
+                asset_id.find('\\') != std::string::npos ||
+                asset_id.find('\0') != std::string::npos) {
+                error = "Asset ID must be a safe project-relative assets/... path.";
+                return false;
+            }
+            auto relative = std::filesystem::path(
+                asset_id.substr(AssetPrefix.size()));
+            if (relative.is_absolute() || relative.has_root_name() ||
+                std::any_of(
+                    relative.begin(), relative.end(), [](const auto& component) {
+                        return component == "." || component == "..";
+                    })) {
+                error = "Asset ID contains an invalid path component.";
+                return false;
+            }
+            if (m_asset_root.empty()) {
+                error = "Project asset root is unavailable.";
+                return false;
+            }
+
+            auto extension = relative.extension().string();
+            std::transform(
+                extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char character) {
+                    return static_cast<char>(std::tolower(character));
+                });
+            if (std::none_of(
+                    allowed_extensions.begin(), allowed_extensions.end(),
+                    [&extension](std::string_view allowed) {
+                        return extension == allowed;
+                    })) {
+                error = "Asset type is not available to this Lua API.";
+                return false;
+            }
+
+            std::error_code filesystem_error;
+            const auto root =
+                std::filesystem::weakly_canonical(m_asset_root, filesystem_error);
+            if (filesystem_error) {
+                error = "Could not resolve project asset root: " +
+                        filesystem_error.message();
+                return false;
+            }
+            path = std::filesystem::weakly_canonical(
+                root / relative, filesystem_error);
+            if (filesystem_error) {
+                error = "Could not resolve asset path: " +
+                        filesystem_error.message();
+                return false;
+            }
+            const auto contained = path.lexically_relative(root);
+            if (contained.empty() || contained.is_absolute() ||
+                *contained.begin() == "..") {
+                error = "Asset path resolves outside the project asset root.";
+                return false;
+            }
+            const auto size = std::filesystem::file_size(path, filesystem_error);
+            if (filesystem_error) {
+                error = "Could not inspect asset size: " +
+                        filesystem_error.message();
+                return false;
+            }
+            if (size > maximum_bytes) {
+                error = "Asset exceeds the size limit for this Lua API.";
+                return false;
+            }
+            relative_path = relative.generic_string();
+            return true;
+        }
+
+        Audio::SoundHandle LoadAudioSound(
+            const std::string& asset_id, std::string& error)
+        {
+            if (!m_services.audio) {
+                error = "Audio module is unavailable.";
+                return {};
+            }
+            const auto cached = m_audio_sounds.find(asset_id);
+            if (cached != m_audio_sounds.end()) {
+                return cached->second;
+            }
+            std::filesystem::path path;
+            std::string relative_path;
+            if (!ResolveProjectAsset(
+                    asset_id, {".wav", ".ogg"},
+                    MaximumScriptAudioAssetBytes, path, relative_path, error)) {
+                return {};
+            }
+            const auto handle = m_services.audio->LoadSound(path.string());
+            if (!handle) {
+                error = m_services.audio->GetLastError();
+                return {};
+            }
+            m_audio_sounds.emplace(asset_id, handle);
+            return handle;
+        }
+
+        void UnloadAudioSounds()
+        {
+            if (m_services.audio) {
+                for (const auto& [asset_id, sound] : m_audio_sounds) {
+                    (void)asset_id;
+                    if (!m_services.audio->UnloadSound(sound) &&
+                        m_last_error.empty()) {
+                        m_last_error = m_services.audio->GetLastError();
+                    }
+                }
+            }
+            m_audio_sounds.clear();
+        }
+
+        ECS::Entity FindEntity(Physics::BodyHandle handle) const
+        {
+            ECS::Entity result;
+            if (!m_world) {
+                return result;
+            }
+            m_world->GetRegistry().Each<RigidBody>(
+                [&result, handle](ECS::Entity entity, RigidBody& body) {
+                    const auto candidate = body.GetHandle();
+                    if (candidate.index == handle.index &&
+                        candidate.generation == handle.generation) {
+                        result = entity;
+                    }
+                });
+            return result;
+        }
+
+        ECS::Entity FindEntity(Physics::Body2DHandle handle) const
+        {
+            ECS::Entity result;
+            if (!m_world) {
+                return result;
+            }
+            m_world->GetRegistry().Each<RigidBody2D>(
+                [&result, handle](ECS::Entity entity, RigidBody2D& body) {
+                    const auto candidate = body.GetHandle();
+                    if (candidate.index == handle.index &&
+                        candidate.generation == handle.generation) {
+                        result = entity;
+                    }
+                });
+            return result;
         }
 
         void RetireInstance(std::uint64_t key)
@@ -891,7 +1744,9 @@ namespace Stratium::Scripting {
                 !GetCallback(instance.environment, "on_save",
                              instance.on_save, error) ||
                 !GetCallback(instance.environment, "on_reload",
-                             instance.on_reload, error)) {
+                             instance.on_reload, error) ||
+                !GetCallback(instance.environment, "on_collision",
+                             instance.on_collision, error)) {
                 m_last_error = std::move(error);
                 return false;
             }
@@ -934,7 +1789,8 @@ namespace Stratium::Scripting {
 
         void RunWorldCallbacks(float delta_seconds, bool fixed_update)
         {
-            if (!m_initialized || !m_world || !std::isfinite(delta_seconds) ||
+            if (!m_initialized || !m_scripts_running || !m_world ||
+                !std::isfinite(delta_seconds) ||
                 delta_seconds < 0.0f) {
                 return;
             }
@@ -998,7 +1854,9 @@ namespace Stratium::Scripting {
 
         sol::state m_lua;
         World* m_world = nullptr;
+        ScriptServices m_services;
         std::filesystem::path m_asset_root;
+        std::unordered_map<std::string, Audio::SoundHandle> m_audio_sounds;
         std::unordered_map<std::uint64_t, std::unique_ptr<RuntimeInstance>>
             m_instances;
         std::unordered_set<std::uint64_t> m_destroying_entities;
@@ -1006,6 +1864,7 @@ namespace Stratium::Scripting {
         std::unordered_set<std::uint64_t> m_pending_destroy_entities;
         std::chrono::steady_clock::time_point m_last_reload_poll{};
         bool m_initialized = false;
+        bool m_scripts_running = false;
         std::string m_last_error;
         std::string m_last_script_error;
     };
@@ -1027,7 +1886,14 @@ namespace Stratium::Scripting {
 
     bool ScriptEngine::Initialize(World& world, const ScriptConfig& config)
     {
-        return m_impl && m_impl->Initialize(world, config);
+        return m_impl && m_impl->Initialize(world, {}, config);
+    }
+
+    bool ScriptEngine::Initialize(
+        World& world, const ScriptServices& services,
+        const ScriptConfig& config)
+    {
+        return m_impl && m_impl->Initialize(world, services, config);
     }
 
     bool ScriptEngine::Execute(std::string_view source, std::string_view chunk_name)
