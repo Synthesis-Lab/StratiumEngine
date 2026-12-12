@@ -57,6 +57,9 @@ namespace Stratium::Editor::Detail {
             if (extension == ".glb") {
                 return AssetKind::GltfBinary;
             }
+            if (extension == ".ttf") {
+                return AssetKind::TrueTypeFont;
+            }
             if (extension == ".lua") {
                 return AssetKind::LuaScript;
             }
@@ -609,6 +612,8 @@ namespace Stratium::Editor::Detail {
             return "PNG image";
         case AssetKind::GltfBinary:
             return "glTF 2.0 binary model";
+        case AssetKind::TrueTypeFont:
+            return "TrueType font";
         case AssetKind::LuaScript:
             return "Lua script";
         case AssetKind::Audio:

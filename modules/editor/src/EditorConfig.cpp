@@ -2,7 +2,9 @@
 
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
@@ -186,6 +188,34 @@ namespace Stratium::Editor::Detail {
                    sample_count == 4 || sample_count == 8;
         }
 
+        bool IsValidFontAssetPath(std::string_view asset_path)
+        {
+            if (asset_path.empty()) {
+                return true;
+            }
+            if (asset_path.find('\0') != std::string_view::npos ||
+                asset_path.find('\\') != std::string_view::npos) {
+                return false;
+            }
+            const std::filesystem::path relative{std::string{asset_path}};
+            if (relative.is_absolute() || relative.has_root_name()) {
+                return false;
+            }
+            for (const auto& component : relative) {
+                if (component == "." || component == ".." ||
+                    component.empty()) {
+                    return false;
+                }
+            }
+            auto extension = relative.extension().string();
+            std::transform(
+                extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char character) {
+                    return static_cast<char>(std::tolower(character));
+                });
+            return extension == ".ttf";
+        }
+
         bool ReadLegacyProjectSettings(
             const std::filesystem::path& path,
             ProjectSettings& settings,
@@ -314,6 +344,19 @@ namespace Stratium::Editor::Detail {
             return false;
         }
         parsed.startup_scene = *startup_scene;
+        if (const auto font_asset =
+                document["editor_font_asset"].value<std::string>()) {
+            if (!IsValidFontAssetPath(*font_asset)) {
+                error = "Project TOML editor_font_asset must be an assets-relative "
+                        ".ttf path: " + toml_path.string();
+                return false;
+            }
+            parsed.editor_font_asset = *font_asset;
+        } else if (document.contains("editor_font_asset")) {
+            error = "Project TOML editor_font_asset must be a string: " +
+                    toml_path.string();
+            return false;
+        }
         settings = std::move(parsed);
         error.clear();
         return true;
@@ -324,15 +367,19 @@ namespace Stratium::Editor::Detail {
         const ProjectSettings& settings,
         std::string& error)
     {
-        if (settings.startup_scene.empty()) {
-            error = "Project startup scene cannot be empty.";
+        if (settings.startup_scene.empty() ||
+            settings.startup_scene.find('\0') != std::string::npos ||
+            !IsValidFontAssetPath(settings.editor_font_asset)) {
+            error = "Project startup scene cannot be empty and editor_font_asset "
+                    "must be a safe assets-relative .ttf path.";
             return false;
         }
         const auto path = metadata_directory / "project.toml";
         const toml::table document{
             {"format", std::string{ProjectFormat}},
             {"version", CurrentVersion},
-            {"startup_scene", settings.startup_scene}
+            {"startup_scene", settings.startup_scene},
+            {"editor_font_asset", settings.editor_font_asset}
         };
         std::ostringstream stream;
         stream << document;

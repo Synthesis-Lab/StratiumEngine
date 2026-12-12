@@ -112,6 +112,7 @@ int main(int argc, char** argv)
     auto& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard |
                       ImGuiConfigFlags_DockingEnable;
+    io.ConfigDpiScaleFonts = true;
     const auto layout_path = preferences_directory / "layout.ini";
     const std::string layout_path_string = layout_path.string();
     io.IniFilename = layout_path_string.c_str();
@@ -143,6 +144,7 @@ int main(int argc, char** argv)
     }
     if (!editor.Initialize()) {
         std::cerr << editor.GetLastError() << '\n';
+        editor.Shutdown();
         ShutdownImGui(true, true);
         engine.Shutdown();
         return 1;
@@ -224,6 +226,7 @@ int main(int argc, char** argv)
         ++rendered_frames;
     }
 
+    editor.Shutdown();
     ShutdownImGui(true, true);
     engine.Shutdown();
     return running ? 0 : 1;

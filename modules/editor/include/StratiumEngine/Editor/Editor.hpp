@@ -18,6 +18,7 @@
 #include <vector>
 
 struct ImDrawList;
+struct ImFont;
 
 namespace Stratium::Editor {
 
@@ -122,6 +123,17 @@ namespace Stratium::Editor {
         bool CreateNewScene();
         bool LoadProjectSettings();
         bool SaveProjectSettings(std::string_view startup_scene);
+        bool InitializeEditorFont(std::string& error);
+        bool ResolveEditorFontPath(
+            std::string_view relative_path,
+            std::filesystem::path& absolute_path,
+            std::string& normalized_relative_path) const;
+        bool ApplyEditorFont(
+            std::string_view relative_path, std::string& error);
+        void QueueEditorFontChange(std::string asset_path);
+        bool SetEditorFont(std::string_view relative_path);
+        bool ResetEditorFont();
+        void ReleaseCustomEditorFont();
         void LoadMSAAPreference();
         bool SaveMSAAPreference(std::uint32_t sample_count, std::string& error);
         bool SetMSAASampleCount(SDL_GPUSampleCount sample_count);
@@ -149,6 +161,10 @@ namespace Stratium::Editor {
         std::filesystem::path m_asset_directory;
         std::filesystem::path m_selected_asset_path;
         std::string m_audio_preview_path;
+        std::string m_editor_font_asset;
+        std::vector<std::byte> m_custom_editor_font_data;
+        std::string m_font_asset_error;
+        std::string m_pending_editor_font_asset;
         Audio::SoundHandle m_audio_preview_sound;
         float m_audio_preview_volume = 1.0f;
         std::string m_pending_sprite_asset_path;
@@ -201,6 +217,7 @@ namespace Stratium::Editor {
         bool m_snap_enabled = false;
         bool m_sprite_resolution_pending = false;
         bool m_gltf_resolution_pending = false;
+        bool m_editor_font_change_pending = false;
         bool m_transform_dragging = false;
         ThemePreference m_theme_preference = ThemePreference::System;
         SceneMode m_play_saved_scene_mode = SceneMode::TwoD;
@@ -216,6 +233,8 @@ namespace Stratium::Editor {
         float m_transform_drag_screen_length = 1.0f;
         Graphics::MeshHandle m_builtin_2d_quad;
         Graphics::MeshHandle m_builtin_3d_cube;
+        ImFont* m_default_editor_font = nullptr;
+        ImFont* m_custom_editor_font = nullptr;
         SceneMode m_scene_mode = SceneMode::TwoD;
 
         void ResolveBuiltInMeshes();

@@ -7,6 +7,7 @@
 #include "EditorHistory.hpp"
 #include "EditorAssetCatalog.hpp"
 #include "EditorConfig.hpp"
+#include "EditorFontValidation.hpp"
 #include "EditorPalette.hpp"
 #include "GltfAssetParser.hpp"
 #include "ViewportMath.hpp"
@@ -25,6 +26,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -43,6 +45,8 @@ namespace Stratium::Editor {
             0xFFFFFFFFFFFFFFFFULL;
         constexpr std::size_t MaximumGltfAssetBytes = 256u * 1024u * 1024u;
         constexpr std::size_t MaximumGltfPrimitiveVertices = 5u * 1024u * 1024u;
+        constexpr std::uintmax_t MaximumEditorFontBytes = 32u * 1024u * 1024u;
+        constexpr float EditorFontSizePixels = 16.0f;
 
         struct MSAASampleOption {
             SDL_GPUSampleCount sample_count;
@@ -359,6 +363,7 @@ namespace Stratium::Editor {
 
     Editor::~Editor()
     {
+        ReleaseCustomEditorFont();
         m_script_engine.StopScripts();
         StopAudioPreview();
         auto& renderer = m_engine.GetRenderer();
@@ -394,6 +399,7 @@ namespace Stratium::Editor {
 
     void Editor::Shutdown()
     {
+        ReleaseCustomEditorFont();
         m_script_engine.StopScripts();
         StopAudioPreview();
         m_play_session_active = false;
@@ -444,6 +450,15 @@ namespace Stratium::Editor {
             return false;
         }
         LoadMSAAPreference();
+        std::string font_error;
+        if (!InitializeEditorFont(font_error)) {
+            SetLastError("Could not initialize Editor font: " + font_error);
+            return false;
+        }
+        if (!font_error.empty()) {
+            m_font_asset_error = std::move(font_error);
+            PushOutput("Editor font: " + m_font_asset_error);
+        }
         RefreshAssetCatalog();
 
         constexpr std::array<Graphics::Vertex2D, 6> quad_vertices{{
@@ -521,6 +536,16 @@ namespace Stratium::Editor {
             if (LoadGltfAsset(asset_path)) {
                 CreateEntitiesFromGltfAsset(
                     asset_path, m_pending_gltf_position);
+            }
+        }
+        if (m_editor_font_change_pending) {
+            m_editor_font_change_pending = false;
+            auto asset_path = std::move(m_pending_editor_font_asset);
+            m_pending_editor_font_asset.clear();
+            if (asset_path.empty()) {
+                ResetEditorFont();
+            } else {
+                SetEditorFont(asset_path);
             }
         }
         if (m_pending_sprite_asset_path.empty()) {
@@ -802,6 +827,22 @@ namespace Stratium::Editor {
                     "Light Theme", nullptr,
                     m_theme_preference == ThemePreference::Light)) {
                 SetTheme(ThemePreference::Light);
+            }
+            if (ImGui::BeginMenu("Editor Font")) {
+                if (m_editor_font_asset.empty()) {
+                    ImGui::TextDisabled("Using built-in default font");
+                } else {
+                    ImGui::TextWrapped(
+                        "assets/%s", m_editor_font_asset.c_str());
+                    if (ImGui::MenuItem("Use Built-in Default")) {
+                        QueueEditorFontChange({});
+                    }
+                }
+                if (!m_font_asset_error.empty()) {
+                    ImGui::Separator();
+                    ImGui::TextWrapped("%s", m_font_asset_error.c_str());
+                }
+                ImGui::EndMenu();
             }
             ImGui::EndMenu();
         }
@@ -1969,7 +2010,7 @@ namespace Stratium::Editor {
         ImGui::Begin("Content Browser");
         ImGui::TextWrapped("Project: %s", m_project_root.string().c_str());
         ImGui::TextDisabled(
-            "Drag PNGs to a 2D Scene or GLB models to a 3D Scene.");
+            "Drag PNGs or GLB models into the Scene; select a TTF to use it as an Editor font.");
         if (ImGui::Button("Refresh Asset Catalog")) {
             RefreshAssetCatalog();
         }
@@ -1984,6 +2025,11 @@ namespace Stratium::Editor {
             ImGui::TextColored(
                 ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
                 "Asset catalog: %s", m_asset_catalog_error.c_str());
+        }
+        if (!m_font_asset_error.empty()) {
+            ImGui::TextColored(
+                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
+                "Editor font: %s", m_font_asset_error.c_str());
         }
         if (ImGui::Button("Open Project in VS Code")) {
             OpenInVSCode(m_project_root);
@@ -2253,6 +2299,7 @@ namespace Stratium::Editor {
         const bool selected_asset_is_png = normalized_extension == ".png";
         const bool selected_asset_is_audio =
             normalized_extension == ".wav" || normalized_extension == ".ogg";
+        const bool selected_asset_is_ttf = normalized_extension == ".ttf";
         const bool can_edit = m_engine.IsPaused();
         ImGui::BeginDisabled(!can_edit || !selected_asset_is_file ||
                              !selected_asset_is_png);
@@ -2292,6 +2339,26 @@ namespace Stratium::Editor {
                 }
             }
             ImGui::EndDisabled();
+        }
+        if (selected_asset_is_file && selected_asset_is_ttf) {
+            ImGui::Separator();
+            ImGui::TextUnformatted("TrueType Font");
+            const auto font_asset_path =
+                m_selected_asset_path.lexically_relative(m_asset_root)
+                    .generic_string();
+            if (m_editor_font_asset == font_asset_path) {
+                if (ImGui::Button("Reload Editor Font")) {
+                    QueueEditorFontChange(font_asset_path);
+                }
+            } else if (ImGui::Button("Use as Editor Font")) {
+                QueueEditorFontChange(font_asset_path);
+            }
+            if (!m_editor_font_asset.empty()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Use Default Font")) {
+                    QueueEditorFontChange({});
+                }
+            }
         }
         ImGui::Separator();
         ImGui::TextUnformatted("Mesh Asset Catalog");
@@ -3096,15 +3163,17 @@ namespace Stratium::Editor {
             ? Detail::AssetKind::Image
             : extension == ".glb"
                 ? Detail::AssetKind::GltfBinary
-                : extension == ".lua"
-                    ? Detail::AssetKind::LuaScript
-                    : extension == ".wav" || extension == ".ogg"
-                        ? Detail::AssetKind::Audio
-                        : extension == ".json"
-                            ? Detail::AssetKind::JsonData
-                            : extension == ".stratium"
-                                ? Detail::AssetKind::Scene
-                                : Detail::AssetKind::Unsupported;
+                : extension == ".ttf"
+                    ? Detail::AssetKind::TrueTypeFont
+                    : extension == ".lua"
+                        ? Detail::AssetKind::LuaScript
+                        : extension == ".wav" || extension == ".ogg"
+                            ? Detail::AssetKind::Audio
+                            : extension == ".json"
+                                ? Detail::AssetKind::JsonData
+                                : extension == ".stratium"
+                                    ? Detail::AssetKind::Scene
+                                    : Detail::AssetKind::Unsupported;
         m_asset_inspection_summary =
             std::string{"Type: "} + Detail::GetAssetKindName(asset_kind) +
             "\nSize: " +
@@ -3352,6 +3421,7 @@ namespace Stratium::Editor {
                 settings.startup_scene);
             return false;
         }
+        m_editor_font_asset = settings.editor_font_asset;
         std::copy(
             normalized_scene.begin(), normalized_scene.end(),
             m_scene_path.begin());
@@ -3370,6 +3440,7 @@ namespace Stratium::Editor {
 
         Detail::ProjectSettings settings;
         settings.startup_scene = normalized_scene;
+        settings.editor_font_asset = m_editor_font_asset;
         std::string error;
         if (!Detail::SaveProjectSettings(
                 m_project_root / ".stratium", settings, error)) {
@@ -3377,6 +3448,220 @@ namespace Stratium::Editor {
             return false;
         }
         return true;
+    }
+
+    bool Editor::InitializeEditorFont(std::string& error)
+    {
+        if (!ImGui::GetCurrentContext()) {
+            error = "Dear ImGui context is not initialized.";
+            return false;
+        }
+
+        auto& io = ImGui::GetIO();
+        io.ConfigDpiScaleFonts = true;
+        m_default_editor_font = io.Fonts->AddFontDefault();
+        if (!m_default_editor_font) {
+            error = "Dear ImGui could not create its fallback font.";
+            return false;
+        }
+        io.FontDefault = m_default_editor_font;
+
+        if (!m_editor_font_asset.empty()) {
+            ApplyEditorFont(m_editor_font_asset, error);
+        }
+        return true;
+    }
+
+    bool Editor::ResolveEditorFontPath(
+        std::string_view relative_path,
+        std::filesystem::path& absolute_path,
+        std::string& normalized_relative_path) const
+    {
+        if (relative_path.empty() ||
+            relative_path.find('\0') != std::string_view::npos) {
+            return false;
+        }
+        std::filesystem::path relative{std::string{relative_path}};
+        if (relative.is_absolute() || relative.has_root_name()) {
+            return false;
+        }
+        for (const auto& component : relative) {
+            if (component == "..") {
+                return false;
+            }
+        }
+        relative = relative.lexically_normal();
+        auto extension = relative.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        if (relative.empty() || relative == "." || extension != ".ttf") {
+            return false;
+        }
+
+        std::error_code error;
+        const auto root = std::filesystem::weakly_canonical(m_asset_root, error);
+        if (error) {
+            return false;
+        }
+        auto resolved =
+            std::filesystem::weakly_canonical(root / relative, error);
+        if (error || !IsPathInside(root, resolved)) {
+            return false;
+        }
+        if (!std::filesystem::is_regular_file(resolved, error) || error) {
+            return false;
+        }
+        const auto file_size = std::filesystem::file_size(resolved, error);
+        if (error || file_size <= 100 ||
+            file_size > MaximumEditorFontBytes) {
+            return false;
+        }
+        absolute_path = std::move(resolved);
+        normalized_relative_path = relative.generic_string();
+        return true;
+    }
+
+    bool Editor::ApplyEditorFont(
+        std::string_view relative_path, std::string& error)
+    {
+        std::filesystem::path absolute_path;
+        std::string normalized_path;
+        if (!ResolveEditorFontPath(
+                relative_path, absolute_path, normalized_path)) {
+            error =
+                "Font must be a readable .ttf file inside the project assets "
+                "directory, larger than 100 bytes, and no larger than 32 MiB.";
+            return false;
+        }
+        if (!ImGui::GetCurrentContext() || !m_default_editor_font) {
+            error = "Dear ImGui font atlas is not initialized.";
+            return false;
+        }
+
+        auto& io = ImGui::GetIO();
+        std::ifstream font_file(absolute_path, std::ios::binary);
+        if (!font_file) {
+            error = "Could not open TrueType font: " + absolute_path.string();
+            return false;
+        }
+        std::error_code file_size_error;
+        const auto font_file_size =
+            std::filesystem::file_size(absolute_path, file_size_error);
+        if (file_size_error || font_file_size <= 100 ||
+            font_file_size > MaximumEditorFontBytes) {
+            error = "TrueType font size is invalid: " + absolute_path.string();
+            return false;
+        }
+        std::vector<std::byte> font_data(
+            static_cast<std::size_t>(font_file_size));
+        if (!font_file.read(
+                reinterpret_cast<char*>(font_data.data()),
+                static_cast<std::streamsize>(font_data.size())) ||
+            font_file.gcount() !=
+                static_cast<std::streamsize>(font_data.size())) {
+            error = "Could not read TrueType font completely: " +
+                    absolute_path.string();
+            return false;
+        }
+        if (!Detail::ValidateEditorFont(font_data, error)) {
+            error = "Invalid TrueType font '" + absolute_path.string() +
+                    "': " + error;
+            return false;
+        }
+
+        ImFontConfig font_config;
+        font_config.FontDataOwnedByAtlas = false;
+        ImFont* font = io.Fonts->AddFontFromMemoryTTF(
+            font_data.data(), static_cast<int>(font_data.size()),
+            EditorFontSizePixels, &font_config);
+        if (!font) {
+            error = "Could not load TrueType font: " + absolute_path.string();
+            return false;
+        }
+        ImFont* previous_font = m_custom_editor_font;
+        m_custom_editor_font = font;
+        io.FontDefault = font;
+        if (previous_font) {
+            io.Fonts->RemoveFont(previous_font);
+        }
+        m_custom_editor_font_data = std::move(font_data);
+        m_editor_font_asset = std::move(normalized_path);
+        error.clear();
+        return true;
+    }
+
+    void Editor::QueueEditorFontChange(std::string asset_path)
+    {
+        m_pending_editor_font_asset = std::move(asset_path);
+        m_editor_font_change_pending = true;
+    }
+
+    bool Editor::SetEditorFont(std::string_view relative_path)
+    {
+        const std::string previous_asset = m_editor_font_asset;
+        std::string error;
+        if (!ApplyEditorFont(relative_path, error)) {
+            m_font_asset_error = std::move(error);
+            return false;
+        }
+        const std::string selected_asset = m_editor_font_asset;
+        if (!SaveProjectSettings(m_scene_path.data())) {
+            const std::string save_error = m_last_error;
+            m_editor_font_asset = previous_asset;
+            std::string rollback_error;
+            if (previous_asset.empty()) {
+                ReleaseCustomEditorFont();
+            } else if (!ApplyEditorFont(previous_asset, rollback_error)) {
+                m_font_asset_error =
+                    save_error + " Font rollback failed: " + rollback_error;
+                return false;
+            }
+            m_font_asset_error = save_error;
+            return false;
+        }
+        m_font_asset_error.clear();
+        m_last_error.clear();
+        PushOutput("Editor font set to assets/" + selected_asset + ".");
+        return true;
+    }
+
+    bool Editor::ResetEditorFont()
+    {
+        const std::string previous_asset = m_editor_font_asset;
+        m_editor_font_asset.clear();
+        if (!SaveProjectSettings(m_scene_path.data())) {
+            m_editor_font_asset = previous_asset;
+            m_font_asset_error = m_last_error;
+            return false;
+        }
+        ReleaseCustomEditorFont();
+        m_font_asset_error.clear();
+        m_last_error.clear();
+        PushOutput("Editor font reset to the built-in default.");
+        return true;
+    }
+
+    void Editor::ReleaseCustomEditorFont()
+    {
+        if (!ImGui::GetCurrentContext()) {
+            m_custom_editor_font = nullptr;
+            m_default_editor_font = nullptr;
+            return;
+        }
+        if (m_custom_editor_font) {
+            auto& io = ImGui::GetIO();
+            if (io.FontDefault == m_custom_editor_font) {
+                io.FontDefault = m_default_editor_font;
+            }
+            if (io.Fonts) {
+                io.Fonts->RemoveFont(m_custom_editor_font);
+            }
+        }
+        m_custom_editor_font = nullptr;
+        m_custom_editor_font_data.clear();
     }
 
     void Editor::LoadMSAAPreference()

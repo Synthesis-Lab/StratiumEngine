@@ -85,6 +85,7 @@ namespace {
             "editor defaults should use system theme and 1x MSAA");
 
         project.startup_scene = "scenes/campaign start.stratium";
+        project.editor_font_asset = "fonts/interface.ttf";
         Check(SaveProjectSettings(directory.Path() / ".stratium", project, error),
             "project configuration should save");
         Check(ReadFile(directory.Path() / ".stratium" / "project.toml")
@@ -94,15 +95,27 @@ namespace {
         ProjectSettings loaded_project;
         Check(LoadProjectSettings(
                   directory.Path() / ".stratium", loaded_project, error) &&
-                  loaded_project.startup_scene == project.startup_scene,
+                  loaded_project.startup_scene == project.startup_scene &&
+                  loaded_project.editor_font_asset == project.editor_font_asset,
             "TOML project configuration should round-trip");
         project.startup_scene = "scenes/second.stratium";
         Check(SaveProjectSettings(directory.Path() / ".stratium", project, error),
             "existing project configuration should be atomically replaced");
         Check(LoadProjectSettings(
                   directory.Path() / ".stratium", loaded_project, error) &&
-                  loaded_project.startup_scene == project.startup_scene,
+                  loaded_project.startup_scene == project.startup_scene &&
+                  loaded_project.editor_font_asset == project.editor_font_asset,
             "replaced project configuration should contain the latest value");
+        const auto project_file =
+            directory.Path() / ".stratium" / "project.toml";
+        const auto valid_project_contents = ReadFile(project_file);
+        Check(!SaveProjectSettings(
+                  directory.Path() / ".stratium",
+                  ProjectSettings{"scenes/invalid.stratium", "../outside.ttf"},
+                  error),
+            "project font paths escaping the assets directory should be rejected");
+        Check(ReadFile(project_file) == valid_project_contents,
+            "rejected project configuration should preserve the existing file");
 
         preferences.theme = "light";
         preferences.msaa_sample_count = 4;

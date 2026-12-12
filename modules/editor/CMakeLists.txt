@@ -2,6 +2,7 @@ add_library(StratiumEngine.Editor.UI STATIC
     src/Editor.cpp
     src/EditorAssetCatalog.cpp
     src/EditorConfig.cpp
+    src/EditorFontValidation.cpp
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
     src/GltfImport.cpp
@@ -164,5 +165,20 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Config.Tests
         COMMAND StratiumEngine.Editor.Config.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Font.Tests
+        tests/EditorFontValidationTests.cpp
+        src/EditorFontValidation.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Font.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Font.Tests PRIVATE cxx_std_20)
+    target_link_libraries(
+        StratiumEngine.Editor.Font.Tests PRIVATE StratiumDearImGui)
+    add_test(
+        NAME StratiumEngine.Editor.Font.Tests
+        COMMAND StratiumEngine.Editor.Font.Tests
     )
 endif()

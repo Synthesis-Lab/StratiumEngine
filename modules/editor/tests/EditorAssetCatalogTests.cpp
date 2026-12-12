@@ -60,6 +60,7 @@ namespace {
         const auto catalog_path = directory / ".stratium" / "asset_catalog.v1";
         WriteFile(asset_root / "folder name" / "Hero.PNG", "png");
         WriteFile(asset_root / "model.glb", "glb-data");
+        WriteFile(asset_root / "fonts" / "interface.ttf", "font-data");
         WriteFile(asset_root / "audio" / "theme.WAV", "wav-data");
         WriteFile(asset_root / "audio" / "ambience.ogg", "ogg-data");
         WriteFile(asset_root / "data" / "profile.json", "{\"level\":1}");
@@ -69,9 +70,9 @@ namespace {
         std::string error;
         Check(catalog.Refresh(asset_root, catalog_path, error),
             "first catalog scan should succeed");
-        Check(catalog.GetEntries().size() == 6,
+        Check(catalog.GetEntries().size() == 7,
             "catalog should index regular files recursively");
-        Check(catalog.GetChanges().size() == 6,
+        Check(catalog.GetChanges().size() == 7,
             "initial scan should report all files as added");
 
         const auto* image = catalog.Find("folder name/Hero.PNG");
@@ -85,6 +86,8 @@ namespace {
             "WAV and OGG files should be recognized as audio assets");
         Check(catalog.Find("data/profile.json")->kind == AssetKind::JsonData,
             "JSON game data files should be recognized");
+        Check(catalog.Find("fonts/interface.ttf")->kind == AssetKind::TrueTypeFont,
+            "TTF font assets should be recognized");
         Check(catalog.Find("notes.txt")->kind == AssetKind::Unsupported,
             "unknown file types should remain cataloged as unsupported");
 

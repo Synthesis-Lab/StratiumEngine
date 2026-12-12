@@ -8,6 +8,7 @@ namespace Stratium::Editor::Detail {
 
     struct ProjectSettings {
         std::string startup_scene = "scenes/main.stratium";
+        std::string editor_font_asset;
     };
 
     struct EditorPreferences {
