@@ -19,7 +19,7 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
 - **Editör içerik akışları:** sahne/asset kalıcılığı, kaydedilmemiş değişiklik koruması, PNG Asset Inspector ve 2D sprite sürükle-bırak; VS Code harici editör bağlantısı.
 - **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri, base-color faktörü ve gömülü PNG base-color texture/`MASK` alpha; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU kaynak çözümleme. Transparan materyaller opaklardan sonra, mesh origin derinliğine göre geriden öne çizilir. Tam glTF materyal/animasyon desteği değildir.
-- **Sahne/Physics kalıcılığı:** SceneSerializer v4, sprite ve 2D/3D Physics ayarlarını saklar; v1-v3 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
+- **Sahne/Physics kalıcılığı:** SceneSerializer v5, Lua Script asset referansları dahil sprite ve 2D/3D Physics ayarlarını saklar; v1-v4 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
 
@@ -36,8 +36,9 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - Undo/redo, klavye kısayolları ve içerik/sahne işlemleri için net hata/geri alma davranışı eklemek.
 - Viewport seçimini merkez-nokta yaklaşımının ötesine taşımak; 3D raycast/hit-test ile sahne yerleştirmeyi geliştirmek.
 - Asset metadata/GUID kataloğu, import pipeline ve hot reload gereksinimlerini tanımlayıp ölçerek uygulamak.
+- Tamamlandı: Vulkan Editor entegrasyon testleri Yeni Sahne ve Sahne Yükle için kaydet/at/iptal kararlarını; Play/Stop için edit sahnesi, dirty durumu ve 2D/3D scene mode snapshot geri yüklemesini doğrular. Gerçek GUI fare/klavye otomasyonu manuel doğrulama gerektirir.
 - Editor Scene için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA tamamlandı; GPU örnek sayısı desteği kontrol ediliyor, Scene rengi swapchain'e resolve ediliyor ve UI overlay tek örnekli pass'te çiziliyor.
-- DPI/resize, GPU kaynak sahipliği ve scene save/load için regresyon/otomasyon testlerini genişletmek.
+- DPI/resize, GPU kaynak sahipliği ve scene save/load hata yolları için kalan regresyon/otomasyon testlerini genişletmek.
 
 ### 3. 2D çizim ve performans
 
@@ -46,11 +47,14 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ### 4. Lua scripting'i oyun geliştirmeye hazırlama
 
-- Script bileşeni/instance yaşam döngüsü ve World ile kontrollü entegrasyon.
-- `OnCreate`, `OnUpdate` ve `OnDestroy` benzeri oyun callback'leri.
-- Script kaynaklı ECS yapısal değişiklikleri için güvenli/deferred işlem yaklaşımı.
-- LuaJIT ve Lua 5.4 arasında desteklenen ortak script API'sini tanımlamak ve test etmek.
-- Bellek kullanımı, hata raporlama ve script çalışma bütçesi ihtiyaçlarını ölçerek ele almak.
+- **Tamamlandı:** SceneSerializer v5 `LuaScriptComponent` asset ID'si ve enabled durumunu kaydeder; v1-v4 sahneleri geriye uyumludur.
+- **Tamamlandı:** Her entity için ayrı Lua environment; `on_start(self)`, sabit adım `on_tick(self, dt)`, kare başına `on_update(self, dt)` ve kapanış `on_destroy(self)` callback'leri.
+- **Tamamlandı:** `require("stratium")` yalnızca Entity, Transform ve Math alt modüllerini sunar. LuaJIT FFI ve dosya/sistem/debug erişimleri açılmaz; vektörler `glm::vec3` userdata ile taşınır.
+- **Tamamlandı:** Inspector'dan script ekleme/etkinleştirme ve Play sırasında dosya değişimi hot reload; `on_save`/`on_reload` ile isteğe bağlı state migration.
+- **Tamamlandı:** Script yükleme ve her callback için 200.000 instruction bütçesi; hata alan instance devre dışı kalır ve diğer entity script'leri çalışmayı sürdürür. Script asset'leri 1 MiB ile sınırlıdır.
+- **Tamamlandı:** LuaJIT ve Lua 5.4 backend'lerinde lifecycle, hot reload ve callback sırasında entity silinmesi test edildi.
+- `DeferredCommands`, Registry iterasyonu dışına yapısal işlemleri taşıyan batch tabanlı kuyruk olarak eklendi; script API şu an callback'leri Registry iterasyonu dışında çalıştırdığı için doğrudan World işlemlerini kullanır. Daha geniş yapısal API'ler eklenirken deferred komut kullanımı ve rollback davranışı ayrıca tasarlanmalı.
+- Kalan: allocator tabanlı bellek kotası ve daha kapsamlı Input/Physics/Audio modül API'lerini tasarlamak. Instruction sınırı tek başına güvenlik sandbox'ı değildir.
 
 ### 5. ECS kalıcılığı ve motor/platform kapsamı
 
@@ -62,11 +66,11 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ## Alpha sürüm için Editor ve içerik hedefleri
 
-Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alpha sürüm kapsamına eklendi; mevcut özellikler değildir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
+Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alpha sürüm kapsamına eklendi. Audio ve JSON entegrasyonları tamamlandı; diğer maddeler henüz uygulanmış özellikler değildir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
 
-- **Ses:** Editor'dan Audio modülü entegrasyonu; WAV ve OGG Vorbis asset'lerini tanıma, önizleme/çalma ve durdurma. Asset yaşam döngüsü, kanal/volume kontrolü ve hatalı/bozuk dosya davranışı test edilmeli.
-- **JSON verisi:** Sahne, oyun verisi ve asset metadata'sı için JSON formatı. Şema sürümü, doğrulama, hata konumu/mesajı ve mevcut scene dosyaları için geriye uyumlu okuma veya açık migration kararı belirlenmeli.
-- **TOML konfigürasyonu:** Proje ve Editor konfigürasyonlarını JSON verisinden ayrı TOML dosyalarında sakla; varsayılanlar, hatalı dosya davranışı ve atomic save doğrulanmalı.
+- **Ses — tamamlandı:** Editor WAV ve OGG Vorbis asset'lerini tanır; Asset Inspector'dan önizleme başlatma/durdurma ve volume ayarı sunar. Audio testleri WAV/OGG decode ve oynatmayı, volume, durdurmayı ve bozuk OGG hatasını kapsar; Editor GPU entegrasyon testi preview/stop akışını doğrular.
+- **JSON verisi — tamamlandı:** SceneSerializer ve Asset Catalog sürümlü JSON kullanır; eski sahne ve catalog biçimleri uyumluluk/migration kapsamında korunur. Genel oyun verisi için `JsonDataSerializer`, `stratium.data` v1 envelope'ı içinde serbest biçimli JSON payload'larını serialize/deserialize eder; bilinmeyen sürüm ve bozuk/eksik alanları reddeder, hata durumunda hedef veriyi değiştirmez.
+- **TOML konfigürasyonu — tamamlandı:** Proje başlangıç sahnesi `.stratium/project.toml` içinde, Editor tema/MSAA tercihleri kullanıcı dizinindeki `editor.toml` içinde saklanır. Her iki dosya da format/sürüm alanları taşır; eksik dosyalarda varsayılanlar kullanılır, bozuk/uyumsuz dosyalar açık hatayla reddedilir. `.ini` ayarları okunur, Editor tercihleri TOML'a taşınır ve yeni yazımlar atomiktir. Dear ImGui yerleşim dosyası `layout.ini` olarak kalır.
 - **TrueType font:** TTF font yükleme ve Editor UI'da kullanma; font kaynağı hataları, yeniden yükleme/temizleme ve DPI ölçeklemesi doğrulanmalı.
 - **3D model:** Mevcut glTF 2.0/GLB'ye ek OBJ import'u. İlk kapsam statik mesh'tir; desteklenen geometri, normals/UV, OBJ/MTL materyal sınırları ve hatalı dosya davranışı ayrıca tanımlanmalı.
 - **2D görsel/texture:** Mevcut PNG'ye JPEG/JPG ve KTX2 ekle. KTX2 için desteklenen GPU formatları ve transcode/fallback politikası, bellek/kaynak temizliği ve Content Browser önizlemesi doğrulanmalı.
@@ -75,7 +79,7 @@ Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alph
 
 ## Uzun vadeli değerlendirme alanları
 
-- Lua script hot reload ve editör hata ayıklama araçları.
+- Breakpoint/debugger entegrasyonu ve script runtime bellek ölçümü/kotası.
 - Daha kapsamlı asset import/build pipeline'ı ve proje biçimi.
 - Strateji oyunları için yüksek entity sayılarında sistem ve render performansı.
 - Linux ve macOS desteği; macOS grafik yolu için Vulkan/MoltenVK araştırması.

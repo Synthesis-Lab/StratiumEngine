@@ -95,7 +95,7 @@ Her iki uygulama Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend
 
 ## QC testlerini çalıştırma
 
-Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser/history/viewport-math/palette/asset catalog testleri bulunur. Core scene testleri sahne kayıt/yükleme davranışını da kapsar:
+Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser/history/viewport-math/palette/asset catalog testleri bulunur. Core scene testleri JSON serialization, legacy scene migration, schema validation ve scene loading davranışını da kapsar:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -108,21 +108,27 @@ Ya da build dizininde doğrudan:
     --test-dir out\build\windows-debug --output-on-failure
 ```
 
-Audio testleri cihazdan bağımsız giriş doğrulaması ve başlatma/volume hata yollarını kontrol eder; gerçek aygıtta ses oynatma için ayrı bir manuel çalışma zamanı testi gerekir.
+Audio testleri cihazsız kipte WAV/OGG decode ve oynatmayı, ses düzeyi/durdurma davranışını ve bozuk OGG hatasını doğrular. Gerçek aygıtta ses çıkışı ayrıca manuel doğrulama gerektirir.
 
-CTest Editor hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU gerektiren GLB upload/rollback, `BLEND` kaynaklarının yeniden bağlanması, gerçek `TrafficCone.glb` import'u, scene reopen, alpha-blended frame çizimi ve desteklenen MSAA seviyelerinde frame submit CTest'e kaydedilmemiş ayrı entegrasyon hedefindedir; Vulkan destekli makinede derleyip çalıştırın:
+Varsayılan Windows ses aygıtında kısa bir test tonu çalmak için:
+
+```powershell
+& .\out\build\windows-debug\modules\audio\StratiumEngine.Audio.Tests.exe --device-playback
+```
+
+CTest Editor hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU gerektiren WAV/OGG preview play/stop, GLB upload/rollback, `BLEND` kaynaklarının yeniden bağlanması, gerçek `TrafficCone.glb` import'u, scene reopen, alpha-blended frame çizimi, desteklenen MSAA seviyelerinde frame submit, New/Load Scene kaydetme-atma-iptal kararları ve Play/Stop snapshot geri yüklemesi CTest'e kaydedilmemiş ayrı entegrasyon hedefindedir; Vulkan destekli makinede derleyip çalıştırın:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
 ```
 
-Release için `windows-debug` yollarını `windows-release` ile değiştirin. Gerçek fare/klavye UI akışları ayrıca manuel doğrulama gerektirir.
+Release için `windows-debug` yollarını `windows-release` ile değiştirin. Dialog kararları ve Play/Stop motor geçişleri otomatik test edilir; gerçek fare/klavye UI akışları ayrıca manuel doğrulama gerektirir.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 
 ## Bağımlılıkların sürümleri
 
-Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Güncel yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, miniaudio `0.11.26`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır.
+Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Güncel yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, toml++ `v3.4.0`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır.
 
 Linux ve macOS için CMake preset'leri veya desteklenen yapılandırmalar henüz sunulmamaktadır.

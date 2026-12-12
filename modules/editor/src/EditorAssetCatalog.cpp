@@ -1,10 +1,15 @@
 #include "EditorAssetCatalog.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <charconv>
 #include <cctype>
 #include <fstream>
+#include <iterator>
+#include <limits>
 #include <map>
+#include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -21,8 +26,15 @@ namespace Stratium::Editor::Detail {
     namespace {
 
         constexpr std::string_view CatalogHeader = "STRATIUM_ASSET_CATALOG 1";
+        constexpr std::string_view CatalogFormat = "stratium.asset_catalog";
         constexpr std::size_t MaximumCatalogEntries = 100000;
         constexpr std::uintmax_t MaximumCatalogBytes = 32u * 1024u * 1024u;
+        using Json = nlohmann::json;
+
+        bool IsJsonInteger(const Json& value)
+        {
+            return value.is_number_integer() || value.is_number_unsigned();
+        }
 
         AssetKind GetAssetKind(std::string_view path)
         {
@@ -47,6 +59,12 @@ namespace Stratium::Editor::Detail {
             }
             if (extension == ".lua") {
                 return AssetKind::LuaScript;
+            }
+            if (extension == ".wav" || extension == ".ogg") {
+                return AssetKind::Audio;
+            }
+            if (extension == ".json") {
+                return AssetKind::JsonData;
             }
             if (extension == ".stratium") {
                 return AssetKind::Scene;
@@ -127,6 +145,113 @@ namespace Stratium::Editor::Detail {
                    result.ptr == text.data() + text.size();
         }
 
+        bool ReadJsonCatalog(
+            std::string_view contents,
+            std::map<std::string, AssetCatalogEntry>& entries,
+            std::string& error)
+        {
+            Json document;
+            try {
+                document = Json::parse(contents);
+            } catch (const Json::parse_error& exception) {
+                error = std::string{"Invalid JSON asset catalog: "} +
+                        exception.what();
+                return false;
+            }
+            try {
+                if (!document.is_object() ||
+                    document.at("format") != std::string{CatalogFormat}) {
+                    error = "Asset catalog JSON format identifier is invalid.";
+                    return false;
+                }
+                const auto& version = document.at("version");
+                if (!IsJsonInteger(version) ||
+                    (version.is_number_unsigned()
+                         ? version.get<std::uint64_t>() != 1
+                         : version.get<std::int64_t>() != 1)) {
+                    error = "Unsupported asset catalog JSON version.";
+                    return false;
+                }
+                const auto& serialized_entries = document.at("entries");
+                if (!serialized_entries.is_array() ||
+                    serialized_entries.size() > MaximumCatalogEntries) {
+                    error = "Asset catalog entries must be an array within the supported limit.";
+                    return false;
+                }
+                for (std::size_t index = 0;
+                     index < serialized_entries.size(); ++index) {
+                    const auto& serialized_entry = serialized_entries[index];
+                    if (!serialized_entry.is_object()) {
+                        error = "Asset catalog entry " + std::to_string(index) +
+                                " must be an object.";
+                        return false;
+                    }
+                    AssetCatalogEntry entry;
+                    const auto& path = serialized_entry.at("path");
+                    if (!path.is_string()) {
+                        error = "Asset catalog entry path must be a string.";
+                        return false;
+                    }
+                    entry.relative_path = path.get<std::string>();
+                    if (!IsSafeRelativePath(entry.relative_path)) {
+                        error = "Asset catalog contains an unsafe relative path.";
+                        return false;
+                    }
+
+                    const auto& size = serialized_entry.at("size_bytes");
+                    if (size.is_number_unsigned()) {
+                        entry.size_bytes = size.get<std::uintmax_t>();
+                    } else if (size.is_number_integer()) {
+                        const auto signed_size = size.get<std::int64_t>();
+                        if (signed_size < 0) {
+                            error = "Asset catalog size cannot be negative.";
+                            return false;
+                        }
+                        entry.size_bytes =
+                            static_cast<std::uintmax_t>(signed_size);
+                    } else {
+                        error = "Asset catalog size must be a non-negative integer.";
+                        return false;
+                    }
+
+                    const auto& write_time =
+                        serialized_entry.at("last_write_time_ticks");
+                    if (!IsJsonInteger(write_time)) {
+                        error = "Asset catalog modification time must be an integer.";
+                        return false;
+                    }
+                    if (write_time.is_number_unsigned()) {
+                        const auto unsigned_time =
+                            write_time.get<std::uint64_t>();
+                        if (unsigned_time > static_cast<std::uint64_t>(
+                                std::numeric_limits<std::int64_t>::max())) {
+                            error = "Asset catalog modification time is out of range.";
+                            return false;
+                        }
+                        entry.last_write_time_ticks =
+                            static_cast<std::int64_t>(unsigned_time);
+                    } else {
+                        entry.last_write_time_ticks =
+                            write_time.get<std::int64_t>();
+                    }
+                    entry.asset_id = "assets/" + entry.relative_path;
+                    entry.kind = GetAssetKind(entry.relative_path);
+                    entry.change = AssetChange::Unchanged;
+                    if (!entries.emplace(
+                            entry.relative_path, std::move(entry)).second) {
+                        error = "Asset catalog contains a duplicate path.";
+                        return false;
+                    }
+                }
+                error.clear();
+                return true;
+            } catch (const Json::exception& exception) {
+                error = std::string{"Invalid asset catalog JSON structure: "} +
+                        exception.what();
+                return false;
+            }
+        }
+
         bool ReadCatalog(
             const std::filesystem::path& path,
             std::map<std::string, AssetCatalogEntry>& entries,
@@ -154,7 +279,25 @@ namespace Stratium::Editor::Detail {
                 return false;
             }
 
-            std::ifstream input(path, std::ios::binary);
+            std::ifstream file(path, std::ios::binary);
+            if (!file) {
+                error = "Could not open asset catalog.";
+                return false;
+            }
+            const std::string contents{
+                std::istreambuf_iterator<char>{file},
+                std::istreambuf_iterator<char>{}};
+            if (file.bad()) {
+                error = "Could not finish reading the asset catalog.";
+                return false;
+            }
+            const auto first_content = contents.find_first_not_of(" \t\n\r");
+            if (first_content != std::string::npos &&
+                contents[first_content] == '{') {
+                return ReadJsonCatalog(contents, entries, error);
+            }
+
+            std::istringstream input{contents};
             std::string line;
             if (!input || !std::getline(input, line) || line != CatalogHeader) {
                 error = "Asset catalog has an invalid or unsupported header.";
@@ -238,6 +381,28 @@ namespace Stratium::Editor::Detail {
 
             auto temporary_path = path;
             temporary_path += ".tmp";
+            Json document{
+                {"format", CatalogFormat},
+                {"version", 1},
+                {"entries", Json::array()}};
+            for (const auto& [relative_path, entry] : entries) {
+                document["entries"].push_back({
+                    {"path", relative_path},
+                    {"size_bytes", entry.size_bytes},
+                    {"last_write_time_ticks", entry.last_write_time_ticks}});
+            }
+            std::string serialized;
+            try {
+                serialized = document.dump(2) + '\n';
+            } catch (const Json::exception& exception) {
+                error = std::string{"Could not serialize asset catalog JSON: "} +
+                        exception.what();
+                return false;
+            }
+            if (serialized.size() > MaximumCatalogBytes) {
+                error = "Serialized asset catalog exceeds the 32 MiB safety limit.";
+                return false;
+            }
             {
                 std::ofstream output(
                     temporary_path, std::ios::binary | std::ios::trunc);
@@ -245,12 +410,9 @@ namespace Stratium::Editor::Detail {
                     error = "Could not create temporary asset catalog.";
                     return false;
                 }
-                output << CatalogHeader << '\n' << entries.size() << '\n';
-                for (const auto& [relative_path, entry] : entries) {
-                    output << EncodePath(relative_path) << '\t'
-                           << entry.size_bytes << '\t'
-                           << entry.last_write_time_ticks << '\n';
-                }
+                output.write(
+                    serialized.data(),
+                    static_cast<std::streamsize>(serialized.size()));
                 output.flush();
                 if (!output) {
                     error = "Could not write temporary asset catalog.";
@@ -449,6 +611,10 @@ namespace Stratium::Editor::Detail {
             return "glTF 2.0 binary model";
         case AssetKind::LuaScript:
             return "Lua script";
+        case AssetKind::Audio:
+            return "Audio (WAV/OGG Vorbis)";
+        case AssetKind::JsonData:
+            return "JSON data";
         case AssetKind::Scene:
             return "Scene";
         case AssetKind::Unsupported:

@@ -95,7 +95,7 @@ To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure com
 
 ## Running QC tests
 
-After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math/palette/asset catalog. Core scene tests also cover scene serialization/loading:
+After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math/palette/asset catalog. Core scene tests also cover JSON serialization, legacy scene migration, schema validation, and scene loading:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -110,19 +110,25 @@ Alternatively, run CTest directly:
 
 MinGW test targets copy required runtime DLLs next to their executables, so the compiler's DLL directory does not need to be added to the system `PATH`.
 
-Audio tests cover device-independent input validation and initialization/volume error paths. Actual audio playback on a device requires a separate manual runtime check.
+Audio tests verify WAV/OGG decoding and playback in no-device mode, volume/stop behavior, and malformed OGG errors. Actual audio output on a device requires a separate manual check.
 
-CTest Editor targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. GPU-dependent GLB upload/rollback, rebinding `BLEND` resources, importing the real `TrafficCone.glb`, scene reopen, alpha-blended frame rendering, and frame submission at supported MSAA levels are covered by a separate integration target that is not registered with CTest. Build and run it on a Vulkan-capable machine:
+To play a short test tone through the default Windows audio device:
+
+```powershell
+& .\out\build\windows-debug\modules\audio\StratiumEngine.Audio.Tests.exe --device-playback
+```
+
+CTest Editor targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. A separate Vulkan integration target, not registered with CTest, covers WAV/OGG preview play/stop, GPU GLB upload/rollback, rebinding `BLEND` resources, importing the real `TrafficCone.glb`, scene reopen, alpha-blended frame rendering, frame submission at supported MSAA levels, New/Load Scene save/discard/cancel decisions, and Play/Stop snapshot restoration. Build and run it on a Vulkan-capable machine:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
 ```
 
-Replace `windows-debug` with `windows-release` for Release. Real mouse/keyboard UI workflows still require separate manual verification.
+Replace `windows-debug` with `windows-release` for Release. Dialog decisions and Play/Stop engine transitions are automated; real mouse/keyboard UI workflows still require separate manual verification.
 
 ## Dependency versions
 
-Dependency versions are pinned in the root CMake configuration. The current setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, miniaudio `0.11.26`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision.
+Dependency versions are pinned in the root CMake configuration. The current setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, toml++ `v3.4.0`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision.
 
 CMake presets and supported configurations for Linux and macOS are not available yet.

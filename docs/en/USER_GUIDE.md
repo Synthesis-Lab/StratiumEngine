@@ -189,9 +189,11 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer v4 stores the asset path, tint, and Physics body settings, never GPU handles or simulation velocities; v1-v3 scenes remain loadable.
+Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer writes versioned JSON schema v1 and continues reading legacy text scenes v1-v5; runtime Physics velocities/handles and GPU handles are not persisted. The Asset Catalog also stores JSON metadata, and the Content Browser recognizes `.json` project files as JSON data.
 
 In the editor, select a PNG under `assets` in the Content Browser and click **Create Sprite from Selected PNG**. The editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. Support is currently limited to PNG and static sprites; sprite sheets/animation, batching, and importers for other image formats are not available.
+
+The Content Browser recognizes WAV and OGG Vorbis files as audio assets. The Asset Inspector's **Play Audio Preview** and **Stop Audio Preview** controls use the Engine Audio module and expose preview volume. The preview sound is released when stopped, another asset is selected, or the Editor shuts down.
 
 If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
@@ -317,11 +319,27 @@ Absolute paths, `..` components, and symlinks resolving outside the root are rej
 
 `Write(relative_path, content)` atomically persists an asset under the root, rejects invalid or escaping paths, and refreshes cached contents for that path without invalidating existing handles. This API persists file-based asset contents, not serialized ECS/Renderer objects.
 
-`SceneSerializer` v4 stores names, local Transform values, parent links, visibility/layer settings, stable `asset_id` references, 2D sprite paths/tints, and 2D/3D Physics collider, motion, and material settings. Runtime handles and Physics velocities are not persisted; Physics bodies are recreated from the saved Transform when a Physics world is attached. Physics bodies must be hierarchy roots. v1-v3 files remain readable. Custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
+`SceneSerializer` v5 stores names, local Transform values, parent links, visibility/layer settings, stable `asset_id` references, 2D sprite paths/tints, 2D/3D Physics settings, and Lua Script asset IDs/enabled states. Runtime handles and Physics velocities are not persisted; Physics bodies are recreated from the saved Transform when a Physics world is attached. Physics bodies must be hierarchy roots. v1-v4 files remain readable. Custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
+
+For general game data, `JsonDataSerializer` stores an arbitrary payload in a JSON envelope with the `stratium.data` format identifier and schema version 1. The payload may be an object, array, or scalar. Malformed documents and unsupported versions fail deserialization without modifying the existing output value:
+
+```cpp
+nlohmann::json data{{"level", 3}, {"unlocked", nlohmann::json::array({"forest"})}};
+std::string document;
+std::string error;
+if (!Stratium::JsonDataSerializer::Serialize(data, document, error)) {
+    // Report the serialization error.
+}
+
+nlohmann::json loaded;
+if (!Stratium::JsonDataSerializer::Deserialize(document, loaded, error)) {
+    // Report the parse or schema validation error.
+}
+```
 
 ## 11. Lua scripting
 
-`ScriptEngine` runs the selected Lua runtime through sol2. The current World API exposed to Lua is limited to creating/destroying entities and reading/writing local Transform position:
+`ScriptEngine` runs the selected Lua runtime through sol2. The console and entity Lua Script components share an allowlisted API:
 
 ```cpp
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
@@ -332,14 +350,33 @@ if (!scripts.Initialize(engine.GetWorld())) {
 }
 
 if (!scripts.Execute(R"(
-    local entity = Stratium.create_entity()
-    Stratium.set_position(entity, 1.0, 2.0, 3.0)
+    local Stratium = require("stratium")
+    local entity = Stratium.Entity.create("Example")
+    Stratium.Transform.set_position(
+        entity, Stratium.Math.vec3(1.0, 2.0, 3.0))
 )", "startup")) {
     // GetLastError() includes the Lua error and chunk name.
 }
 ```
 
-`ExecuteFile(path)` runs a file provided by the host. By default, the base, math, string, and table libraries are opened; `io`, `os`, `debug`, `package`, `dofile`, and `loadfile` are not exposed. The coroutine library is optional through `ScriptConfig`. This restriction is not a security sandbox; only run trusted scripts. The bound `World` must outlive the `ScriptEngine`.
+In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene v5. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`.
+
+Recommended script template:
+
+```lua
+local Stratium = require("stratium")
+
+function on_start(self)
+end
+
+function on_tick(self, dt)
+end
+
+function on_update(self, dt)
+end
+```
+
+`Stratium.Entity`, `Stratium.Transform`, and `Stratium.Math` expose entity creation/destruction, local Transform position access, and `Vec3` construction. `require` only allows `stratium`, `stratium.entity`, `stratium.transform`, and `stratium.math`. Script loading and each callback have a 200,000 Lua instruction budget; script files are limited to 1 MiB. LuaJIT FFI, `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, and dynamic `load` are unavailable. These restrictions and the instruction budget are not a security boundary or memory quota; run trusted scripts only. The bound `World` must outlive the `ScriptEngine`.
 
 `STRATIUM_LUA_BACKEND` accepts `AUTO`, `LUAJIT`, or `LUA54`. `AUTO` selects LuaJIT 2.1 when the required MinGW tools and POSIX shell are available, and Lua 5.4.8 otherwise. LuaJIT currently requires MinGW and `lua51.dll` beside the application. See [Building and testing](BUILDING.md).
 

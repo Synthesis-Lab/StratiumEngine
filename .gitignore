@@ -1,5 +1,5 @@
 ### StratiumEngine .gitignore (C++/CMake/Ninja/VS/CLion/VSCode)
-# Build ve IDE dosyaları
+# Build artifacts and intermediate files
 build/
 out/
 cmake-build-*/
@@ -27,11 +27,10 @@ install_manifest.txt
 # CLion
 .idea/
 
-# VSCode
+# Visual Studio Code
 .vscode/
 
-# Genel derleme ve geçici dosyalar
-*.obj
+# General binary and temporary files
 *.o
 *.so
 *.dll
@@ -78,27 +77,32 @@ __pycache__/
 *.glb
 *.gltf
 *.fbx
+*.obj
+*.ogg
+*.wav
+*.mp3
+*.flac
 
-# Test ve coverage
+# Test and coverage files
 coverage*
 *.gcda
 *.gcno
 *.gcov
 
-# Paket yöneticileri
+# Package managers
 node_modules/
 *.nupkg
 *.snupkg
 
-# Diğer
+# Other temporary files
 ~$*
 *~
 *.orig
 
-# GitHub yapılandırmaları
+# GitHub configuration files
 .github/
 
-# StratiumEngine özel dosyalar
+# Stratium Engine specific files
 !resources/StratiumIcon.png
 !resources/StratiumIcon.ico
 !resources/StratiumReadme.png
@@ -107,5 +111,5 @@ node_modules/
 .stratium/
 imgui.ini
 
-# Game assets
+# Game assets remain local project content and are not committed with the engine.
 assets/

@@ -19,7 +19,7 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **Editor workflow:** device-theme following and edit-scene snapshot/restore when entering and stopping Play mode.
 - **Editor content workflows:** scene/asset persistence, unsaved-change protection, PNG Asset Inspector and 2D sprite drag-and-drop, plus external VS Code integration.
 - **Initial glTF 2.0 workflow:** static triangle mesh import from `.glb`, node transforms, embedded PNG base-color textures, `MASK` cutoff and basic `BLEND` alpha blending, 3D viewport placement, and asset-ID-based GPU resource resolution after reopening a scene. This is not full glTF material/animation support.
-- **Scene/Physics persistence:** SceneSerializer v4 stores sprite and 2D/3D Physics settings; v1-v3 files remain readable. Runtime Physics velocities and GPU handles are not persisted.
+- **Scene/Physics persistence:** SceneSerializer v5 stores sprite, 2D/3D Physics, and Lua Script asset settings; v1-v4 files remain readable. Runtime Physics velocities and GPU handles are not persisted.
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
 
@@ -36,7 +36,8 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - Add undo/redo, keyboard shortcuts, and clear error/rollback behavior for content and scene operations.
 - Move beyond center-point viewport selection; improve placement with 3D raycast/hit testing.
 - Define and measure requirements for an asset metadata/GUID catalog, import pipeline, and hot reload before implementing.
-- Expand regression/automation coverage for DPI/resize, GPU resource ownership, and scene save/load.
+- Completed: Vulkan Editor integration tests cover save/discard/cancel decisions for New/Load Scene and restore the edit-scene snapshot, dirty state, and 2D/3D scene mode across Play/Stop. Real GUI mouse/keyboard automation still requires manual verification.
+- Expand remaining regression/automation coverage for DPI/resize, GPU resource ownership, and scene save/load error paths.
 
 ### 3. 2D rendering and performance
 
@@ -45,11 +46,14 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 4. Prepare Lua scripting for game development
 
-- Add script component/instance lifecycle and controlled World integration.
-- Add game callbacks such as `OnCreate`, `OnUpdate`, and `OnDestroy`.
-- Design safe/deferred handling of structural ECS changes requested by scripts.
-- Define and test the supported common script API across LuaJIT and Lua 5.4.
-- Measure memory usage, error reporting, and script execution budgets before addressing them.
+- **Completed:** SceneSerializer v5 stores `LuaScriptComponent` asset IDs and enabled state; v1-v4 scenes remain compatible.
+- **Completed:** Separate Lua environments per entity with `on_start(self)`, fixed-step `on_tick(self, dt)`, per-frame `on_update(self, dt)`, and `on_destroy(self)` callbacks.
+- **Completed:** `require("stratium")` exposes Entity, Transform, and Math modules through an allowlist. LuaJIT FFI and file/system/debug access are disabled; vectors use `glm::vec3` userdata.
+- **Completed:** The Inspector attaches/enables scripts, and file changes hot-reload during Play. Optional `on_save`/`on_reload` callbacks migrate state.
+- **Completed:** Each load/callback has a 200,000-instruction budget; a failing instance is disabled without stopping other entity scripts. Script assets are limited to 1 MiB.
+- **Completed:** Lifecycle, hot reload, and entity destruction during callbacks are tested with both LuaJIT and Lua 5.4 backends.
+- `DeferredCommands` batches structural work outside Registry iteration; commands enqueued during a batch run on the next flush. The current script API calls World operations outside Registry iteration; defer/rollback semantics must be designed as the structural API expands.
+- Remaining: add allocator-based memory quotas and design broader Input/Physics/Audio APIs. The instruction budget is not a security sandbox.
 
 ### 5. ECS persistence and engine/platform scope
 
@@ -61,11 +65,11 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ## Alpha editor and content goals
 
-These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases; they are not implemented features yet. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
+These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases. Audio and JSON integration are complete; the other items are not implemented yet. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
 
-- **Audio:** Integrate the Audio module into the Editor; recognize, preview/play, and stop WAV and OGG Vorbis assets. Test asset lifetimes, channel/volume controls, and malformed-file behavior.
-- **JSON data:** Use JSON for scenes, game data, and asset metadata. Define schema versions, validation, actionable error locations/messages, and backward-compatible scene reading or an explicit migration policy.
-- **TOML configuration:** Store project and Editor configuration separately from JSON data; validate defaults, malformed-file behavior, and atomic saves.
+- **Audio — complete:** The Editor recognizes WAV and OGG Vorbis assets and provides preview play/stop and volume controls in the Asset Inspector. Audio tests cover WAV/OGG decoding and playback, volume, stopping, and malformed OGG errors; the Editor GPU integration test verifies preview/stop.
+- **JSON data — complete:** SceneSerializer and Asset Catalog use versioned JSON while retaining legacy scene/catalog compatibility and migration. `JsonDataSerializer` serializes and deserializes arbitrary game-data payloads in a `stratium.data` v1 envelope; it rejects unknown versions and malformed/missing fields without modifying the output on failure.
+- **TOML configuration — complete:** The project startup scene is stored in `.stratium/project.toml`, and Editor theme/MSAA preferences in `editor.toml` under the user preferences directory. Both documents have format/version fields; missing files use defaults and malformed/unsupported files report errors. Legacy `.ini` settings remain readable, Editor preferences migrate to TOML, and new writes are atomic. Dear ImGui's layout file remains `layout.ini`.
 - **TrueType fonts:** Load TTF fonts for the Editor UI; verify source errors, reload/cleanup, and DPI scaling.
 - **3D models:** Add OBJ import alongside existing glTF 2.0/GLB support. Initial scope is static meshes; define supported geometry, normals/UVs, OBJ/MTL material limits, and malformed-file behavior.
 - **2D images/textures:** Add JPEG/JPG and KTX2 alongside existing PNG support. Define supported GPU formats and KTX2 transcode/fallback behavior; verify memory/resource cleanup and Content Browser preview.
@@ -74,7 +78,7 @@ These goals were added to the alpha scope after the current GLB/PBR and editor-w
 
 ## Longer-term areas to evaluate
 
-- Lua script hot reload and editor debugging tools.
+- Breakpoint/debugger integration and script runtime memory measurement/quotas.
 - A more complete asset import/build pipeline and project format.
 - Systems and rendering performance at high entity counts for strategy games.
 - Linux and macOS support; research Vulkan/MoltenVK for the macOS graphics path.

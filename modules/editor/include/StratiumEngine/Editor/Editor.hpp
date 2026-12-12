@@ -51,8 +51,11 @@ namespace Stratium::Editor {
         ~Editor();
 
         bool Initialize();
+        void Shutdown();
         void Draw();
         void ProcessPendingResources();
+        void FixedUpdateScripts(float delta_seconds);
+        void UpdateScripts(float delta_seconds);
 
         const Graphics::Viewport& GetSceneViewport() const noexcept;
         const glm::mat4& GetViewProjection() const noexcept;
@@ -78,10 +81,16 @@ namespace Stratium::Editor {
         void RefreshSystemTheme();
         bool StartPlaySession();
         bool StopPlaySession();
+        bool ConfirmNewScene(bool save_current_scene);
+        bool ConfirmLoadScene(bool save_current_scene);
+        void CancelNewSceneConfirmation();
+        void CancelLoadSceneConfirmation();
         bool OpenInVSCode(const std::filesystem::path& path);
         void DuplicateSelectedEntity();
         void CreateLuaScriptAsset();
         void RunSelectedLuaAsset();
+        bool PlaySelectedAudioPreview();
+        bool StopAudioPreview();
         void CreateSpriteFromSelectedAsset();
         void QueueSpriteFromAsset(
             std::string asset_path, const glm::vec3& placement_position);
@@ -136,8 +145,12 @@ namespace Stratium::Editor {
         Engine& m_engine;
         std::filesystem::path m_preferences_directory;
         std::filesystem::path m_project_root;
+        std::filesystem::path m_asset_root;
         std::filesystem::path m_asset_directory;
         std::filesystem::path m_selected_asset_path;
+        std::string m_audio_preview_path;
+        Audio::SoundHandle m_audio_preview_sound;
+        float m_audio_preview_volume = 1.0f;
         std::string m_pending_sprite_asset_path;
         std::string m_pending_gltf_asset_path;
         glm::vec3 m_pending_gltf_position{0.0f};

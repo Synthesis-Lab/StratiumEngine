@@ -189,9 +189,11 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture ve PNG yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler; texture'sız mesh'ler beyaz fallback texture ile çizilir. `MeshRender2D` içindeki `TextureHandle` GPU kaynağını, `texture_asset_id` ise yeniden yükleme ve kalıcılık için assets köküne göreli yolu taşır. SceneSerializer v4 asset yolunu, tint'i ve Physics body ayarlarını kaydeder, GPU handle'larını ve simülasyon hızlarını kaydetmez; v1-v3 sahneleri de yüklenebilir.
+2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture ve PNG yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler; texture'sız mesh'ler beyaz fallback texture ile çizilir. `MeshRender2D` içindeki `TextureHandle` GPU kaynağını, `texture_asset_id` ise yeniden yükleme ve kalıcılık için assets köküne göreli yolu taşır. SceneSerializer sahneleri sürümlü JSON şema v1 biçiminde yazar ve legacy metin v1-v5 dosyalarını okumayı sürdürür; Physics runtime handle/hızları ve GPU handle'ları kaydedilmez. Asset Catalog da JSON metadata saklar; Content Browser `.json` proje dosyalarını JSON data olarak tanır.
 
 Editörde Content Browser'dan `assets` altındaki bir PNG'yi seçip **Create Sprite from Selected PNG** düğmesine basın. Texture `AssetManager` üzerinden yüklenir, GPU kaynağı editör boyunca önbelleğe alınır ve yeni 2D Quad'a atanır. Inspector'dan layer ve tint düzenlenebilir. Destek şu an PNG ve temel statik sprite çizimiyle sınırlıdır; sprite sheet/animasyon, batching ve diğer görsel formatları için importer yoktur.
+
+Content Browser WAV ve OGG Vorbis dosyalarını audio asset'i olarak tanır. Asset Inspector'daki **Play Audio Preview** ve **Stop Audio Preview** kontrolleri motorun Audio modülünü kullanır; preview volume ayarlanabilir. Preview sesi durdurulduğunda, başka asset seçildiğinde veya Editor kapatıldığında serbest bırakılır.
 
 Shader'lar için `glslc` kullanılabiliyorsa GLSL, build sırasında SPIR-V'e çevrilir; değilse repodaki önceden derlenmiş shader'lar kullanılır. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 
@@ -317,11 +319,27 @@ Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedil
 
 `Write(relative_path, content)` varlığı assets root altına atomik olarak kaydeder; geçersiz/root dışına çıkan yollar reddedilir ve daha önce cache'e alınmış aynı varlığın içeriği mevcut handle'lar korunarak yenilenir. Bu API, AssetManager'ın serialize edilmiş ECS/Renderer nesnelerini değil dosya tabanlı asset içeriğini kalıcılaştırır.
 
-`SceneSerializer` v4 entity adlarını, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını, kararlı `asset_id` referanslarını, 2D sprite yolu/tint'ini ve 2D/3D Physics collider/motion/malzeme ayarlarını kaydeder. Runtime handle'ları ve Physics hızları process-local/çalışma zamanı verileridir, saklanmaz; yükleme body'leri Transform'dan yeniden oluşturur. Physics body'leri Transform hiyerarşisinin kökünde olmalıdır. Her entity Transform taşımalıdır; v1-v3 dosyaları okunabilir. Özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
+`SceneSerializer` v5 entity adlarını, local Transform değerlerini, parent bağlantılarını, görünürlük/layer ayarlarını, kararlı `asset_id` referanslarını, 2D sprite yolu/tint'ini, 2D/3D Physics ayarlarını ve Lua Script asset ID/enabled durumunu kaydeder. Runtime handle'ları ve Physics hızları process-local/çalışma zamanı verileridir, saklanmaz; yükleme body'leri Transform'dan yeniden oluşturur. Physics body'leri Transform hiyerarşisinin kökünde olmalıdır. Her entity Transform taşımalıdır; v1-v4 dosyaları okunabilir. Özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
+
+Genel oyun verileri için `JsonDataSerializer`, kullanıcı payload'ını `stratium.data` formatı ve şema sürümü v1 içeren bir JSON envelope'ında saklar. JSON payload'ı obje, dizi veya skaler değer olabilir; hatalı belge ya da desteklenmeyen sürüm deserialize hatası verir ve mevcut hedef JSON değerini değiştirmez:
+
+```cpp
+nlohmann::json data{{"level", 3}, {"unlocked", nlohmann::json::array({"forest"})}};
+std::string document;
+std::string error;
+if (!Stratium::JsonDataSerializer::Serialize(data, document, error)) {
+    // Report the serialization error.
+}
+
+nlohmann::json loaded;
+if (!Stratium::JsonDataSerializer::Deserialize(document, loaded, error)) {
+    // Report the parse or schema validation error.
+}
+```
 
 ## 11. Lua scripting
 
-`ScriptEngine`, sol2 ile seçilen Lua runtime'ını çalıştırır. Şu an Lua'ya açılan World API'si entity oluşturma/silme ve Transform local position okuma/yazma ile sınırlıdır:
+`ScriptEngine`, sol2 ile seçilen Lua runtime'ını çalıştırır. Console ve entity başına Lua Script component'leri aynı allowlist tabanlı API'yi kullanır:
 
 ```cpp
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
@@ -332,14 +350,33 @@ if (!scripts.Initialize(engine.GetWorld())) {
 }
 
 if (!scripts.Execute(R"(
-    local entity = Stratium.create_entity()
-    Stratium.set_position(entity, 1.0, 2.0, 3.0)
+    local Stratium = require("stratium")
+    local entity = Stratium.Entity.create("Example")
+    Stratium.Transform.set_position(
+        entity, Stratium.Math.vec3(1.0, 2.0, 3.0))
 )", "startup")) {
     // scripts.GetLastError() Lua hatasını ve chunk adını içerir.
 }
 ```
 
-`ExecuteFile(path)` host tarafından verilen dosyayı çalıştırır. Varsayılan olarak base, math, string ve table kütüphaneleri açılır; `io`, `os`, `debug`, `package`, `dofile` ve `loadfile` açılmaz. Coroutine kütüphanesi `ScriptConfig` ile isteğe bağlıdır. Bu kısıtlama güvenlik sandbox'ı değildir; yalnızca güvenilen script'leri çalıştırın. `ScriptEngine` kapatılmadan önce bağlı `World` yaşamaya devam etmelidir.
+Editor Inspector'da seçili `.lua` asset'ini entity'ye ekleyin; `Enabled` durumu ve asset referansı sahne v5'e kaydedilir. Play başladığında her entity için ayrı global ortam oluşturulur. `on_start(self)` bir kez, `on_tick(self, dt)` sabit simülasyon adımında, `on_update(self, dt)` her frame ve `on_destroy(self)` instance kapanırken çağrılır. Script dosyası değiştiğinde Play sırasında hot reload uygulanır. State taşımak için isteğe bağlı `on_save(self)` bir tablo döndürür; yeni ortam `on_reload(self, state)` tanımlayabilir. Bu callback yoksa yeni script `on_start` ile başlatılır.
+
+Önerilen script iskeleti:
+
+```lua
+local Stratium = require("stratium")
+
+function on_start(self)
+end
+
+function on_tick(self, dt)
+end
+
+function on_update(self, dt)
+end
+```
+
+`Stratium.Entity`, `Stratium.Transform` ve `Stratium.Math` alt tabloları entity oluşturma/silme, Transform position okuma/yazma ve `Vec3` üretimini sağlar. `require` yalnızca `stratium`, `stratium.entity`, `stratium.transform` ve `stratium.math` modüllerine izin verir. Her callback ve script yükleme 200.000 Lua instruction bütçesine, script dosyaları 1 MiB boyut sınırına tabidir. LuaJIT FFI, `io`, `os`, `debug`, `package`, `dofile`, `loadfile` ve dinamik `load` açılmaz; ancak instruction sınırı ve kısıtlı API, kötü niyetli kod için güvenlik sınırı veya bellek kotası değildir. Yalnızca güvenilen script'leri çalıştırın. `ScriptEngine` kapatılmadan önce bağlı `World` yaşamaya devam etmelidir.
 
 `STRATIUM_LUA_BACKEND` değeri `AUTO`, `LUAJIT` veya `LUA54` olabilir. `AUTO`, gerekli MinGW araçları ve POSIX shell bulunduğunda LuaJIT 2.1'i, aksi halde Lua 5.4.8'i seçer. LuaJIT şu an MinGW ile sınırlıdır ve uygulamanın yanında `lua51.dll` gerektirir. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 

@@ -1,6 +1,7 @@
 add_library(StratiumEngine.Editor.UI STATIC
     src/Editor.cpp
     src/EditorAssetCatalog.cpp
+    src/EditorConfig.cpp
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
     src/GltfImport.cpp
@@ -21,7 +22,8 @@ target_compile_definitions(StratiumEngine.Editor.UI PRIVATE
 )
 target_link_libraries(StratiumEngine.Editor.UI
     PUBLIC Stratium::Core Stratium::Scripting
-    PRIVATE StratiumDearImGui
+    PRIVATE StratiumDearImGui nlohmann_json::nlohmann_json
+            tomlplusplus::tomlplusplus
 )
 
 set(STRATIUM_EDITOR_ICON_ICO_PATH
@@ -142,8 +144,25 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     )
     target_compile_features(StratiumEngine.Editor.AssetCatalog.Tests PRIVATE cxx_std_20)
+    target_link_libraries(
+        StratiumEngine.Editor.AssetCatalog.Tests PRIVATE nlohmann_json::nlohmann_json)
     add_test(
         NAME StratiumEngine.Editor.AssetCatalog.Tests
         COMMAND StratiumEngine.Editor.AssetCatalog.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Config.Tests
+        tests/EditorConfigTests.cpp
+        src/EditorConfig.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Config.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Config.Tests PRIVATE cxx_std_20)
+    target_link_libraries(
+        StratiumEngine.Editor.Config.Tests PRIVATE tomlplusplus::tomlplusplus)
+    add_test(
+        NAME StratiumEngine.Editor.Config.Tests
+        COMMAND StratiumEngine.Editor.Config.Tests
     )
 endif()

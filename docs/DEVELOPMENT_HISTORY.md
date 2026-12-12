@@ -128,6 +128,29 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - GLB importer'ı glTF normallerini node dönüşümleriyle dönüştürür, eksik normalleri üçgen geometrisinden üretir ve metallic/roughness faktörlerini saklar. Renderer normal matrisi, kamera verisi ve sabit yönlü ışıkla temel Cook-Torrance/GGX shading uygular. Normal-map ve metallic-roughness texture'ları açık hata verir; skinning/animasyon ve dış URI buffer'ları desteklenmez. cgltf lisansı `docs/THIRD_PARTY_NOTICES.md` içinde kayıtlıdır.
 - Content Browser proje sahnelerini ve asset'leri listeler, Lua dosyası oluşturup çalıştırır ve harici VS Code entegrasyonu sağlar; gömülü kod editörü yoktur. Windows Editor ikon/markalama varlıkları ayrıca yapılandırılmıştır.
 
+#### 13. Lua Script component yaşam döngüsü
+
+- Core `LuaScriptComponent`, `assets/.../*.lua` asset ID'si ve enabled durumunu taşır. SceneSerializer v5 bu veriyi saklar; v1-v4 uyumluluğu korunur ve hatalı/path-traversal referansları mevcut World değiştirilmeden reddedilir.
+- Scripting runtime entity başına ayrı Lua environment kurar. `require("stratium")` Entity, Transform ve Math alt modüllerini allowlist ile verir; `Vec3` GLM userdata olarak aktarılır. LuaJIT FFI, `io`, `os`, `debug`, `package`, `load` ve dosya yükleyiciler kapalıdır.
+- `on_start(self)`, fixed-step `on_tick(self, dt)`, frame `on_update(self, dt)` ve `on_destroy(self)` callback'leri Play/Stop'a bağlandı. `on_save`/`on_reload` dosya değişiminde isteğe bağlı state migration sağlar; dosyalar 250 ms aralıkla timestamp/boyut kontrolüyle izlenir.
+- Her yükleme/callback 200.000 Lua instruction ile sınırlıdır; hata alan instance devre dışı kalırken diğer script'ler sürer. Lua asset boyutu en fazla 1 MiB'dir. Bu sınırlar güvenilmeyen Lua için güvenlik sandbox'ı değildir ve heap bellek kotası uygulanmamıştır.
+- Inspector seçili Lua asset'ini entity'ye ekleyip etkinleştirebilir ve Play sırasında instance hata durumunu gösterir. Editor Engine fixed/update callback'leri script lifecycle'a bağlanır.
+- LuaJIT ve Lua 5.4 testleri entity environment izolasyonu, callback sırası, state taşıyan hot reload, `on_destroy`, API allowlist'i ve sonsuz döngü instruction bütçesini doğrular.
+- `on_save`, `on_reload` ve reload sonrası `on_start` callback'leri sırasında entity'nin kendisini silmesi ertelenir; callback tamamlanınca güvenli biçimde uygulanır. Bu yollar LuaJIT ve Lua 5.4 testlerine eklendi.
+
+#### 14. JSON sahne ve asset metadata'sı
+
+- SceneSerializer artık `stratium.scene` JSON şema v1 yazıyor; JSON syntax/alan doğrulaması hata konumlarıyla raporlanıyor ve başarısız yükleme mevcut World'ü koruyor. Eski `STRATIUM_SCENE` text v1-v5 dosyaları okunmaya devam ediyor.
+- `.stratium/asset_catalog.v1` sürümlü `stratium.asset_catalog` JSON biçiminde yazılıyor; eski metin kataloğu ilk başarılı taramada JSON'a taşınıyor. `.json` uzantılı proje asset'leri Content Browser'da JSON data olarak tanınıyor.
+- `JsonDataSerializer`, serbest biçimli oyun verisini `stratium.data` v1 envelope'ı içinde taşıyan genel API'yi sağlar. JSON syntax/format/sürüm/payload doğrulaması yapılır; başarısız parse mevcut hedef veriyi korur.
+- Scene, genel data ve Asset Catalog testleri JSON round-trip/validation, legacy migration, deterministik metadata ve hatalı giriş davranışlarını kapsar. Yeni API ile Debug ve Release tam build/CTest doğrulaması **17/17** geçti.
+
+#### 15. TOML proje ve Editor ayarları
+
+- Proje başlangıç sahnesi `.stratium/project.toml` içinde, kullanıcı tema/MSAA tercihleri `editor.toml` içinde sürümlü `stratium.project` ve `stratium.editor` belgeleri olarak saklanır. Eksik ayarlarda varsayılanlar kullanılır; hatalı TOML, format, sürüm veya alanlar açıkça reddedilir ve mevcut ayar nesnesi kısmen değiştirilmez.
+- Eski `.stratium/project.ini`, `theme.ini` ve `msaa.ini` dosyaları okunabilir; eski Editor tercihleri tek TOML dosyasına taşınır. Yeni dosya yazımları aynı dizindeki geçici dosya ve atomik replace kullanır; Dear ImGui yerleşim dosyası `layout.ini` olarak kalır.
+- TOML desteği için toml++ v3.4.0 sabitlendi. Varsayılan, round-trip, eski ayar migration'ı, unsupported version, bozuk TOML, geçersiz değer ve başarısız save davranışları Editor Config testlerine eklendi. Debug/Release tam build ve CTest **18/18** geçti.
+
 ### Build ve test geçmişi
 
 - Windows Debug ve Release yapılandırmalarında, modül ilerlemeleri sırasında build ve CTest tekrar tekrar çalıştırıldı.
@@ -137,6 +160,10 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - GLB GPU yaşam döngüsü entegrasyon hedefi Debug ve Release'te derlenip Vulkan üzerinde çalıştırıldı. Test, kısmi GPU import hatasında mesh/texture rollback ve AssetManager referansının bırakılmasını, gerçek `TrafficCone.glb` import'unu, scene serialize/deserialize sonrası kaynakların yeniden kurulmasını ve textured mesh frame submit'ini doğrular. Test pencere/GPU gerektirdiği için CTest'e dahil değildir; `docs/BUILDING.md` içinde manuel komutları belgelenmiştir. Her iki yapılandırmada CTest **16/16** geçti.
 - GLB `BLEND` dilimi: importer alpha modunu ve base alpha değerini korur; 3D renderer ayrı alpha blend/depth-write kapalı pipeline kullanır; Engine opak çizimleri önce, transparan mesh'leri kamera clip derinliğine göre geriden öne gönderir. GPU entegrasyon testi blend modunun scene reopen sonrasında korunmasını ve desteklenen 1x/2x/4x/8x örnek seviyelerinde frame sunumunu doğrular. Debug/Release CTest **16/16**, GPU integration testleri ve 120-frame Editor Vulkan smoke testleri geçti. Üçgen/mesh-içi transparency sorting sınırlı kalır.
 - GLB normal/PBR dilimi: importer glTF normallerini okur veya geometriden üretir, metallic/roughness faktörlerini korur; Renderer normal matrisi ve kamera bilgisini shader'a aktarır; temel sabit yönlü GGX/Cook-Torrance shading uygulanır. Normal-map ve metallic-roughness texture'ları açıkça reddedilir. Debug/Release parser ve GPU integration testleri, Editor Vulkan smoke testleri ve checked-in SPIR-V fallback doğrulandı.
+- Editor entegrasyon regresyonu dilimi: Vulkan test hedefi yeni sahne ve sahne yükleme için kaydet/at/iptal kararlarını; Play/Stop sırasında edit World snapshot'ı, dirty durumu ve scene mode geri yüklemesini doğrular. Debug/Release entegrasyon testi ve CTest **16/16** geçti. Fare/klavye ile gerçek ImGui etkileşimi otomatikleştirilmedi.
+- ECS deferred işlemleri: `DeferredCommands` iterasyon sırasında güvenli biçimde komut kuyruğa alır ve Registry iterasyonu bittikten sonra batch olarak uygular. Flush sırasında eklenen komutlar sonraki batch'te kalır; iteration sırasında Flush ve reentrant Flush reddedilir. Komut hataları yukarı taşınır ve kalan komutlar kuyrukta korunur; daha önce uygulanmış işlemler rollback edilmez. ECS testleri bu davranışları kapsar.
+- Lua component lifecycle aşaması tamamlandı: Debug/Release LuaJIT ve Debug Lua 5.4 yapılandırmalarında build ve CTest **16/16** geçti. İki Lua backend'inde script'in kendi entity'sini `on_save` veya `on_reload` içinde silmesi güvenli biçimde sınanıyor; Debug Vulkan GLB entegrasyon hedefi ve 120-frame Editor smoke testi de geçti.
+- Alpha Audio ve JSON hedefleri tamamlandı; TOML proje/Editor ayarları aşaması da tamamlandı. Kalan alpha içerik işleri TTF, OBJ, JPEG ve KTX2 desteğidir.
 - `git diff --check` ve dokümantasyon içi yerel Markdown link kontrolü son değişikliklerde temiz geçti.
 - Render penceresi smoke test komutları [Derleme ve test](BUILDING.md) içinde; API örnekleri [Kullanım kılavuzu](USER_GUIDE.md) içinde bulunur.
 
@@ -144,7 +171,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Önerilen yakın işler: kaydedilmemiş değişiklik onayı ve Play/Stop akışları için Editör entegrasyon regresyonlarını genişletmek; ardından güvenli deferred ECS değişiklikleri üzerine Lua script component yaşam döngüsünü geliştirmek. Alpha format hedefleri için Audio, JSON, TOML, TTF, OBJ ve JPEG/KTX2 işleri de plana eklenmiştir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Önerilen yakın işler: allocator tabanlı bellek kotası, debugger araçları ve daha kapsamlı Input/Physics/Audio API'lerini değerlendirmek. Alpha format hedeflerinden Audio, JSON ve TOML tamamlandı; TTF, OBJ ve JPEG/KTX2 sıradadır. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -283,6 +310,16 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - The importer reads transformed glTF normals or generates geometric normals, and preserves metallic/roughness factors. The Renderer passes a normal matrix and camera position to a basic Cook-Torrance/GGX shader with a fixed directional light. Normal-map and metallic-roughness textures are explicitly rejected; skinning/animation and external URI buffers are unsupported. cgltf licensing is recorded in `docs/THIRD_PARTY_NOTICES.md`.
 - The Content Browser lists project scenes/assets, creates and runs Lua files, and integrates with external VS Code; there is no embedded code editor. Windows Editor icon/branding assets are also configured.
 
+#### 13. Lua Script component lifecycle
+
+- Core `LuaScriptComponent` stores an `assets/.../*.lua` asset ID and enabled state. SceneSerializer v5 persists it, keeps v1-v4 compatibility, and rejects invalid/traversal paths without replacing the active World.
+- The Scripting runtime creates a separate Lua environment per entity. `require("stratium")` exposes allowlisted Entity, Transform, and Math modules; `Vec3` is passed as GLM userdata. LuaJIT FFI, `io`, `os`, `debug`, `package`, `load`, and file loaders are disabled.
+- `on_start(self)`, fixed-step `on_tick(self, dt)`, per-frame `on_update(self, dt)`, and `on_destroy(self)` are integrated with Play/Stop. Optional `on_save`/`on_reload` migrate state during hot reload; script timestamps/sizes are polled every 250 ms.
+- Each script load/callback has a 200,000-instruction budget; a failing instance is disabled without stopping other scripts. Lua assets are limited to 1 MiB. These limits are not a security sandbox for untrusted scripts, and no Lua heap quota is enforced.
+- The Inspector attaches the selected Lua asset, edits its enabled state, and displays runtime errors during Play. Editor Engine fixed/update callbacks drive the script lifecycle.
+- LuaJIT and Lua 5.4 tests cover per-entity environment isolation, callback order, state-preserving hot reload, `on_destroy`, the module allowlist, and runaway-loop instruction limits.
+- Deletion of an entity from its own `on_save`, `on_reload`, or reload-time `on_start` callback is deferred until that callback returns. Tests cover self-destruction during `on_save` and `on_reload` on both Lua backends.
+
 ### Build and test history
 
 - Windows Debug and Release builds/CTest were run repeatedly as modules were implemented.
@@ -292,6 +329,9 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - The GLB GPU lifecycle integration target built and ran on Vulkan in Debug and Release. It verifies rollback of partial mesh/texture uploads and release of the AssetManager reference after import failure, imports the real `TrafficCone.glb`, rebuilds GPU resources after scene serialization/deserialization, and submits a textured mesh frame. The window/GPU-dependent target is intentionally not registered with CTest; manual commands are documented in `docs/en/BUILDING.md`. CTest passed **16/16** in both configurations.
 - The GLB `BLEND` slice preserves alpha mode/factor through import and scene reopen, uses a dedicated alpha-blended 3D pipeline with depth writes disabled, and sorts transparent meshes back-to-front after opaque draws. Vulkan integration tests submit the blended scene at every supported 1x/2x/4x/8x sample count. Debug/Release CTest passed **16/16** and the 120-frame Editor Vulkan smoke passed; per-triangle sorting remains limited.
 - The GLB normal/PBR slice reads glTF normals or generates them geometrically, preserves metallic/roughness factors, and adds a basic fixed-directional-light Cook-Torrance/GGX shader using normal-matrix and camera uniforms. Normal-map and metallic-roughness textures fail explicitly. Debug/Release parser and GPU integration tests, Editor Vulkan smoke tests, and the checked-in SPIR-V fallback were verified.
+- Editor workflow integration regressions cover New/Load Scene save/discard/cancel decisions and restoration of the edit World snapshot, dirty state, and scene mode on Play/Stop. Debug/Release integration tests and CTest **16/16** passed. Real ImGui mouse/keyboard automation remains manual.
+- ECS deferred operations now queue structural work during Registry iteration and flush it in stable batches afterward. Commands added during flush remain for the next batch; flush during iteration and reentrant flush are rejected. Exceptions propagate and preserve later commands, but already executed operations are not rolled back; ECS unit tests cover these semantics.
+- The Lua component lifecycle increment is complete: Debug/Release LuaJIT and Debug Lua 5.4 builds passed, with CTest **16/16** in all three configurations. Both Lua backends cover self-destruction during `on_save`/`on_reload`; the Debug Vulkan GLB integration target and 120-frame Editor smoke test also passed.
 - `git diff --check` and local Markdown-link checks were clean for the latest changes.
 - See [Building and testing](BUILDING.md) for render smoke-test commands and [Learning and user guide](USER_GUIDE.md) for API examples.
 
@@ -299,7 +339,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-Recommended near-term work: expand editor integration regressions for unsaved-change confirmation and Play/Stop flows, then implement Lua script-component lifecycle on top of safe deferred ECS changes. Alpha format goals for Audio, JSON, TOML, TTF, OBJ, and JPEG/KTX2 have also been added to the roadmap. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Recommended near-term work: consider allocator-based memory quotas, debugger tooling, and broader Input/Physics/Audio APIs. Audio, JSON, and TOML alpha goals are complete; TTF, OBJ, JPEG, and KTX2 remain. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 

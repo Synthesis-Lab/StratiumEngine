@@ -1,6 +1,7 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Core/LuaScriptComponent.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -39,13 +40,16 @@ namespace {
         std::string error;
         Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
             "valid World should serialize");
-        Check(serialized.find("STRATIUM_SCENE 4") == 0,
-            "scene file should contain the format identifier and version");
+        Check(serialized.find("\"format\": \"stratium.scene\"") !=
+                  std::string::npos &&
+              serialized.find("\"version\": 1") != std::string::npos,
+            "scene file should contain its JSON format identifier and version");
 
         Stratium::World target;
         target.CreateEntity("Existing");
-        Check(Stratium::SceneSerializer::Deserialize(target, serialized, error),
-            "valid scene should deserialize");
+        const bool deserialized =
+            Stratium::SceneSerializer::Deserialize(target, serialized, error);
+        Check(deserialized, error.c_str());
         Check(target.EntityCount() == 2, "loading should replace the existing World");
         const auto loaded_entities = target.GetRegistry().GetAliveEntities();
         Check(loaded_entities.size() == 2, "both serialized entities should be restored");
@@ -190,8 +194,8 @@ namespace {
         std::string error;
         Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
             "3D and 2D Physics settings should serialize");
-        Check(serialized.find("STRATIUM_SCENE 4") == 0,
-            "Physics scenes should use scene format version 4");
+        Check(serialized.find("\"version\": 1") != std::string::npos,
+            "Physics scenes should use JSON schema version 1");
 
         Stratium::Physics::PhysicsWorld target_physics;
         Check(target_physics.Initialize(physics_config),
@@ -211,10 +215,11 @@ namespace {
         const auto old_handle = old_body->GetHandle();
 
         std::string malformed = serialized;
-        const auto invalid_radius = malformed.find(" 0.625 ");
+        const auto invalid_radius = malformed.find("\"radius\": 0.625");
         Check(invalid_radius != std::string::npos,
             "serialized scene should contain the chosen 3D sphere radius");
-        malformed.replace(invalid_radius, 7, " -1 ");
+        malformed.replace(invalid_radius, std::string{"\"radius\": 0.625"}.size(),
+            "\"radius\": -1");
         Check(!Stratium::SceneSerializer::Deserialize(target, malformed, error),
             "invalid Physics shape data should be rejected");
         Check(target.EntityCount() == 1 &&
@@ -391,6 +396,119 @@ namespace {
             Stratium::Graphics::MeshRender2D>(version_three_entity);
         Check(version_three_sprite.texture_asset_id == "sprites/legacy.png",
             "version three scenes should preserve legacy sprite asset paths");
+
+        const std::string version_four =
+            "STRATIUM_SCENE 4\nentities 1\n"
+            "entity 0 \"Legacy Physics\" 0 0 0 0 0 0 1 1 1 1 -1 "
+            "\"\" 1 \"\" 0 1 \"\" 1 1 1 1 0 0\n";
+        Check(Stratium::SceneSerializer::Deserialize(world, version_four, error),
+            "version four scenes should remain loadable");
+        Check(world.EntityCount() == 1,
+            "version four loading should replace the previous World");
+
+        const std::string version_five =
+            "STRATIUM_SCENE 5\nentities 1\n"
+            "entity 0 \"Legacy v5\" 0 0 0 0 0 0 1 1 1 1 -1 "
+            "\"\" 1 \"\" 0 1 \"\" 1 1 1 1 0 0 0\n";
+        Check(Stratium::SceneSerializer::Deserialize(world, version_five, error),
+            "version five text scenes should remain loadable");
+        Check(world.GetEntityName(world.GetRegistry().GetAliveEntities().front()) ==
+                  "Legacy v5",
+            "version five compatibility should restore scene content");
+    }
+
+    void TestJsonSchemaValidationAndDiagnostics()
+    {
+        Stratium::World world;
+        const auto keep = world.CreateEntity("Keep");
+        world.AddTransform(keep);
+        std::string error;
+
+        const std::string unsupported_version =
+            R"({"format":"stratium.scene","version":2,"entities":[]})";
+        Check(!Stratium::SceneSerializer::Deserialize(
+                  world, unsupported_version, error),
+            "unknown JSON scene schema versions should be rejected");
+        Check(error.find("version") != std::string::npos &&
+                  world.EntityCount() == 1 &&
+                  world.GetEntityName(keep) == "Keep",
+            "unsupported JSON versions should report an error without replacing the World");
+
+        const std::string malformed_json =
+            "{\"format\":\"stratium.scene\",\"version\":1,\"entities\":[";
+        Check(!Stratium::SceneSerializer::Deserialize(
+                  world, malformed_json, error),
+            "malformed JSON syntax should fail");
+        Check(error.find("line") != std::string::npos &&
+                  error.find("column") != std::string::npos,
+            "JSON syntax errors should include line and column diagnostics");
+        Check(world.EntityCount() == 1 && world.GetEntityName(keep) == "Keep",
+            "JSON syntax errors must preserve the current World");
+
+        const std::string malformed_transform = R"({
+            "format": "stratium.scene",
+            "version": 1,
+            "entities": [{
+                "name": "Bad Transform",
+                "parent": null,
+                "transform": {
+                    "position": [0, 0],
+                    "rotation": [0, 0, 0, 1],
+                    "scale": [1, 1, 1]
+                },
+                "components": {}
+            }]
+        })";
+        Check(!Stratium::SceneSerializer::Deserialize(
+                  world, malformed_transform, error),
+            "wrong JSON vector dimensions should be rejected");
+        Check(error.find("position") != std::string::npos,
+            "invalid JSON data should identify the failing field");
+        Check(world.EntityCount() == 1 && world.GetEntityName(keep) == "Keep",
+            "invalid JSON data must preserve the current World");
+    }
+
+    void TestLuaScriptComponentRoundTripAndValidation()
+    {
+        Stratium::World source;
+        const auto entity = source.CreateEntity("Scripted");
+        source.AddTransform(entity);
+        source.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            entity, Stratium::LuaScriptComponent{"assets/scripts/player.lua", false});
+
+        std::string serialized;
+        std::string error;
+        Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
+            "valid Lua Script component should serialize");
+        Stratium::World target;
+        Check(Stratium::SceneSerializer::Deserialize(target, serialized, error),
+            "valid Lua Script component should deserialize");
+        const auto loaded_entity = target.GetRegistry().GetAliveEntities().front();
+        const auto& script = target.GetRegistry().Get<
+            Stratium::LuaScriptComponent>(loaded_entity);
+        Check(script.asset_id == "assets/scripts/player.lua" && !script.enabled,
+            "Lua Script asset ID and enabled state should round-trip");
+
+        auto invalid_scene = serialized;
+        const auto asset_id_position = invalid_scene.find("assets/scripts/player.lua");
+        Check(asset_id_position != std::string::npos,
+            "serialized scene should contain the script asset ID");
+        invalid_scene.replace(
+            asset_id_position,
+            std::string{"assets/scripts/player.lua"}.size(),
+            "../outside.lua");
+        Check(!Stratium::SceneSerializer::Deserialize(target, invalid_scene, error),
+            "Lua Script asset paths escaping the assets directory should be rejected");
+        Check(target.EntityCount() == 1 &&
+              target.GetRegistry().Get<Stratium::LuaScriptComponent>(
+                  target.GetRegistry().GetAliveEntities().front()).asset_id ==
+                  "assets/scripts/player.lua",
+            "invalid Lua Script data must not replace the current World");
+
+        source.GetRegistry().Get<Stratium::LuaScriptComponent>(entity).asset_id =
+            "assets/../outside.lua";
+        Check(!Stratium::SceneSerializer::Serialize(source, serialized, error),
+            "Lua Script components with path traversal should not serialize");
     }
 
     void TestSaveAndLoadFiles()
@@ -453,6 +571,8 @@ int main()
     TestPhysicsSettingsRoundTripAndTransactionalLoad();
     TestRenderableAssetReferencesRoundTrip();
     TestVersionOneSceneCompatibility();
+    TestJsonSchemaValidationAndDiagnostics();
+    TestLuaScriptComponentRoundTripAndValidation();
     TestSaveAndLoadFiles();
     std::cout << "Scene serializer tests passed.\n";
     return EXIT_SUCCESS;

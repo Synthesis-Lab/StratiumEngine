@@ -1,5 +1,6 @@
 add_library(StratiumEngine.Core STATIC
     src/Engine.cpp
+    src/JsonDataSerializer.cpp
     src/Logging/Logger.cpp
     src/SceneSerializer.cpp
     src/World.cpp
@@ -8,6 +9,8 @@ add_library(StratiumEngine.Core STATIC
     include/StratiumEngine/Core/Engine.hpp
     include/StratiumEngine/Core/EntityName.hpp
     include/StratiumEngine/Core/FixedStepClock.hpp
+    include/StratiumEngine/Core/JsonDataSerializer.hpp
+    include/StratiumEngine/Core/LuaScriptComponent.hpp
     include/StratiumEngine/Core/RigidBody.hpp
     include/StratiumEngine/Core/RigidBody2D.hpp
     include/StratiumEngine/Core/SceneSerializer.hpp
@@ -38,6 +41,7 @@ target_link_libraries(StratiumEngine.Core PUBLIC
     SDL3::SDL3
     glm::glm
 )
+target_link_libraries(StratiumEngine.Core PUBLIC nlohmann_json::nlohmann_json)
 
 if(BUILD_TESTING)
     add_executable(StratiumEngine.Core.Tests
@@ -61,4 +65,12 @@ if(BUILD_TESTING)
     stratium_copy_mingw_runtime(StratiumEngine.Core.Scene.Tests)
     add_test(NAME StratiumEngine.Core.Scene.Tests
         COMMAND StratiumEngine.Core.Scene.Tests)
+
+    add_executable(StratiumEngine.Core.JsonData.Tests
+        tests/JsonDataSerializerTests.cpp
+    )
+    target_link_libraries(StratiumEngine.Core.JsonData.Tests PRIVATE Stratium::Core)
+    stratium_copy_mingw_runtime(StratiumEngine.Core.JsonData.Tests)
+    add_test(NAME StratiumEngine.Core.JsonData.Tests
+        COMMAND StratiumEngine.Core.JsonData.Tests)
 endif()

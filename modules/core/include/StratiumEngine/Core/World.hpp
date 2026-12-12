@@ -3,6 +3,7 @@
 #include "StratiumEngine/Core/RigidBody.hpp"
 #include "StratiumEngine/Core/RigidBody2D.hpp"
 #include "StratiumEngine/Core/EntityName.hpp"
+#include "StratiumEngine/Core/LuaScriptComponent.hpp"
 #include "StratiumEngine/Core/Transform.hpp"
 #include "StratiumEngine/ECS/Registry.hpp"
 

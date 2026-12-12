@@ -19,6 +19,7 @@ namespace Stratium::Audio {
         std::uint32_t sample_rate = 0;
         std::uint32_t channels = 0;
         float master_volume = 1.0f;
+        bool no_device = false;
     };
 
     class AudioEngine {

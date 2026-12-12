@@ -12,6 +12,8 @@ namespace Stratium::Editor::Detail {
         Image,
         GltfBinary,
         LuaScript,
+        Audio,
+        JsonData,
         Scene,
         Unsupported
     };

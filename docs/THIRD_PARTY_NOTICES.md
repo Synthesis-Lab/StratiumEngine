@@ -1,5 +1,17 @@
 # Third-party notices
 
+## nlohmann/json
+
+The Core scene serializer and Editor asset catalog use nlohmann/json v3.12.0,
+distributed under the MIT License. The upstream license is available at
+https://github.com/nlohmann/json/blob/v3.12.0/LICENSE.MIT.
+
+## toml++
+
+The Editor uses toml++ v3.4.0 for project and user-preference configuration.
+It is distributed under the MIT License:
+https://github.com/marzer/tomlplusplus/blob/v3.4.0/LICENSE.
+
 ## cgltf
 
 The editor uses cgltf v1.14 by Johannes Kuhlmann for glTF 2.0 parsing.

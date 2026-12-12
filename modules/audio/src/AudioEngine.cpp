@@ -1,8 +1,10 @@
 #include "StratiumEngine/Audio/AudioEngine.hpp"
 
 #include <miniaudio.h>
+#include <miniaudio_libvorbis.h>
 
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -34,10 +36,31 @@ namespace Stratium::Audio {
             if (config.channels != 0) {
                 engine_config.channels = config.channels;
             }
+            engine_config.noDevice = config.no_device ? MA_TRUE : MA_FALSE;
+
+            ma_decoding_backend_vtable* decoding_backends[]{
+                ma_decoding_backend_libvorbis};
+            auto resource_manager_config = ma_resource_manager_config_init();
+            resource_manager_config.ppCustomDecodingBackendVTables =
+                decoding_backends;
+            resource_manager_config.customDecodingBackendCount =
+                static_cast<ma_uint32>(std::size(decoding_backends));
+            const auto resource_manager_result =
+                ma_resource_manager_init(
+                    &resource_manager_config, &resource_manager);
+            if (resource_manager_result != MA_SUCCESS) {
+                error = std::string("Failed to initialize audio resources: ") +
+                        ma_result_description(resource_manager_result);
+                return false;
+            }
+            resource_manager_initialized = true;
+            engine_config.pResourceManager = &resource_manager;
 
             const auto result = ma_engine_init(&engine_config, &engine);
             if (result != MA_SUCCESS) {
                 error = std::string("Failed to initialize miniaudio: ") + ma_result_description(result);
+                ma_resource_manager_uninit(&resource_manager);
+                resource_manager_initialized = false;
                 return false;
             }
 
@@ -49,22 +72,28 @@ namespace Stratium::Audio {
 
         void Shutdown()
         {
-            if (!engine_initialized) {
+            if (!engine_initialized && !resource_manager_initialized) {
                 return;
             }
-            for (auto& slot : sounds) {
-                if (slot.sound) {
-                    ma_sound_stop(slot.sound.get());
-                    ma_sound_uninit(slot.sound.get());
-                    slot.sound.reset();
-                    ++slot.generation;
-                    if (slot.generation == 0) {
+            if (engine_initialized) {
+                for (auto& slot : sounds) {
+                    if (slot.sound) {
+                        ma_sound_stop(slot.sound.get());
+                        ma_sound_uninit(slot.sound.get());
+                        slot.sound.reset();
                         ++slot.generation;
+                        if (slot.generation == 0) {
+                            ++slot.generation;
+                        }
                     }
                 }
+                ma_engine_uninit(&engine);
+                engine_initialized = false;
             }
-            ma_engine_uninit(&engine);
-            engine_initialized = false;
+            if (resource_manager_initialized) {
+                ma_resource_manager_uninit(&resource_manager);
+                resource_manager_initialized = false;
+            }
             free_slots.clear();
             for (std::uint32_t index = 0; index < sounds.size(); ++index) {
                 auto& slot = sounds[index];
@@ -221,7 +250,9 @@ namespace Stratium::Audio {
         }
 
         ma_engine engine{};
+        ma_resource_manager resource_manager{};
         bool engine_initialized = false;
+        bool resource_manager_initialized = false;
         std::vector<SoundSlot> sounds;
         std::vector<std::uint32_t> free_slots;
         std::string error;

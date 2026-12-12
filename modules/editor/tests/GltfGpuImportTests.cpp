@@ -41,6 +41,120 @@ namespace Stratium::Editor::Detail {
             editor.ResolveGltfMeshes();
         }
 
+        static void ConfigureProject(Editor& editor, const std::filesystem::path& root)
+        {
+            editor.m_project_root = root;
+            editor.m_asset_root = root / "assets";
+            editor.m_asset_directory = editor.m_asset_root;
+            const std::string scene_path = "scenes/main.stratium";
+            std::copy(scene_path.begin(), scene_path.end(), editor.m_scene_path.begin());
+            editor.m_scene_path[scene_path.size()] = '\0';
+        }
+
+        static void SetAssetDirectory(
+            Editor& editor, const std::filesystem::path& directory)
+        {
+            editor.m_asset_directory = directory;
+        }
+
+        static void SetSelectedAssetPath(
+            Editor& editor, const std::filesystem::path& path)
+        {
+            editor.m_selected_asset_path = path;
+        }
+
+        static bool PlaySelectedAudioPreview(Editor& editor)
+        {
+            return editor.PlaySelectedAudioPreview();
+        }
+
+        static bool StopAudioPreview(Editor& editor)
+        {
+            return editor.StopAudioPreview();
+        }
+
+        static bool HasAudioPreview(const Editor& editor)
+        {
+            return static_cast<bool>(editor.m_audio_preview_sound);
+        }
+
+        static void SetDirty(Editor& editor, bool dirty)
+        {
+            editor.m_dirty = dirty;
+        }
+
+        static bool IsDirty(const Editor& editor)
+        {
+            return editor.m_dirty;
+        }
+
+        static std::string ScenePath(const Editor& editor)
+        {
+            return editor.m_scene_path.data();
+        }
+
+        static void ShowNewSceneConfirmation(Editor& editor)
+        {
+            editor.m_show_new_scene_confirmation = true;
+        }
+
+        static void ShowLoadSceneConfirmation(
+            Editor& editor, std::string scene_path)
+        {
+            editor.m_pending_scene_path = std::move(scene_path);
+            editor.m_show_load_scene_confirmation = true;
+        }
+
+        static bool HasNewSceneConfirmation(const Editor& editor)
+        {
+            return editor.m_show_new_scene_confirmation;
+        }
+
+        static bool HasLoadSceneConfirmation(const Editor& editor)
+        {
+            return editor.m_show_load_scene_confirmation;
+        }
+
+        static bool ConfirmNewScene(Editor& editor, bool save_current_scene)
+        {
+            return editor.ConfirmNewScene(save_current_scene);
+        }
+
+        static bool ConfirmLoadScene(Editor& editor, bool save_current_scene)
+        {
+            return editor.ConfirmLoadScene(save_current_scene);
+        }
+
+        static void CancelNewSceneConfirmation(Editor& editor)
+        {
+            editor.CancelNewSceneConfirmation();
+        }
+
+        static void CancelLoadSceneConfirmation(Editor& editor)
+        {
+            editor.CancelLoadSceneConfirmation();
+        }
+
+        static bool StartPlaySession(Editor& editor)
+        {
+            return editor.StartPlaySession();
+        }
+
+        static bool StopPlaySession(Editor& editor)
+        {
+            return editor.StopPlaySession();
+        }
+
+        static void SetSceneMode(Editor& editor, Editor::SceneMode mode)
+        {
+            editor.m_scene_mode = mode;
+        }
+
+        static Editor::SceneMode SceneMode(const Editor& editor)
+        {
+            return editor.m_scene_mode;
+        }
+
         static std::size_t MeshCount(const Editor& editor)
         {
             return editor.m_gltf_meshes.size();
@@ -478,18 +592,295 @@ namespace {
             "Could not release sentinel texture.");
     }
 
+    void TestEditorSceneTransitionsAndPlayRestore(
+        Engine& engine, const std::filesystem::path& project_root)
+    {
+        std::filesystem::create_directories(project_root / "assets");
+        std::filesystem::create_directories(project_root / "scenes");
+        Check(engine.GetWorld().Clear(),
+            "Could not clear the world before editor transition tests.");
+        Check(engine.SetPaused(true),
+            "Could not pause the Engine before editor transition tests.");
+
+        World target_world;
+        target_world.AddTransform(target_world.CreateEntity("Loaded Target"));
+        std::string error;
+        const auto target_scene_path =
+            project_root / "scenes" / "target.stratium";
+        const bool target_saved =
+            SceneSerializer::Save(target_world, target_scene_path, error);
+        Check(target_saved,
+            "Could not create target scene fixture '" +
+                target_scene_path.string() + "': " + error);
+        World second_target_world;
+        second_target_world.AddTransform(
+            second_target_world.CreateEntity("Second Target"));
+        Check(
+            SceneSerializer::Save(
+                second_target_world,
+                project_root / "scenes" / "second_target.stratium", error),
+            "Could not create the second target scene fixture: " + error);
+
+        EditorInstance editor{engine, project_root / "preferences"};
+        EditorTestAccess::EditorIntegrationTestAccess::ConfigureProject(
+            editor, project_root);
+        const auto initial_entity = engine.GetWorld().CreateEntity("Initial Scene");
+        engine.GetWorld().AddTransform(initial_entity).SetLocalPosition(
+            {1.0f, 2.0f, 3.0f});
+        EditorTestAccess::EditorIntegrationTestAccess::SetDirty(editor, true);
+
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowNewSceneConfirmation(editor);
+        EditorTestAccess::EditorIntegrationTestAccess::
+            CancelNewSceneConfirmation(editor);
+        Check(
+            !EditorTestAccess::EditorIntegrationTestAccess::
+                HasNewSceneConfirmation(editor) &&
+                EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
+                engine.GetWorld().EntityCount() == 1 &&
+                EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
+                    "scenes/main.stratium",
+            "Canceling New Scene must preserve the current scene and dirty state.");
+
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowNewSceneConfirmation(editor);
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                ConfirmNewScene(editor, true),
+            "Save-and-create should succeed: " + editor.GetLastError());
+        Check(
+            std::filesystem::exists(
+                project_root / "scenes" / "main.stratium") &&
+                engine.GetWorld().EntityCount() == 0 &&
+                EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
+                !EditorTestAccess::EditorIntegrationTestAccess::
+                    HasNewSceneConfirmation(editor) &&
+                EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
+                    "scenes/new_scene.stratium",
+            "Save-and-create should persist the old scene and switch to a dirty new scene.");
+        World saved_main_scene;
+        Check(
+            SceneSerializer::Load(
+                saved_main_scene,
+                project_root / "scenes" / "main.stratium", error) &&
+                saved_main_scene.EntityCount() == 1 &&
+                saved_main_scene.GetEntityName(
+                    saved_main_scene.GetRegistry().GetAliveEntities().front()) ==
+                    "Initial Scene",
+            "Save-and-create should persist the current scene contents.");
+
+        Check(
+            SceneSerializer::Save(
+                target_world,
+                project_root / "scenes" / "new_scene.stratium", error),
+            "Could not reserve the first generated scene path: " + error);
+        const auto discarded_new_scene_entity =
+            engine.GetWorld().CreateEntity("Discarded Before New Scene");
+        engine.GetWorld().AddTransform(discarded_new_scene_entity);
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowNewSceneConfirmation(editor);
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                ConfirmNewScene(editor, false),
+            "Discard-and-create should succeed: " + editor.GetLastError());
+        Check(
+            engine.GetWorld().EntityCount() == 0 &&
+                EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
+                EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
+                    "scenes/new_scene_2.stratium" &&
+                !std::filesystem::exists(
+                    project_root / "scenes" / "new_scene_2.stratium"),
+            "Discard-and-create should clear the old scene without saving it.");
+
+        const auto unsaved_entity =
+            engine.GetWorld().CreateEntity("Unsaved Before Load");
+        engine.GetWorld().AddTransform(unsaved_entity);
+        EditorTestAccess::EditorIntegrationTestAccess::SetDirty(editor, true);
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowLoadSceneConfirmation(editor, "scenes/target.stratium");
+        EditorTestAccess::EditorIntegrationTestAccess::
+            CancelLoadSceneConfirmation(editor);
+        Check(
+            !EditorTestAccess::EditorIntegrationTestAccess::
+                HasLoadSceneConfirmation(editor) &&
+                engine.GetWorld().EntityCount() == 1 &&
+                engine.GetWorld().GetEntityName(unsaved_entity) ==
+                    "Unsaved Before Load" &&
+                EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor),
+            "Canceling Load Scene must preserve unsaved edits.");
+
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowLoadSceneConfirmation(editor, "scenes/target.stratium");
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                ConfirmLoadScene(editor, false),
+            "Discard-and-load should succeed: " + editor.GetLastError());
+        Check(
+            engine.GetWorld().EntityCount() == 1 &&
+                engine.GetWorld().GetEntityName(
+                    engine.GetWorld().GetRegistry().GetAliveEntities().front()) ==
+                    "Loaded Target" &&
+                !EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
+                !EditorTestAccess::EditorIntegrationTestAccess::
+                    HasLoadSceneConfirmation(editor) &&
+                EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
+                    "scenes/target.stratium" &&
+                !std::filesystem::exists(
+                    project_root / "scenes" / "new_scene_2.stratium"),
+            "Discard-and-load should drop unsaved edits without saving them.");
+
+        engine.GetWorld().AddTransform(
+            engine.GetWorld().CreateEntity(
+                "Saved Before Loading Second Scene"));
+        EditorTestAccess::EditorIntegrationTestAccess::SetDirty(editor, true);
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowLoadSceneConfirmation(editor, "scenes/second_target.stratium");
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                ConfirmLoadScene(editor, true),
+            "Save-and-load should succeed: " + editor.GetLastError());
+        Check(
+            std::filesystem::exists(
+                project_root / "scenes" / "target.stratium") &&
+                engine.GetWorld().EntityCount() == 1 &&
+                engine.GetWorld().GetEntityName(
+                    engine.GetWorld().GetRegistry().GetAliveEntities().front()) ==
+                    "Second Target" &&
+                !EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor),
+            "Save-and-load should persist edits before replacing the scene.");
+        World saved_before_second_load;
+        Check(
+            SceneSerializer::Load(
+                saved_before_second_load,
+                project_root / "scenes" / "target.stratium", error) &&
+                saved_before_second_load.EntityCount() == 2,
+            "Save-and-load should preserve all current entities before loading.");
+
+        const auto audio_directory = project_root / "assets" / "audio";
+        std::filesystem::create_directories(audio_directory);
+        const auto ogg_fixture =
+            std::filesystem::path{STRATIUM_TEST_PROJECT_ROOT} /
+            "modules" / "audio" / "tests" / "fixtures" / "tone.ogg";
+        const auto preview_path = audio_directory / "tone.ogg";
+        std::filesystem::copy_file(
+            ogg_fixture, preview_path,
+            std::filesystem::copy_options::overwrite_existing);
+        EditorTestAccess::EditorIntegrationTestAccess::SetSelectedAssetPath(
+            editor, preview_path);
+        const bool preview_started =
+            EditorTestAccess::EditorIntegrationTestAccess::
+                PlaySelectedAudioPreview(editor);
+        Check(
+            preview_started,
+            "Editor should preview an OGG asset from project assets: " +
+                editor.GetLastError());
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                HasAudioPreview(editor),
+            "Editor should retain the preview handle while playback is active.");
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                StopAudioPreview(editor) &&
+                !EditorTestAccess::EditorIntegrationTestAccess::
+                    HasAudioPreview(editor),
+            "Editor should stop and release the audio preview.");
+
+        const auto play_entity = engine.GetWorld().GetRegistry()
+                                     .GetAliveEntities().front();
+        engine.GetWorld().SetEntityName(play_entity, "Edit Scene Entity");
+        engine.GetWorld().TryGetTransform(play_entity)->SetLocalPosition(
+            {4.0f, 5.0f, 6.0f});
+        const auto scripts_directory = project_root / "assets" / "scripts";
+        std::filesystem::create_directories(scripts_directory);
+        {
+            std::ofstream script{scripts_directory / "play_path_test.lua",
+                                 std::ios::binary};
+            script << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                    Stratium.Transform.set_position(
+                        self, Stratium.Math.vec3(7, 8, 9))
+                end
+            )";
+        }
+        engine.GetWorld().GetRegistry().Emplace<LuaScriptComponent>(
+            play_entity,
+            LuaScriptComponent{"assets/scripts/play_path_test.lua", true});
+        EditorTestAccess::EditorIntegrationTestAccess::SetAssetDirectory(
+            editor, scripts_directory);
+        EditorTestAccess::EditorIntegrationTestAccess::SetDirty(editor, true);
+        EditorTestAccess::EditorIntegrationTestAccess::SetSceneMode(
+            editor, EditorInstance::SceneMode::ThreeD);
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                StartPlaySession(editor),
+            "Play session should start from a paused edit scene: " +
+                editor.GetLastError());
+        Check(!engine.IsPaused(),
+            "Starting Play should unpause the Engine.");
+        Check(
+            engine.GetWorld().TryGetTransform(play_entity)->GetLocalPosition() ==
+                glm::vec3{7.0f, 8.0f, 9.0f},
+            "Play must resolve Lua asset IDs from the project assets root even "
+            "when the Content Browser is inside a subdirectory.");
+        Check(engine.GetWorld().DestroyEntity(play_entity),
+            "Could not mutate the runtime scene during Play.");
+        engine.GetWorld().CreateEntity("Runtime-Only Entity");
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                StopPlaySession(editor),
+            "Stop should restore the edit scene: " + editor.GetLastError());
+        const auto restored_entities =
+            engine.GetWorld().GetRegistry().GetAliveEntities();
+        Check(
+            engine.IsPaused() && restored_entities.size() == 1 &&
+                engine.GetWorld().GetEntityName(restored_entities.front()) ==
+                    "Edit Scene Entity" &&
+                engine.GetWorld().TryGetTransform(restored_entities.front()) !=
+                    nullptr &&
+                engine.GetWorld().TryGetTransform(restored_entities.front())
+                        ->GetLocalPosition() == glm::vec3{4.0f, 5.0f, 6.0f} &&
+                EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
+                EditorTestAccess::EditorIntegrationTestAccess::SceneMode(editor) ==
+                    EditorInstance::SceneMode::ThreeD,
+            "Stop should restore the edit snapshot, dirty state, and scene mode.");
+    }
+
 } // namespace
 
 int main()
 {
     try {
         TestImportRollbackAndSceneReopen();
+        TemporaryDirectory temporary_directory;
+        Engine engine;
+        Graphics::RendererConfig renderer_config;
+        renderer_config.window_title = "Stratium Editor workflow integration test";
+        renderer_config.window_width = 640;
+        renderer_config.window_height = 480;
+        Check(engine.Initialize(renderer_config),
+            "Engine/Vulkan initialization failed for workflow test: " +
+                engine.GetLastError());
+        struct ShutdownEngine {
+            Engine& engine;
+            ~ShutdownEngine()
+            {
+                engine.Shutdown();
+            }
+        } shutdown_engine{engine};
+        const auto project_root = temporary_directory.Path();
+        std::filesystem::create_directories(project_root / "assets");
+        Check(
+            engine.GetAssets().Initialize({project_root / "assets"}),
+            "Temporary workflow AssetManager initialization failed: " +
+                engine.GetAssets().GetLastError());
+        TestEditorSceneTransitionsAndPlayRestore(engine, project_root);
     } catch (const std::exception& exception) {
         std::cerr << "Editor GLB GPU integration test failed: "
                   << exception.what() << '\n';
         return 1;
     }
     std::cout
-        << "Editor GLB GPU blend/rollback/reopen tests passed.\n";
+        << "Editor GLB GPU and scene workflow integration tests passed.\n";
     return 0;
 }

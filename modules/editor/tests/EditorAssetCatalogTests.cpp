@@ -60,15 +60,18 @@ namespace {
         const auto catalog_path = directory / ".stratium" / "asset_catalog.v1";
         WriteFile(asset_root / "folder name" / "Hero.PNG", "png");
         WriteFile(asset_root / "model.glb", "glb-data");
+        WriteFile(asset_root / "audio" / "theme.WAV", "wav-data");
+        WriteFile(asset_root / "audio" / "ambience.ogg", "ogg-data");
+        WriteFile(asset_root / "data" / "profile.json", "{\"level\":1}");
         WriteFile(asset_root / "notes.txt", "notes");
 
         EditorAssetCatalog catalog;
         std::string error;
         Check(catalog.Refresh(asset_root, catalog_path, error),
             "first catalog scan should succeed");
-        Check(catalog.GetEntries().size() == 3,
+        Check(catalog.GetEntries().size() == 6,
             "catalog should index regular files recursively");
-        Check(catalog.GetChanges().size() == 3,
+        Check(catalog.GetChanges().size() == 6,
             "initial scan should report all files as added");
 
         const auto* image = catalog.Find("folder name/Hero.PNG");
@@ -77,10 +80,18 @@ namespace {
             "catalog IDs should preserve the existing assets/ path format");
         Check(image->kind == AssetKind::Image,
             "asset type detection should be case-insensitive");
+        Check(catalog.Find("audio/theme.WAV")->kind == AssetKind::Audio &&
+                  catalog.Find("audio/ambience.ogg")->kind == AssetKind::Audio,
+            "WAV and OGG files should be recognized as audio assets");
+        Check(catalog.Find("data/profile.json")->kind == AssetKind::JsonData,
+            "JSON game data files should be recognized");
         Check(catalog.Find("notes.txt")->kind == AssetKind::Unsupported,
             "unknown file types should remain cataloged as unsupported");
 
         const auto persisted_catalog = ReadFile(catalog_path);
+        Check(persisted_catalog.find("\"format\": \"stratium.asset_catalog\"") !=
+                  std::string::npos,
+            "asset catalog metadata should be written as versioned JSON");
         EditorAssetCatalog reopened_catalog;
         Check(reopened_catalog.Refresh(asset_root, catalog_path, error),
             "catalog should load after reopening");
@@ -88,6 +99,28 @@ namespace {
             "unchanged files should not be reported as changes");
         Check(ReadFile(catalog_path) == persisted_catalog,
             "unchanged scans should preserve deterministic catalog bytes");
+
+        std::filesystem::remove_all(directory);
+    }
+
+    void TestLegacyCatalogMigratesToJson()
+    {
+        const auto directory = MakeTemporaryDirectory();
+        const auto asset_root = directory / "assets";
+        const auto catalog_path = directory / ".stratium" / "asset_catalog.v1";
+        std::filesystem::create_directories(asset_root);
+        WriteFile(catalog_path, "STRATIUM_ASSET_CATALOG 1\n0\n");
+
+        EditorAssetCatalog catalog;
+        std::string error;
+        Check(catalog.Refresh(asset_root, catalog_path, error),
+            "legacy asset catalogs should remain readable");
+        const auto migrated_catalog = ReadFile(catalog_path);
+        Check(migrated_catalog.find("\"format\": \"stratium.asset_catalog\"") !=
+                  std::string::npos,
+            "legacy asset catalogs should be rewritten in JSON format");
+        Check(catalog.GetEntries().empty(),
+            "migrating an empty legacy catalog should preserve its entries");
 
         std::filesystem::remove_all(directory);
     }
@@ -160,6 +193,7 @@ namespace {
 int main()
 {
     TestStablePathIdsAndMetadata();
+    TestLegacyCatalogMigratesToJson();
     TestAddedModifiedAndRemovedFiles();
     TestMalformedCatalogDoesNotReplaceCurrentState();
     std::cout << "Editor asset catalog tests passed.\n";

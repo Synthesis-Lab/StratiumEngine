@@ -1,3 +1,4 @@
+#include "StratiumEngine/ECS/DeferredCommands.hpp"
 #include "StratiumEngine/ECS/Registry.hpp"
 
 #include <cstdlib>
@@ -130,6 +131,125 @@ namespace {
         Check(sum == expected, "component storage should grow and retain all elements");
     }
 
+    void TestDeferredCommandsDuringIteration()
+    {
+        Stratium::ECS::Registry registry;
+        Stratium::ECS::DeferredCommands commands;
+        const auto first = registry.CreateEntity();
+        const auto second = registry.CreateEntity();
+        const auto third = registry.CreateEntity();
+        Stratium::ECS::Entity created_entity;
+        registry.Emplace<Position>(first, Position{1.0f, 0.0f});
+        registry.Emplace<Position>(second, Position{2.0f, 0.0f});
+        registry.Emplace<Position>(third, Position{3.0f, 0.0f});
+        registry.Emplace<Velocity>(second, Velocity{1.0f, 0.0f});
+
+        commands.Enqueue([first](Stratium::ECS::Registry& target) {
+            Check(target.DestroyEntity(first),
+                "deferred entity destruction should succeed after iteration");
+        });
+        commands.Enqueue([second](Stratium::ECS::Registry& target) {
+            Check(target.Remove<Velocity>(second),
+                "deferred component removal should succeed after iteration");
+        });
+        commands.Enqueue([&commands, &created_entity](
+                             Stratium::ECS::Registry& target) {
+            created_entity = target.CreateEntity();
+            target.Emplace<Position>(
+                created_entity, Position{4.0f, 0.0f});
+            commands.Enqueue([created_entity](
+                                 Stratium::ECS::Registry& next_target) {
+                next_target.Emplace<Velocity>(
+                    created_entity, Velocity{2.0f, 0.0f});
+            });
+        });
+
+        std::size_t visited = 0;
+        bool flush_rejected = false;
+        registry.Each<Position>(
+            [&](Stratium::ECS::Entity entity, Position&) {
+                ++visited;
+                if (entity == first) {
+                    try {
+                        commands.Flush(registry);
+                    } catch (const std::logic_error&) {
+                        flush_rejected = true;
+                    }
+                }
+            });
+        Check(visited == 3,
+            "iteration should see the stable component set before deferred commands run");
+        Check(flush_rejected && commands.PendingCount() == 3,
+            "flush during iteration should fail without consuming queued commands");
+        Check(registry.IsAlive(first) && registry.Has<Velocity>(second),
+            "rejected in-iteration flush must not mutate Registry structure");
+
+        Check(commands.Flush(registry) == 3,
+            "flush should execute the batch queued before playback");
+        Check(
+            commands.PendingCount() == 1 &&
+                !registry.IsAlive(first) &&
+                !registry.Has<Velocity>(second) &&
+                registry.EntityCount() == 3,
+            "commands should apply in order and commands queued during flush wait for next batch");
+        Check(
+            registry.Has<Position>(created_entity) &&
+                !registry.Has<Velocity>(created_entity),
+            "commands queued while flushing must not execute in the active batch");
+        Check(commands.Flush(registry) == 1 && commands.PendingCount() == 0,
+            "a later flush should execute commands deferred from the prior batch");
+        Check(registry.Has<Velocity>(created_entity),
+            "deferred component insertion should be applied on the next flush");
+    }
+
+    void TestDeferredCommandFailureRetention()
+    {
+        Stratium::ECS::Registry registry;
+        Stratium::ECS::DeferredCommands commands;
+        bool later_command_executed = false;
+        commands.Enqueue([](Stratium::ECS::Registry&) {
+            throw std::runtime_error("expected deferred command failure");
+        });
+        commands.Enqueue([&later_command_executed](
+                             Stratium::ECS::Registry&) {
+            later_command_executed = true;
+        });
+
+        bool failure_propagated = false;
+        try {
+            commands.Flush(registry);
+        } catch (const std::runtime_error&) {
+            failure_propagated = true;
+        }
+        Check(
+            failure_propagated && !later_command_executed &&
+                commands.PendingCount() == 1,
+            "a failed command should propagate and leave later commands queued");
+        Check(
+            commands.Flush(registry) == 1 && later_command_executed &&
+                commands.PendingCount() == 0,
+            "remaining commands should still be executable after a failure");
+    }
+
+    void TestDeferredCommandReentrantFlushRejected()
+    {
+        Stratium::ECS::Registry registry;
+        Stratium::ECS::DeferredCommands commands;
+        bool reentrant_flush_rejected = false;
+        commands.Enqueue([&commands, &reentrant_flush_rejected](
+                             Stratium::ECS::Registry& target) {
+            try {
+                commands.Flush(target);
+            } catch (const std::logic_error&) {
+                reentrant_flush_rejected = true;
+            }
+        });
+
+        Check(
+            commands.Flush(registry) == 1 && reentrant_flush_rejected &&
+                commands.PendingCount() == 0,
+            "reentrant flush should be rejected without losing the active command");
+    }
 } // namespace
 
 int main()
@@ -138,6 +258,9 @@ int main()
     TestGenerationAndStaleHandles();
     TestQueryIteration();
     TestStorageGrowth();
+    TestDeferredCommandsDuringIteration();
+    TestDeferredCommandFailureRetention();
+    TestDeferredCommandReentrantFlushRejected();
     std::cout << "ECS tests passed.\n";
     return EXIT_SUCCESS;
 }

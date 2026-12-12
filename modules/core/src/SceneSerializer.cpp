@@ -3,10 +3,15 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <chrono>
+#include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -28,6 +33,34 @@ namespace Stratium {
         constexpr std::size_t MaximumSceneEntities = 1'000'000;
         constexpr std::uintmax_t MaximumSceneFileBytes = 64 * 1024 * 1024;
         constexpr std::int64_t NoParent = -1;
+        constexpr std::string_view LuaScriptAssetPrefix = "assets/";
+
+        bool IsValidLuaScriptAssetId(std::string_view asset_id)
+        {
+            if (!asset_id.starts_with(LuaScriptAssetPrefix) ||
+                asset_id.size() <= LuaScriptAssetPrefix.size() + 4 ||
+                asset_id.find('\\') != std::string_view::npos ||
+                asset_id.find('\0') != std::string_view::npos) {
+                return false;
+            }
+            const std::filesystem::path path{std::string{asset_id}};
+            auto extension = path.extension().string();
+            std::transform(
+                extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char character) {
+                    return static_cast<char>(std::tolower(character));
+                });
+            if (extension != ".lua") {
+                return false;
+            }
+            if (path.is_absolute() || path.has_root_name()) {
+                return false;
+            }
+            return std::none_of(
+                path.begin(), path.end(), [](const auto& component) {
+                    return component == "." || component == "..";
+                });
+        }
 
         struct SerializedEntity {
             std::string name;
@@ -46,6 +79,9 @@ namespace Stratium {
             Physics::BodySettings rigid_body;
             bool has_rigid_body_2d = false;
             Physics::Body2DSettings rigid_body_2d;
+            bool has_lua_script = false;
+            std::string lua_script_asset_id;
+            bool lua_script_enabled = true;
         };
 
         bool IsFinite(const glm::vec3& value)
@@ -118,6 +154,456 @@ namespace Stratium {
                 : std::isfinite(settings.radius) && settings.radius > 0.0f;
         }
 
+        using Json = nlohmann::json;
+
+        bool IsJsonInteger(const Json& value)
+        {
+            return value.is_number_integer() || value.is_number_unsigned();
+        }
+
+        bool ReadJsonFloat(
+            const Json& value, float& result, std::string_view field,
+            std::string& error)
+        {
+            if (!value.is_number()) {
+                error = std::string{field} + " must be a number.";
+                return false;
+            }
+            const double number = value.get<double>();
+            if (!std::isfinite(number) ||
+                number < -std::numeric_limits<float>::max() ||
+                number > std::numeric_limits<float>::max()) {
+                error = std::string{field} + " must be a finite float.";
+                return false;
+            }
+            result = static_cast<float>(number);
+            return true;
+        }
+
+        template<std::size_t Size>
+        bool ReadJsonFloatArray(
+            const Json& value, std::array<float, Size>& result,
+            std::string_view field, std::string& error)
+        {
+            if (!value.is_array() || value.size() != Size) {
+                error = std::string{field} + " must contain " +
+                        std::to_string(Size) + " numbers.";
+                return false;
+            }
+            for (std::size_t index = 0; index < Size; ++index) {
+                if (!ReadJsonFloat(
+                        value[index], result[index],
+                        std::string{field} + "[" + std::to_string(index) + "]",
+                        error)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool ReadJsonString(
+            const Json& value, std::string& result, std::string_view field,
+            std::string& error)
+        {
+            if (!value.is_string()) {
+                error = std::string{field} + " must be a string.";
+                return false;
+            }
+            result = value.get<std::string>();
+            return true;
+        }
+
+        bool ReadJsonBool(
+            const Json& value, bool& result, std::string_view field,
+            std::string& error)
+        {
+            if (!value.is_boolean()) {
+                error = std::string{field} + " must be a boolean.";
+                return false;
+            }
+            result = value.get<bool>();
+            return true;
+        }
+
+        bool ReadJsonInt32(
+            const Json& value, std::int32_t& result, std::string_view field,
+            std::string& error)
+        {
+            if (!IsJsonInteger(value)) {
+                error = std::string{field} + " must be a 32-bit integer.";
+                return false;
+            }
+            if (value.is_number_unsigned()) {
+                const auto number = value.get<std::uint64_t>();
+                if (number >
+                    static_cast<std::uint64_t>(
+                        std::numeric_limits<std::int32_t>::max())) {
+                    error = std::string{field} +
+                            " is outside the 32-bit integer range.";
+                    return false;
+                }
+                result = static_cast<std::int32_t>(number);
+                return true;
+            }
+            const auto number = value.get<std::int64_t>();
+            if (number < std::numeric_limits<std::int32_t>::min() ||
+                number > std::numeric_limits<std::int32_t>::max()) {
+                error = std::string{field} + " is outside the 32-bit integer range.";
+                return false;
+            }
+            result = static_cast<std::int32_t>(number);
+            return true;
+        }
+
+        bool ReadEnum(
+            const Json& value,
+            std::initializer_list<std::string_view> names,
+            unsigned int& result,
+            std::string_view field,
+            std::string& error)
+        {
+            if (!value.is_string()) {
+                error = std::string{field} + " must be a string.";
+                return false;
+            }
+            const auto name = value.get<std::string>();
+            unsigned int index = 0;
+            for (const auto candidate : names) {
+                if (candidate == name) {
+                    result = index;
+                    return true;
+                }
+                ++index;
+            }
+            error = std::string{field} + " has an unsupported value.";
+            return false;
+        }
+
+        bool ConvertJsonSceneToLegacy(
+            std::string_view input, std::string& legacy, std::string& error)
+        {
+            error.clear();
+            Json document;
+            try {
+                document = Json::parse(input);
+            } catch (const Json::parse_error& exception) {
+                error = std::string{"Invalid JSON scene: "} + exception.what();
+                return false;
+            }
+
+            try {
+                if (!document.is_object() ||
+                    document.at("format") != "stratium.scene") {
+                    error = "JSON scene format identifier is missing or invalid.";
+                    return false;
+                }
+                const auto& version = document.at("version");
+                if (!IsJsonInteger(version) ||
+                    (version.is_number_unsigned()
+                         ? version.get<std::uint64_t>() != 1
+                         : version.get<std::int64_t>() != 1)) {
+                    error = "Unsupported JSON scene format version.";
+                    return false;
+                }
+                const auto& entities = document.at("entities");
+                if (!entities.is_array() ||
+                    entities.size() > MaximumSceneEntities) {
+                    error =
+                        "JSON scene entities must be an array within the supported limit.";
+                    return false;
+                }
+
+                std::ostringstream stream;
+                stream.imbue(std::locale::classic());
+                stream << "STRATIUM_SCENE "
+                       << SceneSerializer::CurrentVersion << '\n'
+                       << "entities " << entities.size() << '\n'
+                       << std::setprecision(
+                              std::numeric_limits<float>::max_digits10);
+                for (std::size_t index = 0; index < entities.size(); ++index) {
+                    const auto field = "entities[" + std::to_string(index) + "]";
+                    const auto& entity = entities[index];
+                    if (!entity.is_object()) {
+                        error = field + " must be an object.";
+                        return false;
+                    }
+                    std::string name;
+                    if (!ReadJsonString(
+                            entity.at("name"), name, field + ".name", error) ||
+                        name.empty()) {
+                        if (error.empty()) {
+                            error = field + ".name must not be empty.";
+                        }
+                        return false;
+                    }
+
+                    const auto& transform = entity.at("transform");
+                    if (!transform.is_object()) {
+                        error = field + ".transform must be an object.";
+                        return false;
+                    }
+                    std::array<float, 3> position{};
+                    std::array<float, 4> rotation{};
+                    std::array<float, 3> scale{};
+                    if (!ReadJsonFloatArray(
+                            transform.at("position"), position,
+                            field + ".transform.position", error) ||
+                        !ReadJsonFloatArray(
+                            transform.at("rotation"), rotation,
+                            field + ".transform.rotation", error) ||
+                        !ReadJsonFloatArray(
+                            transform.at("scale"), scale,
+                            field + ".transform.scale", error)) {
+                        return false;
+                    }
+
+                    std::int64_t parent = NoParent;
+                    const auto& parent_value = entity.at("parent");
+                    if (!parent_value.is_null()) {
+                        if (!IsJsonInteger(parent_value)) {
+                            error = field + ".parent must be an integer or null; found " +
+                                    parent_value.dump() + ".";
+                            return false;
+                        }
+                        if (parent_value.is_number_unsigned() &&
+                            parent_value.get<std::uint64_t>() >
+                                static_cast<std::uint64_t>(
+                                    std::numeric_limits<std::int64_t>::max())) {
+                            error = field + ".parent is outside the supported range.";
+                            return false;
+                        }
+                        parent = parent_value.get<std::int64_t>();
+                    }
+
+                    std::string mesh_3d_id;
+                    bool mesh_3d_visible = true;
+                    std::string mesh_2d_id;
+                    std::int32_t mesh_2d_layer = 0;
+                    bool mesh_2d_visible = true;
+                    std::string texture_2d_id;
+                    std::array<float, 4> tint{1.0f, 1.0f, 1.0f, 1.0f};
+                    bool has_rigid_body = false;
+                    unsigned int rigid_shape = 0;
+                    unsigned int rigid_motion = 0;
+                    std::array<float, 3> rigid_half_extents{};
+                    float rigid_radius = 0.0f;
+                    float rigid_mass = 0.0f;
+                    float rigid_friction = 0.0f;
+                    float rigid_restitution = 0.0f;
+                    bool has_rigid_body_2d = false;
+                    unsigned int rigid_2d_shape = 0;
+                    unsigned int rigid_2d_motion = 0;
+                    std::array<float, 2> rigid_2d_half_extents{};
+                    float rigid_2d_radius = 0.0f;
+                    float rigid_2d_density = 0.0f;
+                    float rigid_2d_friction = 0.0f;
+                    float rigid_2d_restitution = 0.0f;
+                    float rigid_2d_gravity_scale = 0.0f;
+                    bool rigid_2d_fixed_rotation = false;
+                    bool has_lua_script = false;
+                    std::string lua_script_id;
+                    bool lua_script_enabled = true;
+
+                    const auto& components = entity.at("components");
+                    if (!components.is_object()) {
+                        error = field + ".components must be an object.";
+                        return false;
+                    }
+                    if (const auto it = components.find("mesh_render");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field = field + ".components.mesh_render";
+                        if (!it->is_object() ||
+                            !ReadJsonString(
+                                it->at("asset_id"), mesh_3d_id,
+                                component_field + ".asset_id", error) ||
+                            mesh_3d_id.empty() ||
+                            !ReadJsonBool(
+                                it->at("visible"), mesh_3d_visible,
+                                component_field + ".visible", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                    }
+                    if (const auto it = components.find("mesh_render_2d");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.mesh_render_2d";
+                        if (!it->is_object() ||
+                            !ReadJsonString(
+                                it->at("asset_id"), mesh_2d_id,
+                                component_field + ".asset_id", error) ||
+                            mesh_2d_id.empty() ||
+                            !ReadJsonInt32(
+                                it->at("layer"), mesh_2d_layer,
+                                component_field + ".layer", error) ||
+                            !ReadJsonBool(
+                                it->at("visible"), mesh_2d_visible,
+                                component_field + ".visible", error) ||
+                            !ReadJsonString(
+                                it->at("texture_asset_id"), texture_2d_id,
+                                component_field + ".texture_asset_id", error) ||
+                            !ReadJsonFloatArray(
+                                it->at("tint"), tint,
+                                component_field + ".tint", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                    }
+                    if (const auto it = components.find("rigid_body");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.rigid_body";
+                        has_rigid_body = true;
+                        if (!it->is_object() ||
+                            !ReadEnum(
+                                it->at("shape"), {"box", "sphere"},
+                                rigid_shape, component_field + ".shape", error) ||
+                            !ReadEnum(
+                                it->at("motion"),
+                                {"static", "kinematic", "dynamic"},
+                                rigid_motion, component_field + ".motion", error) ||
+                            !ReadJsonFloatArray(
+                                it->at("half_extents"), rigid_half_extents,
+                                component_field + ".half_extents", error) ||
+                            !ReadJsonFloat(
+                                it->at("radius"), rigid_radius,
+                                component_field + ".radius", error) ||
+                            !ReadJsonFloat(
+                                it->at("mass"), rigid_mass,
+                                component_field + ".mass", error) ||
+                            !ReadJsonFloat(
+                                it->at("friction"), rigid_friction,
+                                component_field + ".friction", error) ||
+                            !ReadJsonFloat(
+                                it->at("restitution"), rigid_restitution,
+                                component_field + ".restitution", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                    }
+                    if (const auto it = components.find("rigid_body_2d");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.rigid_body_2d";
+                        has_rigid_body_2d = true;
+                        if (!it->is_object() ||
+                            !ReadEnum(
+                                it->at("shape"), {"box", "circle"},
+                                rigid_2d_shape, component_field + ".shape", error) ||
+                            !ReadEnum(
+                                it->at("motion"),
+                                {"static", "kinematic", "dynamic"},
+                                rigid_2d_motion, component_field + ".motion", error) ||
+                            !ReadJsonFloatArray(
+                                it->at("half_extents"), rigid_2d_half_extents,
+                                component_field + ".half_extents", error) ||
+                            !ReadJsonFloat(
+                                it->at("radius"), rigid_2d_radius,
+                                component_field + ".radius", error) ||
+                            !ReadJsonFloat(
+                                it->at("density"), rigid_2d_density,
+                                component_field + ".density", error) ||
+                            !ReadJsonFloat(
+                                it->at("friction"), rigid_2d_friction,
+                                component_field + ".friction", error) ||
+                            !ReadJsonFloat(
+                                it->at("restitution"), rigid_2d_restitution,
+                                component_field + ".restitution", error) ||
+                            !ReadJsonFloat(
+                                it->at("gravity_scale"),
+                                rigid_2d_gravity_scale,
+                                component_field + ".gravity_scale", error) ||
+                            !ReadJsonBool(
+                                it->at("fixed_rotation"),
+                                rigid_2d_fixed_rotation,
+                                component_field + ".fixed_rotation", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                    }
+                    if (const auto it = components.find("lua_script");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.lua_script";
+                        has_lua_script = true;
+                        if (!it->is_object() ||
+                            !ReadJsonString(
+                                it->at("asset_id"), lua_script_id,
+                                component_field + ".asset_id", error) ||
+                            !ReadJsonBool(
+                                it->at("enabled"), lua_script_enabled,
+                                component_field + ".enabled", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                    }
+
+                    stream << "entity " << index << ' ' << std::quoted(name) << ' '
+                           << position[0] << ' ' << position[1] << ' '
+                           << position[2] << ' '
+                           << rotation[0] << ' ' << rotation[1] << ' '
+                           << rotation[2] << ' ' << rotation[3] << ' '
+                           << scale[0] << ' ' << scale[1] << ' '
+                           << scale[2] << ' ' << parent << ' '
+                           << std::quoted(mesh_3d_id) << ' '
+                           << mesh_3d_visible << ' '
+                           << std::quoted(mesh_2d_id) << ' '
+                           << mesh_2d_layer << ' ' << mesh_2d_visible << ' '
+                           << std::quoted(texture_2d_id) << ' '
+                           << tint[0] << ' ' << tint[1] << ' '
+                           << tint[2] << ' ' << tint[3] << ' '
+                           << has_rigid_body;
+                    if (has_rigid_body) {
+                        stream << ' ' << rigid_shape << ' ' << rigid_motion
+                               << ' ' << rigid_half_extents[0] << ' '
+                               << rigid_half_extents[1] << ' '
+                               << rigid_half_extents[2] << ' '
+                               << rigid_radius << ' ' << rigid_mass << ' '
+                               << rigid_friction << ' ' << rigid_restitution;
+                    }
+                    stream << ' ' << has_rigid_body_2d;
+                    if (has_rigid_body_2d) {
+                        stream << ' ' << rigid_2d_shape << ' '
+                               << rigid_2d_motion << ' '
+                               << rigid_2d_half_extents[0] << ' '
+                               << rigid_2d_half_extents[1] << ' '
+                               << rigid_2d_radius << ' ' << rigid_2d_density << ' '
+                               << rigid_2d_friction << ' '
+                               << rigid_2d_restitution << ' '
+                               << rigid_2d_gravity_scale << ' '
+                               << rigid_2d_fixed_rotation;
+                    }
+                    stream << ' ' << has_lua_script;
+                    if (has_lua_script) {
+                        stream << ' ' << std::quoted(lua_script_id) << ' '
+                               << lua_script_enabled;
+                    }
+                    stream << '\n';
+                }
+                if (!stream) {
+                    error = "Could not convert JSON scene to the internal format.";
+                    return false;
+                }
+                legacy = stream.str();
+                error.clear();
+                return true;
+            } catch (const Json::exception& exception) {
+                error = std::string{"Invalid JSON scene structure: "} +
+                        exception.what();
+                return false;
+            }
+        }
+
     } // namespace
 
     bool SceneSerializer::Serialize(
@@ -145,9 +631,11 @@ namespace Stratium {
             static_cast<std::size_t>(
                 registry.ComponentPoolSize<Graphics::MeshRender>() != 0) +
             static_cast<std::size_t>(
-                registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0);
+                registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0) +
+            static_cast<std::size_t>(
+                registry.ComponentPoolSize<LuaScriptComponent>() != 0);
         if (registry.ActiveComponentPoolCount() > known_active_pool_count) {
-            error = "Scene version 4 cannot serialize custom ECS component types.";
+            error = "Scene version 5 cannot serialize custom ECS component types.";
             return false;
         }
         std::unordered_map<std::uint32_t, std::uint32_t> scene_ids;
@@ -208,6 +696,16 @@ namespace Stratium {
                     return false;
                 }
             }
+            if (const auto* lua_script =
+                    registry.TryGet<LuaScriptComponent>(entity)) {
+                if (!IsValidLuaScriptAssetId(lua_script->asset_id)) {
+                    error = "Lua Script component requires a valid project asset ID.";
+                    return false;
+                }
+                record.has_lua_script = true;
+                record.lua_script_asset_id = lua_script->asset_id;
+                record.lua_script_enabled = lua_script->enabled;
+            }
             if (record.has_rigid_body && record.has_rigid_body_2d) {
                 error = "An entity cannot have both 2D and 3D Physics bodies.";
                 return false;
@@ -242,55 +740,113 @@ namespace Stratium {
             records.push_back(std::move(record));
         }
 
-        std::ostringstream stream;
-        stream.imbue(std::locale::classic());
-        stream << "STRATIUM_SCENE " << CurrentVersion << '\n'
-               << "entities " << records.size() << '\n'
-               << std::setprecision(std::numeric_limits<float>::max_digits10);
-        for (std::size_t id = 0; id < records.size(); ++id) {
-            const auto& record = records[id];
-            stream << "entity " << id << ' ' << std::quoted(record.name) << ' '
-                   << record.position.x << ' ' << record.position.y << ' '
-                   << record.position.z << ' '
-                   << record.rotation.x << ' ' << record.rotation.y << ' '
-                   << record.rotation.z << ' ' << record.rotation.w << ' '
-                   << record.scale.x << ' ' << record.scale.y << ' '
-                   << record.scale.z << ' ' << record.parent << ' '
-                   << std::quoted(record.mesh_3d_asset_id) << ' '
-                   << record.mesh_3d_visible << ' '
-                   << std::quoted(record.mesh_2d_asset_id) << ' '
-                   << record.mesh_2d_layer << ' ' << record.mesh_2d_visible << ' '
-                   << std::quoted(record.texture_2d_asset_id) << ' '
-                   << record.sprite_tint.r << ' ' << record.sprite_tint.g << ' '
-                   << record.sprite_tint.b << ' ' << record.sprite_tint.a << ' '
-                   << record.has_rigid_body;
+        const auto motion_name = [](Physics::BodyMotion motion) {
+            switch (motion) {
+            case Physics::BodyMotion::Static:
+                return "static";
+            case Physics::BodyMotion::Kinematic:
+                return "kinematic";
+            case Physics::BodyMotion::Dynamic:
+                return "dynamic";
+            }
+            return "static";
+        };
+        const auto motion_2d_name = [](Physics::Body2DMotion motion) {
+            switch (motion) {
+            case Physics::Body2DMotion::Static:
+                return "static";
+            case Physics::Body2DMotion::Kinematic:
+                return "kinematic";
+            case Physics::Body2DMotion::Dynamic:
+                return "dynamic";
+            }
+            return "static";
+        };
+
+        Json document{
+            {"format", "stratium.scene"},
+            {"version", 1},
+            {"entities", Json::array()}};
+        for (const auto& record : records) {
+            Json entity{
+                {"name", record.name},
+                {"parent", record.parent < 0
+                     ? Json(nullptr)
+                     : Json(record.parent)},
+                {"transform",
+                    {
+                        {"position",
+                            {record.position.x, record.position.y,
+                             record.position.z}},
+                        {"rotation",
+                            {record.rotation.x, record.rotation.y,
+                             record.rotation.z, record.rotation.w}},
+                        {"scale",
+                            {record.scale.x, record.scale.y, record.scale.z}}}},
+                {"components", Json::object()}};
+            auto& components = entity["components"];
+
+            if (!record.mesh_3d_asset_id.empty()) {
+                components["mesh_render"] = {
+                    {"asset_id", record.mesh_3d_asset_id},
+                    {"visible", record.mesh_3d_visible}};
+            }
+            if (!record.mesh_2d_asset_id.empty()) {
+                components["mesh_render_2d"] = {
+                    {"asset_id", record.mesh_2d_asset_id},
+                    {"layer", record.mesh_2d_layer},
+                    {"visible", record.mesh_2d_visible},
+                    {"texture_asset_id", record.texture_2d_asset_id},
+                    {"tint",
+                        {record.sprite_tint.r, record.sprite_tint.g,
+                         record.sprite_tint.b, record.sprite_tint.a}}};
+            }
             if (record.has_rigid_body) {
                 const auto& body = record.rigid_body;
-                stream << ' ' << static_cast<unsigned int>(body.shape)
-                       << ' ' << static_cast<unsigned int>(body.motion)
-                       << ' ' << body.half_extents.x << ' '
-                       << body.half_extents.y << ' ' << body.half_extents.z
-                       << ' ' << body.radius << ' ' << body.mass << ' '
-                       << body.friction << ' ' << body.restitution;
+                components["rigid_body"] = {
+                    {"shape", body.shape == Physics::ShapeType::Box
+                         ? "box"
+                         : "sphere"},
+                    {"motion", motion_name(body.motion)},
+                    {"half_extents",
+                        {body.half_extents.x, body.half_extents.y,
+                         body.half_extents.z}},
+                    {"radius", body.radius},
+                    {"mass", body.mass},
+                    {"friction", body.friction},
+                    {"restitution", body.restitution}};
             }
-            stream << ' ' << record.has_rigid_body_2d;
             if (record.has_rigid_body_2d) {
                 const auto& body = record.rigid_body_2d;
-                stream << ' ' << static_cast<unsigned int>(body.shape)
-                       << ' ' << static_cast<unsigned int>(body.motion)
-                       << ' ' << body.half_extents.x << ' '
-                       << body.half_extents.y << ' ' << body.radius << ' '
-                       << body.density << ' ' << body.friction << ' '
-                       << body.restitution << ' ' << body.gravity_scale << ' '
-                       << body.fixed_rotation;
+                components["rigid_body_2d"] = {
+                    {"shape", body.shape == Physics::Shape2DType::Box
+                         ? "box"
+                         : "circle"},
+                    {"motion", motion_2d_name(body.motion)},
+                    {"half_extents",
+                        {body.half_extents.x, body.half_extents.y}},
+                    {"radius", body.radius},
+                    {"density", body.density},
+                    {"friction", body.friction},
+                    {"restitution", body.restitution},
+                    {"gravity_scale", body.gravity_scale},
+                    {"fixed_rotation", body.fixed_rotation}};
             }
-            stream << '\n';
+            if (record.has_lua_script) {
+                components["lua_script"] = {
+                    {"asset_id", record.lua_script_asset_id},
+                    {"enabled", record.lua_script_enabled}};
+            }
+            document["entities"].push_back(std::move(entity));
         }
-        if (!stream) {
-            error = "Failed to serialize scene data.";
+
+        try {
+            output = document.dump(2) + '\n';
+        } catch (const Json::exception& exception) {
+            error = std::string{"Failed to serialize scene JSON: "} +
+                    exception.what();
             return false;
         }
-        output = stream.str();
         if (output.size() > MaximumSceneFileBytes) {
             error = "Serialized scene exceeds the supported file size.";
             return false;
@@ -312,6 +868,15 @@ namespace Stratium {
             error = "Scene deserialization is not allowed during ECS iteration.";
             return false;
         }
+        const auto first_content = input.find_first_not_of(" \t\n\r");
+        if (first_content != std::string_view::npos &&
+            input[first_content] == '{') {
+            std::string legacy_scene;
+            if (!ConvertJsonSceneToLegacy(input, legacy_scene, error)) {
+                return false;
+            }
+            return Deserialize(world, legacy_scene, error);
+        }
         std::istringstream stream{std::string{input}};
         stream.imbue(std::locale::classic());
         std::string magic;
@@ -322,7 +887,7 @@ namespace Stratium {
             error = "Scene header is missing or invalid.";
             return false;
         }
-        if (version != 1 && version != 2 && version != 3 &&
+        if (version != 1 && version != 2 && version != 3 && version != 4 &&
             version != CurrentVersion) {
             error = "Unsupported scene format version: " + std::to_string(version);
             return false;
@@ -422,6 +987,20 @@ namespace Stratium {
                     error = "An entity cannot have both 2D and 3D Physics bodies.";
                     return false;
                 }
+                if (version >= 5) {
+                    if (!(stream >> record.has_lua_script)) {
+                        error = "Scene contains malformed Lua Script component data.";
+                        return false;
+                    }
+                    if (record.has_lua_script) {
+                        if (!(stream >> std::quoted(record.lua_script_asset_id) >>
+                                record.lua_script_enabled) ||
+                            !IsValidLuaScriptAssetId(record.lua_script_asset_id)) {
+                            error = "Scene contains an invalid Lua Script asset reference.";
+                            return false;
+                        }
+                    }
+                }
             }
             ids_seen[id] = true;
             records[id] = std::move(record);
@@ -520,6 +1099,13 @@ namespace Stratium {
                     auto& rigid_body =
                         staging_world.GetRegistry().Emplace<RigidBody2D>(entity);
                     rigid_body.m_settings = record.rigid_body_2d;
+                }
+                if (record.has_lua_script) {
+                    staging_world.GetRegistry().Emplace<LuaScriptComponent>(
+                        entity,
+                        LuaScriptComponent{
+                            record.lua_script_asset_id,
+                            record.lua_script_enabled});
                 }
                 loaded_entities.push_back(entity);
             }

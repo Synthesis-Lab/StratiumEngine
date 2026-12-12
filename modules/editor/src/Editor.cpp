@@ -6,6 +6,7 @@
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
 #include "EditorHistory.hpp"
 #include "EditorAssetCatalog.hpp"
+#include "EditorConfig.hpp"
 #include "EditorPalette.hpp"
 #include "GltfAssetParser.hpp"
 #include "ViewportMath.hpp"
@@ -19,27 +20,16 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cfloat>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
 
 namespace Stratium::Editor {
     namespace {
@@ -352,21 +342,25 @@ namespace Stratium::Editor {
         : m_engine(engine),
           m_preferences_directory(std::move(preferences_directory)),
           m_project_root(STRATIUM_PROJECT_ROOT),
-          m_asset_directory(m_project_root / "assets"),
+          m_asset_root(m_project_root / "assets"),
+          m_asset_directory(m_asset_root),
           m_asset_catalog(std::make_unique<Detail::EditorAssetCatalog>()),
           m_history(std::make_unique<Detail::EditorHistory>())
     {
         constexpr char default_scene[] = "scenes/main.stratium";
         std::copy(std::begin(default_scene), std::end(default_scene), m_scene_path.begin());
         constexpr char default_lua[] =
-            "-- Create an entity and set its position:\n"
-            "local entity = Stratium.create_entity()\n"
-            "Stratium.set_position(entity, 0, 0, 0)";
+            "local Stratium = require(\"stratium\")\n"
+            "local entity = Stratium.Entity.create(\"Console entity\")\n"
+            "Stratium.Transform.set_position(\n"
+            "    entity, Stratium.Math.vec3(0, 0, 0))";
         std::copy(std::begin(default_lua), std::end(default_lua), m_lua_source.begin());
     }
 
     Editor::~Editor()
     {
+        m_script_engine.StopScripts();
+        StopAudioPreview();
         auto& renderer = m_engine.GetRenderer();
         if (!renderer.IsInitialized()) {
             return;
@@ -398,6 +392,13 @@ namespace Stratium::Editor {
         }
     }
 
+    void Editor::Shutdown()
+    {
+        m_script_engine.StopScripts();
+        StopAudioPreview();
+        m_play_session_active = false;
+    }
+
     bool Editor::Initialize()
     {
         std::error_code filesystem_error;
@@ -408,9 +409,17 @@ namespace Stratium::Editor {
             return false;
         }
 
+        std::filesystem::create_directories(m_asset_root, filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not create project assets directory: " +
+                filesystem_error.message());
+            return false;
+        }
+
         auto& assets = m_engine.GetAssets();
         if (!assets.IsInitialized()) {
-            if (!assets.Initialize({m_asset_directory})) {
+            if (!assets.Initialize({m_asset_root})) {
                 SetLastError(
                     "Could not initialize project assets: " +
                     assets.GetLastError());
@@ -421,7 +430,7 @@ namespace Stratium::Editor {
                 assets.GetRootDirectory(), filesystem_error);
             std::error_code expected_root_error;
             const auto expected_root = std::filesystem::weakly_canonical(
-                m_asset_directory, expected_root_error);
+                m_asset_root, expected_root_error);
             if (filesystem_error || expected_root_error ||
                 configured_root != expected_root) {
                 SetLastError(
@@ -460,18 +469,6 @@ namespace Stratium::Editor {
             SetLastError("Could not inspect editor layout preferences: " +
                          filesystem_error.message());
         }
-        const auto theme_path = m_preferences_directory / "theme.ini";
-        std::ifstream theme_file(theme_path);
-        std::string theme;
-        if (theme_file && std::getline(theme_file, theme)) {
-            if (theme == "light") {
-                m_theme_preference = ThemePreference::Light;
-            } else if (theme == "dark") {
-                m_theme_preference = ThemePreference::Dark;
-            } else {
-                m_theme_preference = ThemePreference::System;
-            }
-        }
         RefreshSystemTheme();
         m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
         if (!m_lua_available) {
@@ -504,6 +501,13 @@ namespace Stratium::Editor {
 
     void Editor::ProcessPendingResources()
     {
+        if (m_play_session_active &&
+            !m_script_engine.ReloadChangedScripts()) {
+            SetLastError(
+                "Lua hot reload failed: " + m_script_engine.GetLastError());
+        } else if (m_last_error.starts_with("Lua hot reload failed: ")) {
+            m_last_error.clear();
+        }
         if (m_gltf_resolution_pending) {
             ResolveGltfMeshes();
         }
@@ -547,6 +551,20 @@ namespace Stratium::Editor {
         renderable->tint = glm::vec4{1.0f};
         MarkSceneChanged();
         PushOutput("Created sprite from " + renderable->texture_asset_id + ".");
+    }
+
+    void Editor::FixedUpdateScripts(float delta_seconds)
+    {
+        if (m_play_session_active && m_lua_available) {
+            m_script_engine.FixedUpdate(delta_seconds);
+        }
+    }
+
+    void Editor::UpdateScripts(float delta_seconds)
+    {
+        if (m_play_session_active && m_lua_available) {
+            m_script_engine.Update(delta_seconds);
+        }
     }
 
     void Editor::Draw()
@@ -816,8 +834,7 @@ namespace Stratium::Editor {
                         : "Create a new empty scene?");
                 ImGui::Spacing();
                 if (m_dirty && ImGui::Button("Save and Create")) {
-                    if (SaveScene() && CreateNewScene()) {
-                        m_show_new_scene_confirmation = false;
+                    if (ConfirmNewScene(true)) {
                         ImGui::CloseCurrentPopup();
                     }
                 }
@@ -825,14 +842,13 @@ namespace Stratium::Editor {
                     ImGui::SameLine();
                 }
                 if (ImGui::Button(m_dirty ? "Discard and Create" : "Create")) {
-                    if (CreateNewScene()) {
-                        m_show_new_scene_confirmation = false;
+                    if (ConfirmNewScene(false)) {
                         ImGui::CloseCurrentPopup();
                     }
                 }
                 ImGui::SameLine();
                 if (ImGui::Button("Cancel")) {
-                    m_show_new_scene_confirmation = false;
+                    CancelNewSceneConfirmation();
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
@@ -848,21 +864,19 @@ namespace Stratium::Editor {
                     "Save the current scene before loading the selected scene?");
                 ImGui::Spacing();
                 if (ImGui::Button("Save and Load")) {
-                    if (SaveScene() && LoadScene(m_pending_scene_path)) {
-                        m_show_load_scene_confirmation = false;
+                    if (ConfirmLoadScene(true)) {
                         ImGui::CloseCurrentPopup();
                     }
                 }
                 ImGui::SameLine();
                 if (ImGui::Button("Discard and Load")) {
-                    if (LoadScene(m_pending_scene_path)) {
-                        m_show_load_scene_confirmation = false;
+                    if (ConfirmLoadScene(false)) {
                         ImGui::CloseCurrentPopup();
                     }
                 }
                 ImGui::SameLine();
                 if (ImGui::Button("Cancel")) {
-                    m_show_load_scene_confirmation = false;
+                    CancelLoadSceneConfirmation();
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
@@ -1239,6 +1253,71 @@ namespace Stratium::Editor {
             if (remove_component) {
                 registry.Remove<Graphics::MeshRender2D>(m_selected_entity);
                 MarkSceneChanged();
+            }
+        }
+
+        auto* lua_script =
+            registry.TryGet<LuaScriptComponent>(m_selected_entity);
+        std::string selected_lua_asset_id;
+        if (!m_selected_asset_path.empty()) {
+            std::string extension = m_selected_asset_path.extension().string();
+            std::transform(
+                extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char character) {
+                    return static_cast<char>(std::tolower(character));
+                });
+            const auto relative =
+                m_selected_asset_path.lexically_relative(m_project_root);
+            const auto relative_string = relative.generic_string();
+            if (extension == ".lua" && !relative.empty() &&
+                !relative.is_absolute() && relative_string.starts_with("assets/")) {
+                selected_lua_asset_id = relative_string;
+            }
+        }
+        ImGui::Separator();
+        if (lua_script) {
+            ImGui::TextUnformatted("Lua Script");
+            if (ImGui::Checkbox("Enabled##lua-script", &lua_script->enabled)) {
+                MarkSceneChanged(ImGui::GetActiveID());
+            }
+            ImGui::TextWrapped("Asset: %s", lua_script->asset_id.c_str());
+            ImGui::BeginDisabled(
+                !can_edit || selected_lua_asset_id.empty() ||
+                selected_lua_asset_id == lua_script->asset_id);
+            if (ImGui::Button("Use Selected Lua Asset")) {
+                lua_script->asset_id = selected_lua_asset_id;
+                MarkSceneChanged();
+            }
+            ImGui::EndDisabled();
+            if (m_play_session_active && lua_script->enabled) {
+                const auto script_error =
+                    m_script_engine.GetScriptError(m_selected_entity);
+                if (!script_error.empty()) {
+                    ImGui::TextWrapped("Runtime error: %.*s",
+                        static_cast<int>(script_error.size()),
+                        script_error.data());
+                } else {
+                    ImGui::TextDisabled("Running; source changes hot-reload automatically.");
+                }
+            }
+            ImGui::BeginDisabled(!can_edit);
+            if (ImGui::Button("Remove Lua Script")) {
+                registry.Remove<LuaScriptComponent>(m_selected_entity);
+                MarkSceneChanged();
+            }
+            ImGui::EndDisabled();
+        } else {
+            ImGui::BeginDisabled(!can_edit || selected_lua_asset_id.empty());
+            if (ImGui::Button("Add Lua Script")) {
+                registry.Emplace<LuaScriptComponent>(
+                    m_selected_entity,
+                    LuaScriptComponent{selected_lua_asset_id, true});
+                MarkSceneChanged();
+            }
+            ImGui::EndDisabled();
+            if (selected_lua_asset_id.empty()) {
+                ImGui::TextDisabled(
+                    "Select a .lua asset in Content Browser to add it.");
             }
         }
         ImGui::EndDisabled();
@@ -1913,7 +1992,8 @@ namespace Stratium::Editor {
         const auto relative_directory =
             m_asset_directory.lexically_relative(m_project_root);
         if (ImGui::Button("Up") &&
-            m_asset_directory != m_project_root / "assets") {
+            m_asset_directory != m_asset_root) {
+            StopAudioPreview();
             m_asset_directory = m_asset_directory.parent_path();
             m_selected_asset_path.clear();
         }
@@ -1998,6 +2078,9 @@ namespace Stratium::Editor {
                         is_selected,
                         ImGuiSelectableFlags_AllowDoubleClick);
                     if (clicked) {
+                        if (path != m_selected_asset_path) {
+                            StopAudioPreview();
+                        }
                         m_selected_asset_path = path;
                         if (is_directory) {
                             m_asset_inspection_summary.clear();
@@ -2026,7 +2109,7 @@ namespace Stratium::Editor {
                         if ((extension == ".png" || extension == ".glb") &&
                             ImGui::BeginDragDropSource()) {
                             const auto relative_path =
-                                path.lexically_relative(m_project_root / "assets")
+                                path.lexically_relative(m_asset_root)
                                     .generic_string();
                             const char* payload_type =
                                 extension == ".png"
@@ -2070,7 +2153,7 @@ namespace Stratium::Editor {
                 InspectSelectedAsset();
             }
             const auto asset_relative_path =
-                m_selected_asset_path.lexically_relative(m_project_root / "assets");
+                m_selected_asset_path.lexically_relative(m_asset_root);
             ImGui::TextWrapped(
                 "Asset ID: assets/%s",
                 asset_relative_path.generic_string().c_str());
@@ -2168,6 +2251,8 @@ namespace Stratium::Editor {
                 return static_cast<char>(std::tolower(character));
             });
         const bool selected_asset_is_png = normalized_extension == ".png";
+        const bool selected_asset_is_audio =
+            normalized_extension == ".wav" || normalized_extension == ".ogg";
         const bool can_edit = m_engine.IsPaused();
         ImGui::BeginDisabled(!can_edit || !selected_asset_is_file ||
                              !selected_asset_is_png);
@@ -2181,6 +2266,32 @@ namespace Stratium::Editor {
                     Detail::GetEditorPalette(m_light_theme).error),
                 "Could not inspect selected asset: %s",
                 selected_asset_error.message().c_str());
+        }
+        if (selected_asset_is_file && selected_asset_is_audio) {
+            ImGui::Separator();
+            ImGui::TextUnformatted("Audio Preview");
+            if (ImGui::SliderFloat(
+                    "Preview Volume", &m_audio_preview_volume, 0.0f, 1.0f,
+                    "%.2f") &&
+                m_audio_preview_sound &&
+                !m_engine.GetAudio().SetVolume(
+                    m_audio_preview_sound, m_audio_preview_volume)) {
+                SetLastError(
+                    "Could not set audio preview volume: " +
+                    m_engine.GetAudio().GetLastError());
+            }
+            if (ImGui::Button("Play Audio Preview")) {
+                PlaySelectedAudioPreview();
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!m_audio_preview_sound);
+            if (ImGui::Button("Stop Audio Preview")) {
+                const bool had_preview = static_cast<bool>(m_audio_preview_sound);
+                if (StopAudioPreview() && had_preview) {
+                    PushOutput("Stopped audio preview.");
+                }
+            }
+            ImGui::EndDisabled();
         }
         ImGui::Separator();
         ImGui::TextUnformatted("Mesh Asset Catalog");
@@ -2301,25 +2412,26 @@ namespace Stratium::Editor {
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
-        const auto path = m_preferences_directory / "theme.ini";
-        std::ofstream theme_file(path, std::ios::trunc);
-        if (!theme_file) {
-            SetLastError("Could not save editor theme preference: " + path.string());
-            return;
-        }
+        std::string theme;
         switch (preference) {
         case ThemePreference::System:
-            theme_file << "system\n";
+            theme = "system";
             break;
         case ThemePreference::Dark:
-            theme_file << "dark\n";
+            theme = "dark";
             break;
         case ThemePreference::Light:
-            theme_file << "light\n";
+            theme = "light";
             break;
         }
-        if (!theme_file) {
-            SetLastError("Could not write editor theme preference: " + path.string());
+        const auto* msaa_option =
+            FindMSAAOption(m_engine.GetRenderer().GetMSAASampleCount());
+        Detail::EditorPreferences preferences{
+            std::move(theme), msaa_option ? msaa_option->value : 1};
+        std::string error;
+        if (!Detail::SaveEditorPreferences(
+                m_preferences_directory, preferences, error)) {
+            SetLastError("Could not save editor preferences: " + error);
             return;
         }
         m_last_error.clear();
@@ -2359,7 +2471,29 @@ namespace Stratium::Editor {
         }
         m_play_saved_dirty = m_dirty;
         m_play_saved_scene_mode = m_scene_mode;
+        if (!m_script_engine.StartScripts(m_asset_root)) {
+            m_play_snapshot.clear();
+            SetLastError(
+                "Could not start Lua scripts for Play mode: " +
+                m_script_engine.GetLastError());
+            return false;
+        }
+        auto& registry = m_engine.GetWorld().GetRegistry();
+        registry.Each<LuaScriptComponent>(
+            [this](ECS::Entity entity, LuaScriptComponent& component) {
+                if (!component.enabled) {
+                    return;
+                }
+                const auto script_error =
+                    m_script_engine.GetScriptError(entity);
+                if (!script_error.empty()) {
+                    PushOutput(
+                        "Lua script '" + component.asset_id + "' failed: " +
+                        std::string{script_error});
+                }
+            });
         if (!m_engine.SetPaused(false)) {
+            m_script_engine.StopScripts();
             m_play_snapshot.clear();
             SetLastError(
                 "Could not start Play mode: " + m_engine.GetLastError());
@@ -2382,6 +2516,7 @@ namespace Stratium::Editor {
                 m_engine.GetLastError());
             return false;
         }
+        m_script_engine.StopScripts();
         std::string error;
         if (!SceneSerializer::Deserialize(
                 m_engine.GetWorld(), m_play_snapshot, error)) {
@@ -2411,6 +2546,42 @@ namespace Stratium::Editor {
         return true;
     }
 
+    bool Editor::ConfirmNewScene(bool save_current_scene)
+    {
+        if (save_current_scene && m_dirty && !SaveScene()) {
+            return false;
+        }
+        if (!CreateNewScene()) {
+            return false;
+        }
+        m_show_new_scene_confirmation = false;
+        return true;
+    }
+
+    bool Editor::ConfirmLoadScene(bool save_current_scene)
+    {
+        if (save_current_scene && !SaveScene()) {
+            return false;
+        }
+        if (!LoadScene(m_pending_scene_path)) {
+            return false;
+        }
+        m_show_load_scene_confirmation = false;
+        m_pending_scene_path.clear();
+        return true;
+    }
+
+    void Editor::CancelNewSceneConfirmation()
+    {
+        m_show_new_scene_confirmation = false;
+    }
+
+    void Editor::CancelLoadSceneConfirmation()
+    {
+        m_show_load_scene_confirmation = false;
+        m_pending_scene_path.clear();
+    }
+
     bool Editor::OpenInVSCode(const std::filesystem::path& path)
     {
         std::error_code filesystem_error;
@@ -2436,7 +2607,7 @@ namespace Stratium::Editor {
 
     void Editor::CreateLuaScriptAsset()
     {
-        const auto asset_root = m_project_root / "assets";
+        const auto asset_root = m_asset_root;
         const auto relative_directory =
             m_asset_directory.lexically_relative(asset_root);
         if (relative_directory.empty() || relative_directory.is_absolute() ||
@@ -2448,9 +2619,16 @@ namespace Stratium::Editor {
 
         const std::string source =
             "-- Stratium Engine Lua script\n"
-            "-- Open this file in VS Code to edit it.\n\n"
-            "local entity = Stratium.create_entity()\n"
-            "Stratium.set_position(entity, 0, 0, 0)\n";
+            "-- Called when the entity enters the scene for the first time.\n"
+            "local Stratium = require(\"stratium\")\n\n"
+            "function on_start(self)\n"
+            "end\n\n"
+            "-- Called every fixed simulation tick.\n"
+            "function on_tick(self, dt)\n"
+            "end\n\n"
+            "-- Called every frame.\n"
+            "function on_update(self, dt)\n"
+            "end\n";
         std::error_code filesystem_error;
         std::filesystem::create_directories(m_asset_directory, filesystem_error);
         if (filesystem_error) {
@@ -2464,7 +2642,7 @@ namespace Stratium::Editor {
         std::string asset_path;
         for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
             const auto filename = suffix == 1
-                ? "new_script.lua"
+                ? "Player.lua"
                 : "new_script_" + std::to_string(suffix) + ".lua";
             script_path = m_asset_directory / filename;
             const auto relative_path = script_path.lexically_relative(asset_root);
@@ -2491,6 +2669,9 @@ namespace Stratium::Editor {
             return;
         }
         RefreshAssetCatalog();
+        if (script_path != m_selected_asset_path) {
+            StopAudioPreview();
+        }
         m_selected_asset_path = script_path;
         InspectSelectedAsset();
         PushOutput("Created Lua script asset: " + asset_path);
@@ -2507,7 +2688,7 @@ namespace Stratium::Editor {
             SetLastError("Lua runtime is not available.");
             return;
         }
-        const auto asset_root = m_project_root / "assets";
+        const auto asset_root = m_asset_root;
         const auto relative_path =
             m_selected_asset_path.lexically_relative(asset_root);
         if (relative_path.empty() || relative_path.is_absolute() ||
@@ -2560,6 +2741,140 @@ namespace Stratium::Editor {
         PushOutput("Executed Lua script: " + asset_path);
     }
 
+    bool Editor::PlaySelectedAudioPreview()
+    {
+        auto& audio = m_engine.GetAudio();
+        if (!audio.IsInitialized()) {
+            SetLastError("Audio preview is unavailable because the Audio module is not initialized.");
+            return false;
+        }
+
+        auto extension = m_selected_asset_path.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        if (extension != ".wav" && extension != ".ogg") {
+            SetLastError("Audio preview supports WAV and OGG Vorbis assets.");
+            return false;
+        }
+
+        std::error_code filesystem_error;
+        if (!std::filesystem::is_regular_file(
+                m_selected_asset_path, filesystem_error) ||
+            filesystem_error) {
+            SetLastError(
+                "Selected audio asset is unavailable: " +
+                (filesystem_error
+                     ? filesystem_error.message()
+                     : m_selected_asset_path.string()));
+            return false;
+        }
+        const auto canonical_root =
+            std::filesystem::weakly_canonical(m_asset_root, filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not resolve project assets root: " +
+                filesystem_error.message());
+            return false;
+        }
+        const auto canonical_asset =
+            std::filesystem::weakly_canonical(
+                m_selected_asset_path, filesystem_error);
+        if (filesystem_error) {
+            SetLastError(
+                "Could not resolve selected audio asset: " +
+                filesystem_error.message());
+            return false;
+        }
+        const auto relative_path =
+            canonical_asset.lexically_relative(canonical_root);
+        if (relative_path.empty() || relative_path.is_absolute() ||
+            *relative_path.begin() == "..") {
+            SetLastError("Selected audio asset must be inside project assets.");
+            return false;
+        }
+
+        const auto asset_path = relative_path.generic_string();
+        if (m_audio_preview_sound &&
+            m_audio_preview_path == canonical_asset.generic_string()) {
+            if (audio.IsPlaying(m_audio_preview_sound)) {
+                m_last_error.clear();
+                return true;
+            }
+            if (!audio.Play(m_audio_preview_sound)) {
+                SetLastError(
+                    "Could not play audio preview: " + audio.GetLastError());
+                return false;
+            }
+        } else {
+            if (!StopAudioPreview()) {
+                return false;
+            }
+            m_audio_preview_sound =
+                audio.LoadSound(canonical_asset.string(), true);
+            if (!m_audio_preview_sound) {
+                SetLastError(
+                    "Could not load audio preview '" + asset_path + "': " +
+                    audio.GetLastError());
+                return false;
+            }
+            m_audio_preview_path = canonical_asset.generic_string();
+            if (!audio.SetVolume(
+                    m_audio_preview_sound, m_audio_preview_volume)) {
+                const auto error = audio.GetLastError();
+                StopAudioPreview();
+                SetLastError("Could not set audio preview volume: " + error);
+                return false;
+            }
+            if (!audio.Play(m_audio_preview_sound)) {
+                const auto error = audio.GetLastError();
+                StopAudioPreview();
+                SetLastError("Could not play audio preview: " + error);
+                return false;
+            }
+        }
+
+        m_last_error.clear();
+        PushOutput("Playing audio preview: " + asset_path);
+        return true;
+    }
+
+    bool Editor::StopAudioPreview()
+    {
+        if (!m_audio_preview_sound) {
+            m_audio_preview_path.clear();
+            return true;
+        }
+        auto& audio = m_engine.GetAudio();
+        if (!audio.IsInitialized()) {
+            m_audio_preview_sound = {};
+            m_audio_preview_path.clear();
+            return true;
+        }
+
+        std::string cleanup_errors;
+        if (!audio.Stop(m_audio_preview_sound)) {
+            cleanup_errors =
+                "stop failed: " + audio.GetLastError();
+        }
+        if (!audio.UnloadSound(m_audio_preview_sound)) {
+            if (!cleanup_errors.empty()) {
+                cleanup_errors += "; ";
+            }
+            cleanup_errors += "unload failed: " + audio.GetLastError();
+        }
+        m_audio_preview_sound = {};
+        m_audio_preview_path.clear();
+        if (!cleanup_errors.empty()) {
+            SetLastError("Could not release audio preview: " + cleanup_errors);
+            return false;
+        }
+        m_last_error.clear();
+        return true;
+    }
+
     void Editor::DuplicateSelectedEntity()
     {
         auto& world = m_engine.GetWorld();
@@ -2584,6 +2899,8 @@ namespace Stratium::Editor {
             registry.TryGet<Graphics::MeshRender>(m_selected_entity);
         const auto* source_2d =
             registry.TryGet<Graphics::MeshRender2D>(m_selected_entity);
+        const auto* source_script =
+            registry.TryGet<LuaScriptComponent>(m_selected_entity);
         const bool has_transform = source_transform != nullptr;
         const std::optional<glm::vec3> source_position = source_transform
             ? std::optional<glm::vec3>{source_transform->GetLocalPosition()}
@@ -2601,6 +2918,9 @@ namespace Stratium::Editor {
             : std::nullopt;
         const std::optional<Graphics::MeshRender2D> mesh_2d_copy = source_2d
             ? std::optional<Graphics::MeshRender2D>{*source_2d}
+            : std::nullopt;
+        const std::optional<LuaScriptComponent> script_copy = source_script
+            ? std::optional<LuaScriptComponent>{*source_script}
             : std::nullopt;
         const auto source_name = world.GetEntityName(m_selected_entity);
         const std::string duplicate_name =
@@ -2627,6 +2947,9 @@ namespace Stratium::Editor {
             }
             if (mesh_2d_copy) {
                 registry.Emplace<Graphics::MeshRender2D>(duplicate, *mesh_2d_copy);
+            }
+            if (script_copy) {
+                registry.Emplace<LuaScriptComponent>(duplicate, *script_copy);
             }
         } catch (const std::exception& exception) {
             std::string error =
@@ -2706,7 +3029,7 @@ namespace Stratium::Editor {
             SetLastError("Pause simulation before creating a sprite.");
             return;
         }
-        const auto asset_root = m_project_root / "assets";
+        const auto asset_root = m_asset_root;
         const auto relative_path =
             m_selected_asset_path.lexically_relative(asset_root);
         if (relative_path.empty() || *relative_path.begin() == "..") {
@@ -2775,9 +3098,13 @@ namespace Stratium::Editor {
                 ? Detail::AssetKind::GltfBinary
                 : extension == ".lua"
                     ? Detail::AssetKind::LuaScript
-                    : extension == ".stratium"
-                        ? Detail::AssetKind::Scene
-                        : Detail::AssetKind::Unsupported;
+                    : extension == ".wav" || extension == ".ogg"
+                        ? Detail::AssetKind::Audio
+                        : extension == ".json"
+                            ? Detail::AssetKind::JsonData
+                            : extension == ".stratium"
+                                ? Detail::AssetKind::Scene
+                                : Detail::AssetKind::Unsupported;
         m_asset_inspection_summary =
             std::string{"Type: "} + Detail::GetAssetKindName(asset_kind) +
             "\nSize: " +
@@ -2787,7 +3114,7 @@ namespace Stratium::Editor {
         }
 
         const auto relative_path =
-            m_selected_asset_path.lexically_relative(m_project_root / "assets");
+            m_selected_asset_path.lexically_relative(m_asset_root);
         if (relative_path.empty() || relative_path.is_absolute() ||
             *relative_path.begin() == "..") {
             m_asset_inspection_error =
@@ -2861,7 +3188,7 @@ namespace Stratium::Editor {
         }
         std::string error;
         if (!m_asset_catalog->Refresh(
-                m_project_root / "assets",
+                m_asset_root,
                 m_project_root / ".stratium" / "asset_catalog.v1", error)) {
             m_asset_catalog_error = std::move(error);
             return;
@@ -3008,41 +3335,21 @@ namespace Stratium::Editor {
 
     bool Editor::LoadProjectSettings()
     {
-        const auto path = m_project_root / ".stratium" / "project.ini";
-        std::error_code filesystem_error;
-        if (!std::filesystem::exists(path, filesystem_error)) {
-            if (filesystem_error) {
-                SetLastError(
-                    "Could not inspect project settings: " +
-                    filesystem_error.message());
-                return false;
-            }
-            return true;
-        }
-
-        std::ifstream file(path, std::ios::binary);
-        std::string header;
-        std::string key;
-        std::string startup_scene;
-        unsigned int version = 0;
-        if (!file || !(file >> header >> version) ||
-            header != "STRATIUM_PROJECT" || version != 1 ||
-            !(file >> key >> std::quoted(startup_scene)) ||
-            key != "startup_scene") {
-            SetLastError("Project settings file is malformed: " + path.string());
-            return false;
-        }
-        file >> std::ws;
-        if (!file.eof()) {
-            SetLastError(
-                "Project settings contain unexpected data: " + path.string());
+        Detail::ProjectSettings settings;
+        std::string error;
+        if (!Detail::LoadProjectSettings(
+                m_project_root / ".stratium", settings, error)) {
+            SetLastError("Could not load project settings: " + error);
             return false;
         }
 
         std::filesystem::path absolute_scene;
         std::string normalized_scene;
-        if (!ResolveScenePath(startup_scene, absolute_scene, normalized_scene)) {
-            SetLastError("Project startup scene path is invalid: " + startup_scene);
+        if (!ResolveScenePath(
+                settings.startup_scene, absolute_scene, normalized_scene)) {
+            SetLastError(
+                "Project startup scene path is invalid: " +
+                settings.startup_scene);
             return false;
         }
         std::copy(
@@ -3061,102 +3368,39 @@ namespace Stratium::Editor {
             return false;
         }
 
-        const auto settings_path = m_project_root / ".stratium" / "project.ini";
-        std::error_code filesystem_error;
-        std::filesystem::create_directories(
-            settings_path.parent_path(), filesystem_error);
-        if (filesystem_error) {
-            SetLastError(
-                "Could not create project settings directory: " +
-                filesystem_error.message());
+        Detail::ProjectSettings settings;
+        settings.startup_scene = normalized_scene;
+        std::string error;
+        if (!Detail::SaveProjectSettings(
+                m_project_root / ".stratium", settings, error)) {
+            SetLastError("Could not save project settings: " + error);
             return false;
         }
-        static std::atomic_uint64_t temporary_sequence{0};
-        auto temporary_path = settings_path;
-        temporary_path += ".tmp-" + std::to_string(
-            temporary_sequence.fetch_add(1, std::memory_order_relaxed));
-        std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            SetLastError(
-                "Could not write temporary project settings: " +
-                temporary_path.string());
-            return false;
-        }
-        file << "STRATIUM_PROJECT 1\nstartup_scene "
-             << std::quoted(normalized_scene) << '\n';
-        file.flush();
-        if (!file) {
-            SetLastError("Could not write project settings completely.");
-            file.close();
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-        file.close();
-        if (!file) {
-            SetLastError("Could not close temporary project settings.");
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-#ifdef _WIN32
-        if (!MoveFileExW(
-                temporary_path.c_str(), settings_path.c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            SetLastError(
-                "Could not replace project settings (Windows error " +
-                std::to_string(::GetLastError()) + ").");
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-#else
-        std::filesystem::rename(
-            temporary_path, settings_path, filesystem_error);
-        if (filesystem_error) {
-            SetLastError(
-                "Could not replace project settings: " +
-                filesystem_error.message());
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-#endif
         return true;
     }
 
     void Editor::LoadMSAAPreference()
     {
-        const auto path = m_preferences_directory / "msaa.ini";
-        std::error_code filesystem_error;
-        if (!std::filesystem::exists(path, filesystem_error)) {
-            if (filesystem_error) {
-                m_msaa_error =
-                    "Could not inspect MSAA preference: " +
-                    filesystem_error.message();
-            }
+        Detail::EditorPreferences preferences;
+        std::string error;
+        if (!Detail::LoadEditorPreferences(
+                m_preferences_directory, preferences, error)) {
+            m_msaa_error =
+                "Could not load editor preferences; using defaults: " + error;
             return;
         }
 
-        std::ifstream file(path, std::ios::binary);
-        std::string header;
-        std::string key;
-        std::uint32_t version = 0;
-        std::uint32_t sample_count = 0;
-        if (!file || !(file >> header >> version >> key >> sample_count) ||
-            header != "STRATIUM_EDITOR_MSAA" || version != 1 ||
-            key != "sample_count") {
-            m_msaa_error =
-                "MSAA preference is malformed; using 1x (Off).";
-            return;
-        }
-        file >> std::ws;
-        if (!file.eof()) {
-            m_msaa_error =
-                "MSAA preference contains unexpected data; using 1x (Off).";
-            return;
+        if (preferences.theme == "dark") {
+            m_theme_preference = ThemePreference::Dark;
+        } else if (preferences.theme == "light") {
+            m_theme_preference = ThemePreference::Light;
+        } else {
+            m_theme_preference = ThemePreference::System;
         }
 
-        const auto* option = FindMSAAOption(sample_count);
+        const auto* option = FindMSAAOption(preferences.msaa_sample_count);
         if (!option) {
-            m_msaa_error =
-                "Saved MSAA sample count is invalid; using 1x (Off).";
+            m_msaa_error = "Saved MSAA sample count is invalid; using 1x (Off).";
             return;
         }
         auto& renderer = m_engine.GetRenderer();
@@ -3176,60 +3420,22 @@ namespace Stratium::Editor {
     bool Editor::SaveMSAAPreference(
         std::uint32_t sample_count, std::string& error)
     {
-        const auto settings_path = m_preferences_directory / "msaa.ini";
-        std::error_code filesystem_error;
-        std::filesystem::create_directories(
-            settings_path.parent_path(), filesystem_error);
-        if (filesystem_error) {
-            error = "Could not create MSAA preference directory: " +
-                    filesystem_error.message();
-            return false;
+        std::string theme;
+        switch (m_theme_preference) {
+        case ThemePreference::System:
+            theme = "system";
+            break;
+        case ThemePreference::Dark:
+            theme = "dark";
+            break;
+        case ThemePreference::Light:
+            theme = "light";
+            break;
         }
-
-        static std::atomic_uint64_t temporary_sequence{0};
-        auto temporary_path = settings_path;
-        temporary_path += ".tmp-" + std::to_string(
-            temporary_sequence.fetch_add(1, std::memory_order_relaxed));
-        std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            error = "Could not write temporary MSAA preference.";
-            return false;
-        }
-        file << "STRATIUM_EDITOR_MSAA 1\nsample_count "
-             << sample_count << '\n';
-        file.flush();
-        if (!file) {
-            error = "Could not write MSAA preference completely.";
-            file.close();
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-        file.close();
-        if (!file) {
-            error = "Could not close temporary MSAA preference.";
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-#ifdef _WIN32
-        if (!MoveFileExW(
-                temporary_path.c_str(), settings_path.c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            error = "Could not replace MSAA preference (Windows error " +
-                    std::to_string(::GetLastError()) + ").";
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-#else
-        std::filesystem::rename(
-            temporary_path, settings_path, filesystem_error);
-        if (filesystem_error) {
-            error = "Could not replace MSAA preference: " +
-                    filesystem_error.message();
-            std::filesystem::remove(temporary_path, filesystem_error);
-            return false;
-        }
-#endif
-        return true;
+        return Detail::SaveEditorPreferences(
+            m_preferences_directory,
+            Detail::EditorPreferences{std::move(theme), sample_count},
+            error);
     }
 
     bool Editor::SetMSAASampleCount(SDL_GPUSampleCount sample_count)

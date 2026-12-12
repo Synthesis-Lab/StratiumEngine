@@ -111,6 +111,43 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Box2D)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
+set(_stratium_build_testing "${BUILD_TESTING}")
+set(BUILD_TESTING OFF)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.21)
+set(INSTALL_DOCS OFF CACHE BOOL "" FORCE)
+set(INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(INSTALL_CMAKE_PACKAGE_MODULE OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    Ogg
+    GIT_REPOSITORY https://github.com/xiph/ogg.git
+    GIT_TAG v1.3.6
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(Ogg)
+set(BUILD_TESTING "${_stratium_build_testing}")
+set(OGG_INCLUDE_DIR "${ogg_SOURCE_DIR}/include")
+set(OGG_LIBRARY ogg)
+set(_stratium_vorbis_exclude_from_all)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+    list(APPEND _stratium_vorbis_exclude_from_all EXCLUDE_FROM_ALL)
+endif()
+FetchContent_Declare(
+    Vorbis
+    GIT_REPOSITORY https://github.com/xiph/vorbis.git
+    GIT_TAG v1.3.7
+    GIT_SHALLOW TRUE
+    ${_stratium_vorbis_exclude_from_all}
+)
+unset(_stratium_vorbis_exclude_from_all)
+set(_stratium_warn_on_absolute_install_destination
+    "${CMAKE_WARN_ON_ABSOLUTE_INSTALL_DESTINATION}")
+set(CMAKE_WARN_ON_ABSOLUTE_INSTALL_DESTINATION OFF)
+FetchContent_MakeAvailable(Vorbis)
+set(CMAKE_WARN_ON_ABSOLUTE_INSTALL_DESTINATION
+    "${_stratium_warn_on_absolute_install_destination}")
+unset(_stratium_warn_on_absolute_install_destination)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+
 FetchContent_Declare(
     miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
@@ -123,6 +160,25 @@ set(MINIAUDIO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_NO_EXTRA_NODES ON CACHE BOOL "" FORCE)
 set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(miniaudio)
+
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.12.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+set(TOMLPLUSPLUS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(TOMLPLUSPLUS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    tomlplusplus
+    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+    GIT_TAG v3.4.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(tomlplusplus)
 
 add_subdirectory(modules/graphics)
 add_subdirectory(modules/input)

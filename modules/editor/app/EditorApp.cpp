@@ -136,6 +136,7 @@ int main(int argc, char** argv)
     if (!engine.SetPaused(true)) {
         std::cerr << "Could not pause simulation for scene editing: "
                   << engine.GetLastError() << '\n';
+        editor.Shutdown();
         ShutdownImGui(true, true);
         engine.Shutdown();
         return 1;
@@ -149,6 +150,15 @@ int main(int argc, char** argv)
 
     bool running = true;
     std::uint32_t rendered_frames = 0;
+    Stratium::TickCallbacks tick_callbacks;
+    tick_callbacks.fixed_update =
+        [&editor](Stratium::World&, float delta_seconds) {
+            editor.FixedUpdateScripts(delta_seconds);
+        };
+    tick_callbacks.update =
+        [&editor](Stratium::World&, float delta_seconds) {
+            editor.UpdateScripts(delta_seconds);
+        };
     while (running && !engine.IsQuitRequested() &&
            (frame_limit == 0 || rendered_frames < frame_limit)) {
         if (!engine.PollEvents([](const SDL_Event& event) {
@@ -161,7 +171,7 @@ int main(int argc, char** argv)
         if (engine.IsQuitRequested()) {
             break;
         }
-        if (!engine.Tick()) {
+        if (!engine.Tick(tick_callbacks)) {
             std::cerr << "Engine tick failed: " << engine.GetLastError() << '\n';
             running = false;
             break;

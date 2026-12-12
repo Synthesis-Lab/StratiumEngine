@@ -5,6 +5,7 @@ target_include_directories(StratiumEngine.ECS INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_sources(StratiumEngine.ECS INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/StratiumEngine/ECS/DeferredCommands.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/StratiumEngine/ECS/ECS.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/StratiumEngine/ECS/Entity.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/StratiumEngine/ECS/Registry.hpp"

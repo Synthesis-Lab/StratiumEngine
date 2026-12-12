@@ -1,2 +1,5 @@
-STRATIUM_SCENE 4
-entities 0
+STRATIUM_SCENE 5
+entities 3
+entity 0 "Entity" 0 1.81585526 -0.0989193469 0 0 0 1 1 1 1 -1 "" 1 "" 0 1 "" 1 1 1 1 0 0 1 "assets/scripts/Player.lua" 1
+entity 1 "TrafficCone_v2.glb Part 1" 0 0 0 0 0 0 1 1 1 1 0 "gltf://models/TrafficCone_v2.glb#0/0" 1 "" 0 1 "" 1 1 1 1 0 0 0
+entity 2 "TrafficCone_v2.glb Part 2" 0 0 0 0 0 0 1 1 1 1 0 "gltf://models/TrafficCone_v2.glb#0/1" 1 "" 0 1 "" 1 1 1 1 0 0 0
