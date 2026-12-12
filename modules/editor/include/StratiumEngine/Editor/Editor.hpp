@@ -2,6 +2,7 @@
 
 #include "StratiumEngine/Core/Engine.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
+#include "StratiumEngine/FileSystem/FileSystem.hpp"
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
 #include <glm/gtc/quaternion.hpp>
@@ -82,9 +83,11 @@ namespace Stratium::Editor {
         void DrawEntityNode(ECS::Entity entity, const std::vector<ECS::Entity>& entities);
         void DrawInspector();
         void DrawSceneView();
-        void DrawContentBrowser();
+        void DrawGameView();
+        void DrawFileSystem();
+        void DrawAudio();
         void DrawLuaConsole();
-        void DrawOutput();
+        void DrawDebugger();
         void SetTheme(ThemePreference preference);
         void initialize_theme();
         bool save_ui_scale_preference(float scale, std::string& error);
@@ -136,7 +139,7 @@ namespace Stratium::Editor {
         void RequestLoadScene(std::filesystem::path path = {});
         bool LoadScene(const std::filesystem::path& path = {});
         bool SaveScene();
-        bool CreateNewScene();
+        bool CreateNewScene(SceneMode mode);
         bool LoadProjectSettings();
         bool SaveProjectSettings(std::string_view startup_scene);
         bool InitializeEditorFont(std::string& error);
@@ -175,6 +178,7 @@ namespace Stratium::Editor {
         std::filesystem::path m_project_root;
         std::filesystem::path m_asset_root;
         std::filesystem::path m_asset_directory;
+        FileSystem::file_system m_file_system;
         std::filesystem::path m_selected_asset_path;
         std::string m_audio_preview_path;
         std::string m_project_display_name;
@@ -224,6 +228,7 @@ namespace Stratium::Editor {
         glm::mat4 m_view_projection{1.0f};
         glm::vec2 m_2d_camera_position{0.0f};
         glm::vec3 m_3d_camera_target{0.0f};
+        glm::vec3 m_game_camera_position{0.0f};
         std::string m_last_error;
         float m_2d_zoom = 1.0f;
         float m_3d_yaw = 0.65f;
@@ -235,6 +240,7 @@ namespace Stratium::Editor {
         bool m_play_session_active = false;
         bool m_play_saved_dirty = false;
         bool m_show_new_scene_confirmation = false;
+        bool m_game_view_active = false;
         bool m_show_load_scene_confirmation = false;
         bool m_layout_initialized = false;
         bool m_lua_available = false;
@@ -263,8 +269,10 @@ namespace Stratium::Editor {
         ImFont* m_custom_editor_font = nullptr;
         ImFont* m_mono_editor_font = nullptr;
         SceneMode m_scene_mode = SceneMode::TwoD;
+        SceneMode m_pending_new_scene_mode = SceneMode::TwoD;
 
         void ResolveBuiltInMeshes();
+        bool ensure_builtin_meshes();
     };
 
 } // namespace Stratium::Editor

@@ -1,6 +1,10 @@
 #include "ProjectLibrary.hpp"
 
 #include "EditorConfig.hpp"
+#include "StratiumEngine/Core/SceneSerializer.hpp"
+#include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -30,6 +34,27 @@ namespace Stratium::Editor::Detail {
         using json = nlohmann::json;
         constexpr std::string_view library_format = "stratium.project-library";
         constexpr std::int64_t library_version = 1;
+
+        bool create_default_scene_contents(
+            std::string& contents, std::string& error)
+        {
+            World world;
+            world.set_scene_type(World::scene_type::two_dimensional);
+            const auto camera = world.CreateEntity("Camera");
+            auto& camera_transform = world.AddTransform(camera);
+            camera_transform.SetLocalPosition({0.0f, 0.0f, 100.0f});
+            world.GetRegistry().Emplace<Graphics::camera_component>(camera);
+            const auto light = world.CreateEntity("Light");
+            world.AddTransform(light);
+            world.GetRegistry().Emplace<Graphics::light_component>(light);
+            const auto quad = world.CreateEntity("Quad");
+            world.AddTransform(quad);
+            world.GetRegistry().Emplace<Graphics::MeshRender2D>(
+                quad,
+                Graphics::MeshRender2D{
+                    {}, 0, true, "stratium://primitives/quad-2d"});
+            return SceneSerializer::Serialize(world, contents, error);
+        }
 
         std::string path_to_utf8(const std::filesystem::path& path)
         {
@@ -429,12 +454,13 @@ namespace Stratium::Editor::Detail {
             return false;
         }
         ProjectSettings settings;
-        if (!SaveProjectSettings(
-                project_directory / ".stratium", settings, error) ||
+        std::string default_scene;
+        if (!create_default_scene_contents(default_scene, error) ||
+            !SaveProjectSettings(
+               project_directory / ".stratium", settings, error) ||
             !atomic_project_file(
-                project_directory / settings.startup_scene,
-                "{\"format\":\"stratium.scene\",\"version\":1,\"entities\":[]}\n",
-                error)) {
+               project_directory / settings.startup_scene,
+               default_scene, error)) {
             rollback();
             return false;
         }

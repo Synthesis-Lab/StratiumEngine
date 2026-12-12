@@ -18,6 +18,7 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
 - **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
 - **Editör içerik akışları:** sahne/asset kalıcılığı, kaydedilmemiş değişiklik koruması, PNG Asset Inspector ve 2D sprite sürükle-bırak; VS Code harici editör bağlantısı.
+- **Editör sadeleştirmesi ve sahne türleri:** File System, Asset Inspector, Audio ve Debugger panelleri ayrıldı; Scene ve Game panelleri bağımsız hale getirildi. Yeni projeler Camera/Light/Quad içeren 2D sahneyle, yeni 3D sahneler Camera/Light/Cube ile başlar; 2D ve 3D renderable'lar aynı sahneye karıştırılamaz. SceneSerializer v6 scene type, Camera ve Light verisini saklar.
 - **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri, base-color faktörü ve gömülü PNG base-color texture/`MASK` alpha; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU kaynak çözümleme. Transparan materyaller opaklardan sonra, mesh origin derinliğine göre geriden öne çizilir. Tam glTF materyal/animasyon desteği değildir.
 - **Sahne/Physics kalıcılığı:** SceneSerializer v5, Lua Script asset referansları dahil sprite ve 2D/3D Physics ayarlarını saklar; v1-v4 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
 
@@ -38,6 +39,7 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - **Tamamlandı (ilk dilim):** Dosya yolu tabanlı asset kataloğu, deterministik tarama ve import doğrulaması. GUID geçişi, import ayarları ve hot reload ayrı kapsamdır.
 - Tamamlandı: Vulkan Editor entegrasyon testleri Yeni Sahne ve Sahne Yükle için kaydet/at/iptal kararlarını; Play/Stop için edit sahnesi, dirty durumu ve 2D/3D scene mode snapshot geri yüklemesini doğrular. Gerçek GUI fare/klavye otomasyonu manuel doğrulama gerektirir.
 - **Tamamlandı:** Editor Scene için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA; GPU desteği kontrol edilir, Scene rengi swapchain'e resolve edilir ve UI overlay tek örnekli pass'te çizilir.
+- **Tamamlandı (ilk dilim):** Camera bileşeninin 2D orthographic/3D perspective ayarları Game panelinde kullanılır; Light bileşeni Inspector ve scene serialization'a bağlıdır. Gerçek scene-light shading henüz yoktur.
 - DPI/resize, GPU kaynak sahipliği ve scene save/load hata yolları için kalan regresyon/otomasyon testlerini genişletmek.
 
 ### 3. 2D çizim ve performans
@@ -84,13 +86,13 @@ Editor-first proje merkezi ve calisma alani yenilemesi tamamlandi. Windows expor
 
 **Kabul kapisi:** Proje, tercih ve baslik/acilis testleri gecer. GUI klasor secici ve GPU cizimi manuel smoke test gerektirir.
 
-### 2. Windows icin oyun export'u — planlandi
+### 2. Windows icin oyun export'u — sıradaki
 
 - Editor'dan proje yapilandirmasi, baslangic sahnesi ve gerekli asset/runtime bagimliliklarini dogrulayarak tasinabilir bir Windows oyun ciktisi uret.
 - Export pipeline'ini Editor UI'dan ayristir; hata durumunda hangi proje/asset/ayar sorun cikardi raporla ve eksik ciktiyi basarili gibi birakma.
 - Temiz dizine export, bagimlilik toplama, tekrar uretilebilir build ve Editor'dan bagimsiz acilisi dogrula.
 
-### 3. Linux Engine ve Editor destegi — planlandi
+### 3. Linux Engine ve Editor destegi — export sonrasi
 
 - CMake, SDL3/SDL_GPU/Vulkan, dosya yollari ve Engine/Editor bagimliliklarini Linux'ta calisir hale getir.
 - Build/test dogrulamasini WSL'de yap; GPU smoke testini yalnizca WSLg/Vulkan uygunsa calistir ve kisitlari raporla.
@@ -116,12 +118,12 @@ Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alph
 - **Ses — tamamlandı:** Editor WAV ve OGG Vorbis asset'lerini tanır; Asset Inspector'dan önizleme başlatma/durdurma ve volume ayarı sunar. Audio testleri WAV/OGG decode ve oynatmayı, volume, durdurmayı ve bozuk OGG hatasını kapsar; Editor GPU entegrasyon testi preview/stop akışını doğrular.
 - **JSON verisi — tamamlandı:** SceneSerializer ve Asset Catalog sürümlü JSON kullanır; eski sahne ve catalog biçimleri uyumluluk/migration kapsamında korunur. Genel oyun verisi için `JsonDataSerializer`, `stratium.data` v1 envelope'ı içinde serbest biçimli JSON payload'larını serialize/deserialize eder; bilinmeyen sürüm ve bozuk/eksik alanları reddeder, hata durumunda hedef veriyi değiştirmez.
 - **TOML konfigürasyonu — tamamlandı:** Proje başlangıç sahnesi `.stratium/project.toml` içinde, Editor tema/MSAA tercihleri kullanıcı dizinindeki `editor.toml` içinde saklanır. Her iki dosya da format/sürüm alanları taşır; eksik dosyalarda varsayılanlar kullanılır, bozuk/uyumsuz dosyalar açık hatayla reddedilir. `.ini` ayarları okunur, Editor tercihleri TOML'a taşınır ve yeni yazımlar atomiktir. Dear ImGui yerleşim dosyası `layout.ini` olarak kalır.
-- **TrueType font — tamamlandı:** Content Browser `.ttf` asset'lerini tanır; Asset Inspector'dan Editor fontu olarak seçme/yenileme ve varsayılan fonta dönme sunulur. Font yolu proje `assets/` köküyle sınırlandırılır, kaynak yüklemeden önce doğrulanır, 32 MiB ile sınırlıdır; atlas güncellemeleri ImGui frame'i dışında uygulanır, kaynak yaşam döngüsü ve DPI ölçeklemesi korunur.
-- **3D model — temel OBJ desteği tamamlandı:** Content Browser `.obj`/`.mtl` dosyalarını tanır; statik polygon yüzleri üçgenlere dönüştürülür, pozitif/negatif indeksler, normals/UV ve temel MTL `Kd`, `d`, `Tr` değerleri desteklenir. Asset Inspector CPU import doğrulaması yapar, OBJ sahneye bırakılıp yeniden açılabilir. Import 128 MiB OBJ, 16 MiB MTL, 1 MiB satır ve 5 milyon eleman sınırlarına tabidir; MTL texture map'leri açıkça reddedilir. Object/group ayrımı, animasyon ve gelişmiş materyaller desteklenmez.
+- **TrueType font — tamamlandı:** File System `.ttf` asset'lerini tanır; Asset Inspector'dan Editor fontu olarak seçme/yenileme ve varsayılan fonta dönme sunulur. Font yolu proje `assets/` köküyle sınırlandırılır, kaynak yüklemeden önce doğrulanır, 32 MiB ile sınırlıdır; atlas güncellemeleri ImGui frame'i dışında uygulanır, kaynak yaşam döngüsü ve DPI ölçeklemesi korunur.
+- **3D model — temel OBJ desteği tamamlandı:** File System `.obj`/`.mtl` dosyalarını tanır; statik polygon yüzleri üçgenlere dönüştürülür, pozitif/negatif indeksler, normals/UV ve temel MTL `Kd`, `d`, `Tr` değerleri desteklenir. Asset Inspector CPU import doğrulaması yapar, OBJ sahneye bırakılıp yeniden açılabilir. Import 128 MiB OBJ, 16 MiB MTL, 1 MiB satır ve 5 milyon eleman sınırlarına tabidir; MTL texture map'leri açıkça reddedilir. Object/group ayrımı, animasyon ve gelişmiş materyaller desteklenmez.
 - **2D görsel/texture — JPEG/JPG tamamlandı:** `.jpg`/`.jpeg` uzantıları büyük/küçük harf duyarsız tanınır; SDL_image/STB ile JPEG RGBA8'e decode edilip Asset Inspector'da doğrulanır, sprite olarak viewport'a bırakılabilir ve GPU'ya yüklenir. Kodlanmış görsel 128 MiB, boyutlar 16384/kenar ve toplamda 64 milyon piksel sınırına tabidir; bozuk dosya açık hata verir.
 - **2D görsel/texture — KTX2 tamamlandı (ilk kapsam):** 2D tek katmanlı `R8G8B8A8_UNORM`/`SRGB` KTX2 ve tanımlayıcı doğrulaması desteklenir; base mip RGBA8 olarak yüklenir, sRGB formatı GPU'da korunur. 128 MiB dosya, 16384 piksel kenar ve 64 milyon piksel sınırları uygulanır. Basis/ETC1S/UASTC ve diğer supercompression yöntemleri, GPU blok-compressed formatlar, array/cubemap/3D içerikler için transcode/fallback uygulanmaz; bunlar tanılayıcı hata ile reddedilir. Mipmap tablosu doğrulanır ancak yalnızca base mip kullanılır.
 
-**Alpha kabul kapısı:** Her format Content Browser'da doğru tanınır; geçerli örnek yüklenir/önizlenir veya sahnede kullanılır; hatalı ve desteklenmeyen içerik açık hata üretir; proje/sahne verisi sürüm ve migration testlerinden geçer.
+**Alpha kabul kapısı:** Her format File System'de doğru tanınır; geçerli örnek yüklenir/önizlenir veya sahnede kullanılır; hatalı ve desteklenmeyen içerik açık hata üretir; proje/sahne verisi sürüm ve migration testlerinden geçer.
 
 ## Uzun vadeli değerlendirme alanları
 

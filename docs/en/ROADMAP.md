@@ -18,6 +18,7 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **Initial editor slice:** a separate `modules/editor` Dear ImGui target with dockable panels, dark/light themes, ECS hierarchy/Transform editing, interactive 2D/3D scene view, scene load/save, Play/Pause, and a Lua console.
 - **Editor workflow:** device-theme following and edit-scene snapshot/restore when entering and stopping Play mode.
 - **Editor content workflows:** scene/asset persistence, unsaved-change protection, PNG Asset Inspector and 2D sprite drag-and-drop, plus external VS Code integration.
+- **Simplified Editor and scene types:** File System, Asset Inspector, Audio, and Debugger are separate panels; Scene and Game are distinct panels. New projects start with a 2D Camera/Light/Quad scene, while new 3D scenes contain Camera/Light/Cube; 2D and 3D renderables cannot be mixed in one scene. SceneSerializer v6 persists scene type, Camera, and Light data.
 - **Initial glTF 2.0 workflow:** static triangle mesh import from `.glb`, node transforms, embedded PNG base-color textures, `MASK` cutoff and basic `BLEND` alpha blending, 3D viewport placement, and asset-ID-based GPU resource resolution after reopening a scene. This is not full glTF material/animation support.
 - **Scene/Physics persistence:** SceneSerializer v5 stores sprite, 2D/3D Physics, and Lua Script asset settings; v1-v4 files remain readable. Runtime Physics velocities and GPU handles are not persisted.
 
@@ -38,6 +39,7 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - **Complete (initial slice):** A path-based asset catalog, deterministic scanning, and import validation. GUID migration, import settings, and hot reload are separate scope.
 - Completed: Vulkan Editor integration tests cover save/discard/cancel decisions for New/Load Scene and restore the edit-scene snapshot, dirty state, and 2D/3D scene mode across Play/Stop. Real GUI mouse/keyboard automation still requires manual verification.
 - **Complete:** Editor Scene `1x (Off)`, `2x`, `4x`, and `8x (Max)` MSAA; GPU support is checked, Scene color resolves to the swapchain, and the UI overlay renders in a single-sample pass.
+- **Complete (initial slice):** Camera component settings drive the Game panel's 2D orthographic or 3D perspective view; Light components are editable and serialized. Scene-light shading is not implemented yet.
 - Expand remaining regression/automation coverage for DPI/resize, GPU resource ownership, and scene save/load error paths.
 
 ### 3. 2D rendering and performance
@@ -84,7 +86,7 @@ The Editor-first project-hub redesign is implemented. Windows export and Linux s
 
 **Acceptance gate:** Automated project, preference, and title/startup tests pass. GUI dialog and GPU rendering behavior still requires a manual smoke check.
 
-### 2. Windows game export — planned
+### 2. Windows game export — next
 
 - Export a portable Windows game build from the Editor after validating project settings, the startup scene, and required assets/runtime dependencies.
 - Keep the export pipeline separate from Editor UI; report which project, asset, or setting failed and never leave an incomplete output that looks successful.
@@ -92,7 +94,7 @@ The Editor-first project-hub redesign is implemented. Windows export and Linux s
 
 **Acceptance gate:** An exported sample project launches from a clean target directory on Windows and loads its startup scene and required assets; malformed project/asset inputs produce actionable errors.
 
-### 3. Linux Engine and Editor support — planned
+### 3. Linux Engine and Editor support — after export
 
 - Make CMake and dependencies, SDL3 window/event handling, SDL_GPU/Vulkan rendering, file paths, input/audio/physics, and Editor sources build and run on Linux.
 - Validate Linux through WSL. Builds and automated tests must run in WSL; run graphics smoke tests only when WSLg/Vulkan is available and report that limitation explicitly.
@@ -122,12 +124,12 @@ These goals were added to the alpha scope after the current GLB/PBR and editor-w
 - **Audio — complete:** The Editor recognizes WAV and OGG Vorbis assets and provides preview play/stop and volume controls in the Asset Inspector. Audio tests cover WAV/OGG decoding and playback, volume, stopping, and malformed OGG errors; the Editor GPU integration test verifies preview/stop.
 - **JSON data — complete:** SceneSerializer and Asset Catalog use versioned JSON while retaining legacy scene/catalog compatibility and migration. `JsonDataSerializer` serializes and deserializes arbitrary game-data payloads in a `stratium.data` v1 envelope; it rejects unknown versions and malformed/missing fields without modifying the output on failure.
 - **TOML configuration — complete:** The project startup scene is stored in `.stratium/project.toml`, and Editor theme/MSAA preferences in `editor.toml` under the user preferences directory. Both documents have format/version fields; missing files use defaults and malformed/unsupported files report errors. Legacy `.ini` settings remain readable, Editor preferences migrate to TOML, and new writes are atomic. Dear ImGui's layout file remains `layout.ini`.
-- **TrueType fonts — complete:** The Content Browser recognizes `.ttf` assets; the Asset Inspector can select/reload an Editor font or restore the built-in default. Paths are confined to project `assets/`, sources are validated before atlas loading and limited to 32 MiB, atlas changes run outside ImGui frames, and font lifetime/DPI scaling are handled.
-- **3D models — basic OBJ support complete:** The Content Browser recognizes `.obj`/`.mtl`; static polygon faces are triangulated, positive/negative indices and normals/UVs are supported, along with basic MTL `Kd`, `d`, and `Tr`. The Asset Inspector validates OBJ data on the CPU, and imported models can be placed in a scene and restored after reopening. Limits are 128 MiB per OBJ, 16 MiB per MTL, 1 MiB per line, and 5 million elements; MTL texture maps are explicitly rejected. Object/group splitting, animation, and advanced materials are unsupported.
+- **TrueType fonts — complete:** The File System recognizes `.ttf` assets; the Asset Inspector can select/reload an Editor font or restore the built-in default. Paths are confined to project `assets/`, sources are validated before atlas loading and limited to 32 MiB, atlas changes run outside ImGui frames, and font lifetime/DPI scaling are handled.
+- **3D models — basic OBJ support complete:** The File System recognizes `.obj`/`.mtl`; static polygon faces are triangulated, positive/negative indices and normals/UVs are supported, along with basic MTL `Kd`, `d`, and `Tr`. The Asset Inspector validates OBJ data on the CPU, and imported models can be placed in a scene and restored after reopening. Limits are 128 MiB per OBJ, 16 MiB per MTL, 1 MiB per line, and 5 million elements; MTL texture maps are explicitly rejected. Object/group splitting, animation, and advanced materials are unsupported.
 - **2D images/textures — JPEG/JPG complete:** `.jpg`/`.jpeg` extensions are recognized case-insensitively; SDL_image/STB decodes JPEG to RGBA8 for Asset Inspector validation, viewport sprite placement, and GPU upload. Encoded images are limited to 128 MiB, dimensions to 16384 per edge and 64 million pixels total; malformed files report explicit errors.
 - **2D images/textures — KTX2 complete (initial scope):** Single-layer 2D `R8G8B8A8_UNORM`/`SRGB` KTX2 with validated descriptors is supported; the base mip is uploaded as RGBA8 and the sRGB GPU format is preserved. Limits are 128 MiB per file, 16384 pixels per edge, and 64 million pixels. Basis/ETC1S/UASTC and other supercompression, GPU block-compressed formats, arrays, cubemaps, and 3D textures have no transcode/fallback and are rejected with actionable errors. Mip tables are validated, but only the base mip is used.
 
-**Alpha acceptance gate:** Each format is identified correctly in the Content Browser; valid assets load/preview or work in scenes; malformed and unsupported content reports actionable errors; project/scene data passes versioning and migration tests.
+**Alpha acceptance gate:** Each format is identified correctly in the File System; valid assets load/preview or work in scenes; malformed and unsupported content reports actionable errors; project/scene data passes versioning and migration tests.
 
 ## Longer-term areas to evaluate
 

@@ -218,6 +218,7 @@ add_subdirectory(modules/ecs)
 add_subdirectory(modules/assets)
 add_subdirectory(modules/core)
 add_subdirectory(modules/scripting)
+add_subdirectory(modules/filesystem)
 
 option(STRATIUM_BUILD_EDITOR_BACKEND_DEMO
     "Build the optional Dear ImGui SDL3/SDL_GPU backend validation app" OFF)

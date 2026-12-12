@@ -1,6 +1,7 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
 #include "StratiumEngine/Core/LuaScriptComponent.hpp"
 
 #include <chrono>
@@ -138,6 +139,81 @@ namespace {
             "unknown ECS component pools must not be silently omitted");
         Check(error.find("custom ECS") != std::string::npos,
             "unsupported custom components should produce an explicit error");
+    }
+
+    void TestSceneTypeCameraAndLightRoundTrip()
+    {
+        Stratium::World source;
+        source.set_scene_type(Stratium::World::scene_type::three_dimensional);
+        const auto camera = source.CreateEntity("Camera");
+        source.AddTransform(camera).SetLocalPosition({0.0f, 0.0f, 8.0f});
+        auto camera_component =
+            Stratium::Graphics::camera_component{};
+        camera_component.primary = true;
+        camera_component.vertical_fov_radians = 1.0f;
+        source.GetRegistry().Emplace<Stratium::Graphics::camera_component>(
+            camera, camera_component);
+        const auto light = source.CreateEntity("Light");
+        source.AddTransform(light);
+        auto light_component = Stratium::Graphics::light_component{};
+        light_component.type = Stratium::Graphics::light_type::point;
+        light_component.color = {0.5f, 0.75f, 1.0f};
+        light_component.intensity = 3.0f;
+        source.GetRegistry().Emplace<Stratium::Graphics::light_component>(
+            light, light_component);
+        const auto cube = source.CreateEntity("Cube");
+        source.AddTransform(cube);
+        source.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
+            cube, Stratium::Graphics::MeshRender{{}, true, "cube"});
+
+        std::string serialized;
+        std::string error;
+        Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
+            "3D scene with camera and light should serialize");
+        Stratium::World target;
+        Check(Stratium::SceneSerializer::Deserialize(
+                  target, serialized, error),
+              error.c_str());
+        Check(target.get_scene_type() ==
+                  Stratium::World::scene_type::three_dimensional,
+              "3D scene type should round-trip");
+        const auto entities = target.GetRegistry().GetAliveEntities();
+        Check(entities.size() == 3, "all default scene entities should round-trip");
+        bool camera_restored = false;
+        bool light_restored = false;
+        for (const auto entity : entities) {
+            if (const auto* camera = target.GetRegistry().TryGet<
+                    Stratium::Graphics::camera_component>(entity)) {
+                camera_restored = camera->primary &&
+                    std::abs(camera->vertical_fov_radians - 1.0f) < 0.0001f;
+            }
+            if (const auto* light = target.GetRegistry().TryGet<
+                    Stratium::Graphics::light_component>(entity)) {
+                light_restored = light->type ==
+                        Stratium::Graphics::light_type::point &&
+                    std::abs(light->intensity - 3.0f) < 0.0001f &&
+                    std::abs(light->color.y - 0.75f) < 0.0001f;
+            }
+        }
+        Check(camera_restored, "camera settings should round-trip");
+        Check(light_restored, "light settings should round-trip");
+    }
+
+    void TestMixedSceneTypesAreRejected()
+    {
+        Stratium::World world;
+        const auto entity = world.CreateEntity("3D renderable in 2D scene");
+        world.AddTransform(entity);
+        world.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
+            entity,
+            Stratium::Graphics::MeshRender{{}, true, "mesh:cube"});
+        std::string serialized;
+        std::string error;
+        Check(!Stratium::SceneSerializer::Serialize(
+                  world, serialized, error),
+              "2D scenes must reject 3D renderables");
+        Check(error.find("scene type") != std::string::npos,
+              "mixed scene-type failure should explain the mismatch");
     }
 
     void TestPhysicsSettingsRoundTripAndTransactionalLoad()
@@ -313,31 +389,27 @@ namespace {
 
     void TestRenderableAssetReferencesRoundTrip()
     {
-        Stratium::World source;
-        const auto entity = source.CreateEntity("Renderable");
-        source.AddTransform(entity).SetLocalPosition({3.0f, 4.0f, 0.0f});
-        source.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
-            entity,
+        std::string error;
+        Stratium::World source_3d;
+        source_3d.set_scene_type(Stratium::World::scene_type::three_dimensional);
+        const auto entity_3d = source_3d.CreateEntity("Renderable 3D");
+        source_3d.AddTransform(entity_3d).SetLocalPosition({3.0f, 4.0f, 0.0f});
+        source_3d.GetRegistry().Emplace<Stratium::Graphics::MeshRender>(
+            entity_3d,
             Stratium::Graphics::MeshRender{
                 {7, 2}, false, "gltf://models/ship.glb#0/0", {11, 4}});
-        source.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
-            entity,
-            Stratium::Graphics::MeshRender2D{
-                {9, 3}, 12, true, "mesh:ui-panel", {},
-                "sprites/ui-panel.png", {0.8f, 0.9f, 1.0f, 0.75f}});
-
-        std::string serialized;
-        std::string error;
-        Check(Stratium::SceneSerializer::Serialize(source, serialized, error),
-            "renderable components with stable IDs should serialize");
-        Stratium::World loaded;
-        Check(Stratium::SceneSerializer::Deserialize(loaded, serialized, error),
-            "2D and 3D asset references should deserialize");
-        const auto loaded_entity = loaded.GetRegistry().GetAliveEntities().front();
-        const auto& mesh_3d =
-            loaded.GetRegistry().Get<Stratium::Graphics::MeshRender>(loaded_entity);
-        const auto& mesh_2d =
-            loaded.GetRegistry().Get<Stratium::Graphics::MeshRender2D>(loaded_entity);
+        std::string serialized_3d;
+        Check(Stratium::SceneSerializer::Serialize(
+                 source_3d, serialized_3d, error),
+            "3D renderable with a stable ID should serialize");
+        Stratium::World loaded_3d;
+        Check(Stratium::SceneSerializer::Deserialize(
+                 loaded_3d, serialized_3d, error),
+            "3D asset reference should deserialize");
+        const auto loaded_entity_3d =
+            loaded_3d.GetRegistry().GetAliveEntities().front();
+        const auto& mesh_3d = loaded_3d.GetRegistry().Get<
+            Stratium::Graphics::MeshRender>(loaded_entity_3d);
         Check(
             mesh_3d.asset_id == "gltf://models/ship.glb#0/0" &&
                 !mesh_3d.visible,
@@ -346,6 +418,27 @@ namespace {
             "GPU mesh handles must not be persisted in the scene file");
         Check(!mesh_3d.texture,
             "GPU material texture handles must not be persisted in the scene file");
+
+        Stratium::World source_2d;
+        const auto entity_2d = source_2d.CreateEntity("Renderable 2D");
+        source_2d.AddTransform(entity_2d).SetLocalPosition({3.0f, 4.0f, 0.0f});
+        source_2d.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(
+            entity_2d,
+            Stratium::Graphics::MeshRender2D{
+                {9, 3}, 12, true, "mesh:ui-panel", {},
+                "sprites/ui-panel.png", {0.8f, 0.9f, 1.0f, 0.75f}});
+        std::string serialized_2d;
+        Check(Stratium::SceneSerializer::Serialize(
+                  source_2d, serialized_2d, error),
+            "2D renderable with a stable ID should serialize");
+        Stratium::World loaded_2d;
+        Check(Stratium::SceneSerializer::Deserialize(
+                  loaded_2d, serialized_2d, error),
+            "2D asset reference should deserialize");
+        const auto loaded_entity_2d =
+            loaded_2d.GetRegistry().GetAliveEntities().front();
+        const auto& mesh_2d = loaded_2d.GetRegistry().Get<
+            Stratium::Graphics::MeshRender2D>(loaded_entity_2d);
         Check(mesh_2d.asset_id == "mesh:ui-panel" && mesh_2d.layer == 12 &&
               mesh_2d.visible,
             "2D stable asset ID, layer, and visibility should round-trip");
@@ -415,6 +508,20 @@ namespace {
         Check(world.GetEntityName(world.GetRegistry().GetAliveEntities().front()) ==
                   "Legacy v5",
             "version five compatibility should restore scene content");
+        Check(world.get_scene_type() ==
+                  Stratium::World::scene_type::two_dimensional,
+            "legacy scenes without renderables should default to 2D");
+
+        const std::string version_five_3d =
+            "STRATIUM_SCENE 5\nentities 1\n"
+            "entity 0 \"Legacy 3D\" 0 0 0 0 0 0 1 1 1 1 -1 "
+            "\"cube\" 1 \"\" 0 1 \"\" 1 1 1 1 0 0 0\n";
+        Check(Stratium::SceneSerializer::Deserialize(
+                  world, version_five_3d, error),
+            "version five 3D scenes should remain loadable");
+        Check(world.get_scene_type() ==
+                  Stratium::World::scene_type::three_dimensional,
+            "legacy 3D scenes should infer their scene type");
     }
 
     void TestJsonSchemaValidationAndDiagnostics()
@@ -568,6 +675,8 @@ int main()
     TestSceneRoundTripAndHierarchy();
     TestInvalidScenesDoNotReplaceWorld();
     TestUnsupportedComponentsAreExplicit();
+    TestSceneTypeCameraAndLightRoundTrip();
+    TestMixedSceneTypesAreRejected();
     TestPhysicsSettingsRoundTripAndTransactionalLoad();
     TestRenderableAssetReferencesRoundTrip();
     TestVersionOneSceneCompatibility();

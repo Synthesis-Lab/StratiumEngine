@@ -2,6 +2,7 @@
 
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -82,6 +83,10 @@ namespace Stratium {
             bool has_lua_script = false;
             std::string lua_script_asset_id;
             bool lua_script_enabled = true;
+            bool has_camera = false;
+            Graphics::camera_component camera;
+            bool has_light = false;
+            Graphics::light_component light;
         };
 
         bool IsFinite(const glm::vec3& value)
@@ -312,12 +317,41 @@ namespace Stratium {
                         "JSON scene entities must be an array within the supported limit.";
                     return false;
                 }
+                auto scene_type = World::scene_type::two_dimensional;
+                if (document.contains("scene_type")) {
+                    if (!document["scene_type"].is_string()) {
+                        error = "JSON scene_type must be a string.";
+                        return false;
+                    }
+                    const auto value =
+                        document["scene_type"].get<std::string>();
+                    if (value == "3d") {
+                        scene_type = World::scene_type::three_dimensional;
+                    } else if (value != "2d") {
+                        error = "JSON scene_type must be '2d' or '3d'.";
+                        return false;
+                    }
+                } else {
+                    for (const auto& entity : entities) {
+                        if (entity.is_object() && entity.contains("components") &&
+                            entity["components"].is_object() &&
+                            entity["components"].contains("mesh_render")) {
+                            scene_type = World::scene_type::three_dimensional;
+                            break;
+                        }
+                    }
+                }
 
                 std::ostringstream stream;
                 stream.imbue(std::locale::classic());
                 stream << "STRATIUM_SCENE "
                        << SceneSerializer::CurrentVersion << '\n'
                        << "entities " << entities.size() << '\n'
+                       << "scene_type "
+                       << (scene_type == World::scene_type::two_dimensional
+                               ? "2d"
+                               : "3d")
+                       << '\n'
                        << std::setprecision(
                               std::numeric_limits<float>::max_digits10);
                 for (std::size_t index = 0; index < entities.size(); ++index) {
@@ -403,6 +437,10 @@ namespace Stratium {
                     bool has_lua_script = false;
                     std::string lua_script_id;
                     bool lua_script_enabled = true;
+                    bool has_camera = false;
+                    Graphics::camera_component camera;
+                    bool has_light = false;
+                    Graphics::light_component light;
 
                     const auto& components = entity.at("components");
                     if (!components.is_object()) {
@@ -547,6 +585,65 @@ namespace Stratium {
                             return false;
                         }
                     }
+                    if (const auto it = components.find("camera");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.camera";
+                        has_camera = true;
+                        if (!it->is_object() ||
+                            !ReadJsonBool(
+                                it->at("primary"), camera.primary,
+                                component_field + ".primary", error) ||
+                            !ReadJsonFloat(
+                                it->at("orthographic_height"),
+                                camera.orthographic_height,
+                                component_field + ".orthographic_height", error) ||
+                            !ReadJsonFloat(
+                                it->at("vertical_fov_radians"),
+                                camera.vertical_fov_radians,
+                                component_field + ".vertical_fov_radians", error) ||
+                            !ReadJsonFloat(
+                                it->at("near_plane"), camera.near_plane,
+                                component_field + ".near_plane", error) ||
+                            !ReadJsonFloat(
+                                it->at("far_plane"), camera.far_plane,
+                                component_field + ".far_plane", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                    }
+                    if (const auto it = components.find("light");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.light";
+                        unsigned int light_kind = 0;
+                        std::array<float, 3> color{};
+                        has_light = true;
+                        if (!it->is_object() ||
+                            !ReadEnum(
+                                it->at("type"), {"directional", "point"},
+                                light_kind, component_field + ".type", error) ||
+                            !ReadJsonFloatArray(
+                                it->at("color"), color,
+                                component_field + ".color", error) ||
+                            !ReadJsonFloat(
+                                it->at("intensity"), light.intensity,
+                                component_field + ".intensity", error) ||
+                            !ReadJsonBool(
+                                it->at("enabled"), light.enabled,
+                                component_field + ".enabled", error)) {
+                            if (error.empty()) {
+                                error = component_field + " is invalid.";
+                            }
+                            return false;
+                        }
+                        light.type = light_kind == 0
+                            ? Graphics::light_type::directional
+                            : Graphics::light_type::point;
+                        light.color = {color[0], color[1], color[2]};
+                    }
 
                     stream << "entity " << index << ' ' << std::quoted(name) << ' '
                            << position[0] << ' ' << position[1] << ' '
@@ -587,6 +684,25 @@ namespace Stratium {
                     if (has_lua_script) {
                         stream << ' ' << std::quoted(lua_script_id) << ' '
                                << lua_script_enabled;
+                    }
+                    stream << ' ' << has_camera;
+                    if (has_camera) {
+                        stream << ' ' << camera.primary << ' '
+                               << camera.orthographic_height << ' '
+                               << camera.vertical_fov_radians << ' '
+                               << camera.near_plane << ' '
+                               << camera.far_plane;
+                    }
+                    stream << ' ' << has_light;
+                    if (has_light) {
+                        stream << ' '
+                               << (light.type ==
+                                           Graphics::light_type::directional
+                                       ? 0
+                                       : 1)
+                               << ' ' << light.color.r << ' '
+                               << light.color.g << ' ' << light.color.b << ' '
+                               << light.intensity << ' ' << light.enabled;
                     }
                     stream << '\n';
                 }
@@ -633,9 +749,13 @@ namespace Stratium {
             static_cast<std::size_t>(
                 registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0) +
             static_cast<std::size_t>(
+                registry.ComponentPoolSize<Graphics::camera_component>() != 0) +
+            static_cast<std::size_t>(
+                registry.ComponentPoolSize<Graphics::light_component>() != 0) +
+            static_cast<std::size_t>(
                 registry.ComponentPoolSize<LuaScriptComponent>() != 0);
         if (registry.ActiveComponentPoolCount() > known_active_pool_count) {
-            error = "Scene version 5 cannot serialize custom ECS component types.";
+            error = "Scene serializer cannot serialize custom ECS component types.";
             return false;
         }
         std::unordered_map<std::uint32_t, std::uint32_t> scene_ids;
@@ -706,6 +826,16 @@ namespace Stratium {
                 record.lua_script_asset_id = lua_script->asset_id;
                 record.lua_script_enabled = lua_script->enabled;
             }
+            if (const auto* camera =
+                    registry.TryGet<Graphics::camera_component>(entity)) {
+                record.has_camera = true;
+                record.camera = *camera;
+            }
+            if (const auto* light =
+                    registry.TryGet<Graphics::light_component>(entity)) {
+                record.has_light = true;
+                record.light = *light;
+            }
             if (record.has_rigid_body && record.has_rigid_body_2d) {
                 error = "An entity cannot have both 2D and 3D Physics bodies.";
                 return false;
@@ -737,6 +867,36 @@ namespace Stratium {
                 error = "Scene contains a non-finite 2D sprite tint.";
                 return false;
             }
+            if ((world.get_scene_type() == World::scene_type::two_dimensional &&
+                 !record.mesh_3d_asset_id.empty()) ||
+                (world.get_scene_type() == World::scene_type::three_dimensional &&
+                 !record.mesh_2d_asset_id.empty())) {
+                error = "Scene contains a renderable that does not match its 2D/3D scene type.";
+                return false;
+            }
+            if (record.has_camera &&
+                (!std::isfinite(record.camera.orthographic_height) ||
+                 record.camera.orthographic_height <= 0.0f ||
+                 !std::isfinite(record.camera.vertical_fov_radians) ||
+                 record.camera.vertical_fov_radians <= 0.0f ||
+                 record.camera.vertical_fov_radians >= 3.14159265358979323846f ||
+                 !std::isfinite(record.camera.near_plane) ||
+                 record.camera.near_plane <= 0.0f ||
+                 !std::isfinite(record.camera.far_plane) ||
+                 record.camera.far_plane <= record.camera.near_plane)) {
+                error = "Scene contains invalid Camera component settings.";
+                return false;
+            }
+            if (record.has_light &&
+                (!IsFinite(record.light.color) ||
+                 record.light.color.x < 0.0f ||
+                 record.light.color.y < 0.0f ||
+                 record.light.color.z < 0.0f ||
+                 !std::isfinite(record.light.intensity) ||
+                 record.light.intensity < 0.0f)) {
+                error = "Scene contains invalid Light component settings.";
+                return false;
+            }
             records.push_back(std::move(record));
         }
 
@@ -766,6 +926,10 @@ namespace Stratium {
         Json document{
             {"format", "stratium.scene"},
             {"version", 1},
+            {"scene_type",
+                world.get_scene_type() == World::scene_type::two_dimensional
+                    ? "2d"
+                    : "3d"},
             {"entities", Json::array()}};
         for (const auto& record : records) {
             Json entity{
@@ -800,6 +964,27 @@ namespace Stratium {
                     {"tint",
                         {record.sprite_tint.r, record.sprite_tint.g,
                          record.sprite_tint.b, record.sprite_tint.a}}};
+            }
+            if (record.has_camera) {
+                components["camera"] = {
+                    {"primary", record.camera.primary},
+                    {"orthographic_height", record.camera.orthographic_height},
+                    {"vertical_fov_radians",
+                        record.camera.vertical_fov_radians},
+                    {"near_plane", record.camera.near_plane},
+                    {"far_plane", record.camera.far_plane}};
+            }
+            if (record.has_light) {
+                components["light"] = {
+                    {"type",
+                        record.light.type == Graphics::light_type::directional
+                            ? "directional"
+                            : "point"},
+                    {"color",
+                        {record.light.color.r, record.light.color.g,
+                         record.light.color.b}},
+                    {"intensity", record.light.intensity},
+                    {"enabled", record.light.enabled}};
             }
             if (record.has_rigid_body) {
                 const auto& body = record.rigid_body;
@@ -888,7 +1073,7 @@ namespace Stratium {
             return false;
         }
         if (version != 1 && version != 2 && version != 3 && version != 4 &&
-            version != CurrentVersion) {
+            version != 5 && version != CurrentVersion) {
             error = "Unsupported scene format version: " + std::to_string(version);
             return false;
         }
@@ -896,6 +1081,20 @@ namespace Stratium {
             entity_count > MaximumSceneEntities) {
             error = "Scene entity count is missing, invalid, or exceeds the supported limit.";
             return false;
+        }
+        World::scene_type world_scene_type = World::scene_type::two_dimensional;
+        if (version >= 6) {
+            std::string scene_type_label;
+            std::string scene_type_value;
+            if (!(stream >> scene_type_label >> scene_type_value) ||
+                scene_type_label != "scene_type" ||
+                (scene_type_value != "2d" && scene_type_value != "3d")) {
+                error = "Scene type is missing or invalid.";
+                return false;
+            }
+            world_scene_type = scene_type_value == "3d"
+                ? World::scene_type::three_dimensional
+                : World::scene_type::two_dimensional;
         }
 
         std::vector<SerializedEntity> records(entity_count);
@@ -1000,10 +1199,60 @@ namespace Stratium {
                             return false;
                         }
                     }
+                    if (version >= 6) {
+                        if (!(stream >> record.has_camera)) {
+                            error = "Scene contains malformed Camera component data.";
+                            return false;
+                        }
+                        if (record.has_camera &&
+                            !(stream >> record.camera.primary >>
+                                record.camera.orthographic_height >>
+                                record.camera.vertical_fov_radians >>
+                                record.camera.near_plane >>
+                                record.camera.far_plane)) {
+                            error = "Scene contains malformed Camera settings.";
+                            return false;
+                        }
+                        if (!(stream >> record.has_light)) {
+                            error = "Scene contains malformed Light component data.";
+                            return false;
+                        }
+                        if (record.has_light) {
+                            unsigned int light_kind = 0;
+                            if (!(stream >> light_kind >>
+                                    record.light.color.r >>
+                                    record.light.color.g >>
+                                    record.light.color.b >>
+                                    record.light.intensity >>
+                                    record.light.enabled) ||
+                                light_kind > 1) {
+                                error = "Scene contains malformed Light settings.";
+                                return false;
+                            }
+                            record.light.type = light_kind == 0
+                                ? Graphics::light_type::directional
+                                : Graphics::light_type::point;
+                        }
+                    }
                 }
             }
             ids_seen[id] = true;
             records[id] = std::move(record);
+        }
+        if (version < 6) {
+            bool has_2d_mesh = false;
+            bool has_3d_mesh = false;
+            for (const auto& record : records) {
+                has_2d_mesh = has_2d_mesh || !record.mesh_2d_asset_id.empty();
+                has_3d_mesh = has_3d_mesh || !record.mesh_3d_asset_id.empty();
+            }
+            if (has_2d_mesh && has_3d_mesh) {
+                error = "Legacy scene mixes 2D and 3D renderables.";
+                return false;
+            }
+            if (has_3d_mesh) {
+                world_scene_type = World::scene_type::three_dimensional;
+            }
         }
         if (std::find(ids_seen.begin(), ids_seen.end(), false) != ids_seen.end()) {
             error = "Scene entity identifiers are not contiguous.";
@@ -1035,6 +1284,36 @@ namespace Stratium {
                 error = "Scene contains an invalid entity name, Transform, or parent reference.";
                 return false;
             }
+            if ((world_scene_type == World::scene_type::two_dimensional &&
+                 !record.mesh_3d_asset_id.empty()) ||
+                (world_scene_type == World::scene_type::three_dimensional &&
+                 !record.mesh_2d_asset_id.empty())) {
+                error = "Scene contains a renderable that does not match its 2D/3D scene type.";
+                return false;
+            }
+            if (record.has_camera &&
+                (!std::isfinite(record.camera.orthographic_height) ||
+                 record.camera.orthographic_height <= 0.0f ||
+                 !std::isfinite(record.camera.vertical_fov_radians) ||
+                 record.camera.vertical_fov_radians <= 0.0f ||
+                 record.camera.vertical_fov_radians >= 3.14159265358979323846f ||
+                 !std::isfinite(record.camera.near_plane) ||
+                 record.camera.near_plane <= 0.0f ||
+                 !std::isfinite(record.camera.far_plane) ||
+                 record.camera.far_plane <= record.camera.near_plane)) {
+                error = "Scene contains invalid Camera component settings.";
+                return false;
+            }
+            if (record.has_light &&
+                (!IsFinite(record.light.color) ||
+                 record.light.color.x < 0.0f ||
+                 record.light.color.y < 0.0f ||
+                 record.light.color.z < 0.0f ||
+                 !std::isfinite(record.light.intensity) ||
+                 record.light.intensity < 0.0f)) {
+                error = "Scene contains invalid Light component settings.";
+                return false;
+            }
         }
 
         std::vector<std::uint8_t> visit_states(entity_count, 0);
@@ -1063,6 +1342,7 @@ namespace Stratium {
         World staging_world;
         staging_world.m_physics = world.m_physics;
         staging_world.m_physics_2d = world.m_physics_2d;
+        staging_world.set_scene_type(world_scene_type);
         std::vector<ECS::Entity> loaded_entities;
         loaded_entities.reserve(entity_count);
         try {
@@ -1106,6 +1386,14 @@ namespace Stratium {
                         LuaScriptComponent{
                             record.lua_script_asset_id,
                             record.lua_script_enabled});
+                }
+                if (record.has_camera) {
+                    staging_world.GetRegistry().Emplace<
+                        Graphics::camera_component>(entity, record.camera);
+                }
+                if (record.has_light) {
+                    staging_world.GetRegistry().Emplace<
+                        Graphics::light_component>(entity, record.light);
                 }
                 loaded_entities.push_back(entity);
             }
@@ -1158,6 +1446,7 @@ namespace Stratium {
             return false;
         }
         world.GetRegistry() = std::move(staging_world.GetRegistry());
+        world.set_scene_type(staging_world.get_scene_type());
         staging_world.m_physics = nullptr;
         staging_world.m_physics_2d = nullptr;
         error.clear();

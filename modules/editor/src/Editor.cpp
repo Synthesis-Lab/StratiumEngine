@@ -4,6 +4,7 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
 #include "StratiumEngine/Graphics/ImageDecoder.hpp"
 #include "EditorHistory.hpp"
 #include "EditorAssetCatalog.hpp"
@@ -271,7 +272,7 @@ namespace Stratium::Editor {
                              ? std::filesystem::path{STRATIUM_PROJECT_ROOT}
                              : std::move(project_root)),
           m_asset_root(m_project_root / "assets"),
-          m_asset_directory(m_asset_root),
+          m_asset_directory(m_project_root),
           m_project_display_name(std::move(project_display_name)),
           m_mono_editor_font(mono_editor_font),
           m_asset_catalog(std::make_unique<Detail::EditorAssetCatalog>()),
@@ -368,6 +369,13 @@ namespace Stratium::Editor {
                 filesystem_error.message());
             return false;
         }
+        std::string file_system_error;
+        if (!m_file_system.initialize(m_project_root, file_system_error)) {
+            SetLastError(
+                "Could not initialize project File System: " +
+                file_system_error);
+            return false;
+        }
 
         auto& assets = m_engine.GetAssets();
         if (!assets.IsInitialized()) {
@@ -407,20 +415,7 @@ namespace Stratium::Editor {
         }
         RefreshAssetCatalog();
 
-        constexpr std::array<Graphics::Vertex2D, 6> quad_vertices{{
-            {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
-            {{50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.0f}},
-            {{50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
-            {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
-            {{50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
-            {{-50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 1.0f}}
-        }};
-        m_builtin_2d_quad = m_engine.GetRenderer().CreateMesh2D(quad_vertices);
-        const auto cube_vertices = MakeCubeVertices();
-        m_builtin_3d_cube = m_engine.GetRenderer().CreateMesh(cube_vertices);
-        if (!m_builtin_2d_quad || !m_builtin_3d_cube) {
-            SetLastError("Could not create editor primitive meshes: " +
-                         m_engine.GetRenderer().GetLastError());
+        if (!ensure_builtin_meshes()) {
             return false;
         }
 
@@ -586,11 +581,14 @@ namespace Stratium::Editor {
                 center, ImGuiDir_Up, 0.065f, nullptr, &center);
             ImGui::DockBuilderDockWindow("Hierarchy", left);
             ImGui::DockBuilderDockWindow("Inspector", right);
-            ImGui::DockBuilderDockWindow("Content Browser", bottom);
-            ImGui::DockBuilderDockWindow("Output", bottom);
+            ImGui::DockBuilderDockWindow("File System", bottom);
+            ImGui::DockBuilderDockWindow("Asset Inspector", right);
+            ImGui::DockBuilderDockWindow("Audio", bottom);
+            ImGui::DockBuilderDockWindow("Debugger", bottom);
             ImGui::DockBuilderDockWindow("Lua", bottom);
             ImGui::DockBuilderDockWindow("Toolbar", top);
             ImGui::DockBuilderDockWindow("Scene", center);
+            ImGui::DockBuilderDockWindow("Game", center);
             ImGui::DockBuilderFinish(dockspace_id);
             m_layout_initialized = true;
         }
@@ -598,10 +596,13 @@ namespace Stratium::Editor {
         DrawToolbar();
         DrawHierarchy();
         DrawInspector();
-        DrawContentBrowser();
+        DrawFileSystem();
+        DrawAudio();
         DrawLuaConsole();
-        DrawOutput();
+        DrawDebugger();
+        m_game_view_active = false;
         DrawSceneView();
+        DrawGameView();
 
         if (m_scene_viewport.width > 0.0f && m_scene_viewport.height > 0.0f) {
             std::uint32_t drawable_width = 0;
@@ -635,7 +636,57 @@ namespace Stratium::Editor {
         if (m_scene_viewport.width > 0.0f && m_scene_viewport.height > 0.0f) {
             const auto width = static_cast<std::uint32_t>(m_scene_viewport.width);
             const auto height = static_cast<std::uint32_t>(m_scene_viewport.height);
-            if (m_scene_mode == SceneMode::TwoD) {
+            if (m_game_view_active) {
+                bool camera_found = false;
+                auto& world = m_engine.GetWorld();
+                world.GetRegistry().Each<
+                    Transform, Graphics::camera_component>(
+                    [&](ECS::Entity, Transform& transform,
+                        Graphics::camera_component& camera) {
+                        if (camera_found || !camera.primary) {
+                            return;
+                        }
+                        const glm::mat4 world_transform =
+                            transform.GetWorldMatrix();
+                        const glm::vec3 camera_position{
+                            world_transform[3]};
+                        m_game_camera_position = camera_position;
+                        if (m_scene_mode == SceneMode::TwoD) {
+                            Graphics::OrthographicCamera projection;
+                            const float half_height =
+                                camera.orthographic_height * 0.5f;
+                            const float half_width = half_height *
+                                static_cast<float>(width) /
+                                static_cast<float>(height);
+                            projection.left = -half_width;
+                            projection.right = half_width;
+                            projection.top = -half_height;
+                            projection.bottom = half_height;
+                            projection.position = camera_position;
+                            camera_found = projection.BuildViewProjection(
+                                width, height, m_view_projection);
+                        } else {
+                            const float aspect =
+                                static_cast<float>(width) /
+                                static_cast<float>(height);
+                            const glm::mat4 view =
+                                glm::inverse(world_transform);
+                            const glm::mat4 projection =
+                                glm::perspectiveRH_ZO(
+                                    camera.vertical_fov_radians,
+                                    aspect,
+                                    camera.near_plane,
+                                    camera.far_plane);
+                            m_view_projection = projection * view;
+                            camera_found = true;
+                        }
+                    });
+                if (!camera_found) {
+                    m_scene_viewport = {};
+                    SetLastError(
+                        "Game view requires an enabled primary scene camera.");
+                }
+            } else if (m_scene_mode == SceneMode::TwoD) {
                 Graphics::OrthographicCamera camera;
                 camera.left = -640.0f * m_2d_zoom;
                 camera.right = 640.0f * m_2d_zoom;
@@ -801,10 +852,9 @@ namespace Stratium::Editor {
                             SetLastError(
                                 "Could not save UI scale preference: " + error);
                         } else {
-                            ImGui::GetStyle().ScaleAllSizes(
-                                scale / m_ui_scale);
                             m_ui_scale = scale;
-                            ImGui::GetIO().FontGlobalScale = scale;
+                            Detail::apply_editor_theme(
+                                m_light_theme, m_ui_scale);
                         }
                     }
                 }
@@ -854,7 +904,16 @@ namespace Stratium::Editor {
                 ImGui::TextUnformatted(
                     m_dirty
                         ? "Save the current scene before creating a new one?"
-                        : "Create a new empty scene?");
+                        : "Create a new scene from a 2D or 3D template?");
+                int new_scene_mode =
+                    m_pending_new_scene_mode == SceneMode::TwoD ? 0 : 1;
+                if (ImGui::RadioButton("2D", &new_scene_mode, 0)) {
+                    m_pending_new_scene_mode = SceneMode::TwoD;
+                }
+                ImGui::SameLine();
+                if (ImGui::RadioButton("3D", &new_scene_mode, 1)) {
+                    m_pending_new_scene_mode = SceneMode::ThreeD;
+                }
                 ImGui::Spacing();
                 if (m_dirty && ImGui::Button("Save and Create")) {
                     if (ConfirmNewScene(true)) {
@@ -911,7 +970,6 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Toolbar");
         const bool paused = m_engine.IsPaused();
-        const auto& palette = Detail::GetEditorPalette(m_light_theme);
         if (!m_play_session_active) {
             if (ImGui::Button("\ue13b  Play")) {
                 StartPlaySession();
@@ -935,10 +993,6 @@ namespace Stratium::Editor {
         if (ImGui::Button("\ue14f  Save")) {
             SaveScene();
         }
-        ImGui::SameLine();
-        if (ImGui::Button("\ue23e  Load")) {
-            RequestLoadScene();
-        }
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(
@@ -957,10 +1011,6 @@ namespace Stratium::Editor {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("\ue071  Focus (F)")) {
-            FrameSelection();
-        }
-        ImGui::SameLine();
         const char* tool_names[] = {"Move (W)", "Rotate (E)", "Scale (R)"};
         int tool_index = static_cast<int>(m_transform_tool);
         ImGui::SetNextItemWidth(110.0f);
@@ -971,24 +1021,8 @@ namespace Stratium::Editor {
         ImGui::SameLine();
         ImGui::Checkbox("Snap", &m_snap_enabled);
         ImGui::SameLine();
-        ImGui::PushStyleColor(
-            ImGuiCol_Text,
-            ToImGuiColor(m_dirty ? palette.warning : palette.success));
-        ImGui::TextUnformatted(m_dirty ? "Unsaved changes" : "Saved");
-        ImGui::PopStyleColor();
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(100.0f);
-        int mode = m_scene_mode == SceneMode::TwoD ? 0 : 1;
-        const char* modes[] = {"2D Scene", "3D Scene"};
-        if (ImGui::Combo("Mode", &mode, modes, 2)) {
-            m_scene_mode = mode == 0 ? SceneMode::TwoD : SceneMode::ThreeD;
-        }
-        ImGui::SetNextItemWidth(260.0f);
-        ImGui::BeginDisabled(m_play_session_active);
-        ImGui::InputText(
-            "Scene Path (project-relative)",
-            m_scene_path.data(), m_scene_path.size());
-        ImGui::EndDisabled();
+        ImGui::TextDisabled(
+            m_scene_mode == SceneMode::TwoD ? "2D Scene" : "3D Scene");
         ImGui::End();
     }
 
@@ -1001,6 +1035,19 @@ namespace Stratium::Editor {
             m_engine.GetWorld().AddTransform(entity);
             m_selected_entity = entity;
             MarkSceneChanged();
+        }
+        ImGui::SameLine();
+        if (ImGui::BeginMenu("Create")) {
+            const bool two_dimensional =
+                m_engine.GetWorld().get_scene_type() ==
+                World::scene_type::two_dimensional;
+            if (ImGui::MenuItem("2D Quad", nullptr, false, two_dimensional)) {
+                CreatePrimitive(SceneMode::TwoD);
+            }
+            if (ImGui::MenuItem("3D Cube", nullptr, false, !two_dimensional)) {
+                CreatePrimitive(SceneMode::ThreeD);
+            }
+            ImGui::EndMenu();
         }
         ImGui::SameLine();
         if (ImGui::Button("Delete") &&
@@ -1206,7 +1253,23 @@ namespace Stratium::Editor {
         auto& registry = world.GetRegistry();
         if (world.TryGetTransform(m_selected_entity)) {
             ImGui::Separator();
+            ImGui::TextDisabled("Add Component");
+            if (!registry.Has<Graphics::camera_component>(m_selected_entity) &&
+                ImGui::Button("Camera")) {
+                registry.Emplace<Graphics::camera_component>(m_selected_entity);
+                MarkSceneChanged();
+            }
+            if (!registry.Has<Graphics::light_component>(m_selected_entity)) {
+                ImGui::SameLine();
+                if (ImGui::Button("Light")) {
+                    registry.Emplace<Graphics::light_component>(m_selected_entity);
+                    MarkSceneChanged();
+                }
+            }
             ImGui::TextDisabled("Add a built-in renderable");
+            const bool two_dimensional =
+                m_scene_mode == SceneMode::TwoD;
+            ImGui::BeginDisabled(!two_dimensional);
             if (!registry.Has<Graphics::MeshRender2D>(m_selected_entity) &&
                 ImGui::Button("Add 2D Quad")) {
                 registry.Emplace<Graphics::MeshRender2D>(
@@ -1218,10 +1281,101 @@ namespace Stratium::Editor {
                         std::string{Builtin2DQuadAssetId}});
                 MarkSceneChanged();
             }
-            if (!registry.Has<Graphics::MeshRender>(m_selected_entity)) {
-                if (registry.Has<Graphics::MeshRender2D>(m_selected_entity)) {
-                    ImGui::SameLine();
+            ImGui::EndDisabled();
+            if (auto* camera =
+                    registry.TryGet<Graphics::camera_component>(m_selected_entity)) {
+                if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::Checkbox("Primary", &camera->primary)) {
+                        MarkSceneChanged(ImGui::GetActiveID());
+                    }
+                    if (m_scene_mode == SceneMode::TwoD) {
+                        if (ImGui::DragFloat(
+                                "Orthographic Height",
+                                &camera->orthographic_height, 1.0f, 1.0f,
+                                100000.0f)) {
+                            if (std::isfinite(camera->orthographic_height) &&
+                                camera->orthographic_height > 0.0f) {
+                                MarkSceneChanged(ImGui::GetActiveID());
+                            } else {
+                                camera->orthographic_height = 720.0f;
+                                SetLastError(
+                                    "Camera orthographic height must be positive.");
+                            }
+                        }
+                    } else {
+                        float fov_degrees =
+                            glm::degrees(camera->vertical_fov_radians);
+                        if (ImGui::SliderFloat(
+                                "Vertical FOV", &fov_degrees, 10.0f, 120.0f)) {
+                            camera->vertical_fov_radians =
+                                glm::radians(fov_degrees);
+                            MarkSceneChanged(ImGui::GetActiveID());
+                        }
+                    }
+                    float near_plane = camera->near_plane;
+                    float far_plane = camera->far_plane;
+                    const bool near_changed =
+                        ImGui::DragFloat("Near Plane", &near_plane, 0.01f);
+                    const bool far_changed =
+                        ImGui::DragFloat("Far Plane", &far_plane, 1.0f);
+                    if (near_changed || far_changed) {
+                        if (std::isfinite(near_plane) &&
+                            std::isfinite(far_plane) && near_plane > 0.0f &&
+                            far_plane > near_plane) {
+                            camera->near_plane = near_plane;
+                            camera->far_plane = far_plane;
+                            MarkSceneChanged(ImGui::GetActiveID());
+                        } else {
+                            SetLastError(
+                                "Camera planes must be finite and far must exceed near.");
+                        }
+                    }
                 }
+            }
+            if (auto* light =
+                    registry.TryGet<Graphics::light_component>(m_selected_entity)) {
+                if (ImGui::CollapsingHeader("Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    int light_type =
+                        light->type == Graphics::light_type::directional ? 0 : 1;
+                    const char* light_types[] = {"Directional", "Point"};
+                    if (ImGui::Combo("Type", &light_type, light_types, 2)) {
+                        light->type = light_type == 0
+                            ? Graphics::light_type::directional
+                            : Graphics::light_type::point;
+                        MarkSceneChanged(ImGui::GetActiveID());
+                    }
+                    if (ImGui::ColorEdit3("Color", &light->color.x)) {
+                        if (std::isfinite(light->color.r) &&
+                            std::isfinite(light->color.g) &&
+                            std::isfinite(light->color.b) &&
+                            light->color.r >= 0.0f &&
+                            light->color.g >= 0.0f &&
+                            light->color.b >= 0.0f) {
+                            MarkSceneChanged(ImGui::GetActiveID());
+                        } else {
+                            light->color = glm::vec3{1.0f};
+                            SetLastError(
+                                "Light color must contain finite, non-negative values.");
+                        }
+                    }
+                    if (ImGui::DragFloat(
+                            "Intensity", &light->intensity, 0.05f, 0.0f,
+                            100000.0f)) {
+                        if (std::isfinite(light->intensity) &&
+                            light->intensity >= 0.0f) {
+                            MarkSceneChanged(ImGui::GetActiveID());
+                        } else {
+                            light->intensity = 1.0f;
+                            SetLastError("Light intensity must be non-negative.");
+                        }
+                    }
+                    if (ImGui::Checkbox("Enabled", &light->enabled)) {
+                        MarkSceneChanged(ImGui::GetActiveID());
+                    }
+                }
+            }
+            ImGui::BeginDisabled(two_dimensional);
+            if (!registry.Has<Graphics::MeshRender>(m_selected_entity)) {
                 if (ImGui::Button("Add 3D Cube")) {
                     registry.Emplace<Graphics::MeshRender>(
                         m_selected_entity,
@@ -1232,6 +1386,7 @@ namespace Stratium::Editor {
                     MarkSceneChanged();
                 }
             }
+            ImGui::EndDisabled();
         }
         if (auto* mesh = registry.TryGet<Graphics::MeshRender>(m_selected_entity)) {
             bool remove_component = false;
@@ -1444,7 +1599,22 @@ namespace Stratium::Editor {
         ImGui::PushStyleColor(ImGuiCol_WindowBg, {0.0f, 0.0f, 0.0f, 0.0f});
         ImGui::PushStyleColor(ImGuiCol_ChildBg, {0.0f, 0.0f, 0.0f, 0.0f});
         ImGui::SetNextWindowBgAlpha(0.0f);
-        ImGui::Begin("Scene", nullptr, ImGuiWindowFlags_NoBackground);
+        const bool visible =
+            ImGui::Begin("Scene", nullptr, ImGuiWindowFlags_NoBackground);
+        if (!visible) {
+            m_scene_viewport = {};
+            ImGui::End();
+            ImGui::PopStyleColor(2);
+            return;
+        }
+        if (m_play_session_active) {
+            m_scene_viewport = {};
+            ImGui::TextDisabled("Scene editing is paused while Play is active.");
+            ImGui::TextDisabled("The runtime view is shown in the Game panel.");
+            ImGui::End();
+            ImGui::PopStyleColor(2);
+            return;
+        }
         if (ImGui::BeginChild(
                 "SceneCanvas", {0.0f, 0.0f}, ImGuiChildFlags_None,
                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
@@ -2007,8 +2177,8 @@ namespace Stratium::Editor {
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
                 ImGui::TextDisabled(
                     m_scene_mode == SceneMode::TwoD
-                        ? "No visible 2D meshes. Create a Quad in the Content Browser."
-                        : "No visible 3D meshes. Create a Cube in the Content Browser.");
+                        ? "No visible 2D meshes. Use Hierarchy > Create > 2D Quad."
+                        : "No visible 3D meshes. Use Hierarchy > Create > 3D Cube.");
             }
         } else {
             m_scene_viewport = {};
@@ -2018,55 +2188,66 @@ namespace Stratium::Editor {
         ImGui::PopStyleColor(2);
     }
 
-    void Editor::DrawContentBrowser()
+    void Editor::DrawGameView()
     {
-        ImGui::Begin("Content Browser");
-        ImGui::TextWrapped("Project: %s", m_project_root.string().c_str());
+        if (!ImGui::Begin("Game")) {
+            ImGui::End();
+            return;
+        }
         ImGui::TextDisabled(
-            "Drag PNGs or GLB models into the Scene; select a TTF to use it as an Editor font.");
-        if (ImGui::Button("Refresh Asset Catalog")) {
-            RefreshAssetCatalog();
+            m_play_session_active
+                ? "Runtime preview"
+                : "Press Play to preview the running scene.");
+        const bool canvas_visible = ImGui::BeginChild(
+            "GameCanvas", {0.0f, 0.0f}, ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar |
+                ImGuiWindowFlags_NoScrollWithMouse);
+        if (canvas_visible && m_play_session_active) {
+            m_game_view_active = true;
+            const ImVec2 position = ImGui::GetWindowPos();
+            const ImVec2 size = ImGui::GetWindowSize();
+            m_scene_viewport = {
+                position.x, position.y, size.x, size.y};
+        } else if (canvas_visible) {
+            m_scene_viewport = {};
+            ImGui::TextDisabled("Runtime view is available while playing.");
         }
-        if (m_asset_catalog) {
-            ImGui::SameLine();
-            ImGui::TextDisabled(
-                "%zu assets indexed; %zu changes",
-                m_asset_catalog->GetEntries().size(),
-                m_asset_catalog->GetChanges().size());
-        }
-        if (!m_asset_catalog_error.empty()) {
-            ImGui::TextColored(
-                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
-                "Asset catalog: %s", m_asset_catalog_error.c_str());
-        }
-        if (!m_font_asset_error.empty()) {
-            ImGui::TextColored(
-                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
-                "Editor font: %s", m_font_asset_error.c_str());
-        }
-        if (ImGui::Button("Open Project in VS Code")) {
-            OpenInVSCode(m_project_root);
-        }
+        ImGui::EndChild();
+        ImGui::End();
+    }
+
+    void Editor::DrawFileSystem()
+    {
+        ImGui::Begin("File System");
+        ImGui::TextUnformatted(m_project_display_name.c_str());
         ImGui::SameLine();
         const auto relative_directory =
             m_asset_directory.lexically_relative(m_project_root);
         if (ImGui::Button("Up") &&
-            m_asset_directory != m_asset_root) {
+            m_asset_directory != m_project_root) {
             StopAudioPreview();
             m_asset_directory = m_asset_directory.parent_path();
             m_selected_asset_path.clear();
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", relative_directory.generic_string().c_str());
-        if (!m_selected_asset_path.empty()) {
-            ImGui::SameLine();
-            if (ImGui::Button("Open Selected in VS Code")) {
-                OpenInVSCode(m_selected_asset_path);
-            }
+        ImGui::TextDisabled(
+            "%s", relative_directory == "." ? "/" :
+                      relative_directory.generic_string().c_str());
+        if (ImGui::Button("Open Project")) {
+            OpenInVSCode(m_project_root);
         }
-        if (ImGui::Button("Create Lua Script")) {
+        const auto browsed_from_assets =
+            m_asset_directory.lexically_relative(m_asset_root);
+        const bool browsing_assets =
+            !browsed_from_assets.empty() &&
+            !browsed_from_assets.is_absolute() &&
+            *browsed_from_assets.begin() != "..";
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!browsing_assets);
+        if (ImGui::Button("New Lua Script")) {
             CreateLuaScriptAsset();
         }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         std::string selected_lua_extension =
             m_selected_asset_path.extension().string();
@@ -2078,59 +2259,25 @@ namespace Stratium::Editor {
             });
         ImGui::BeginDisabled(
             !m_engine.IsPaused() || !m_lua_available ||
-            selected_lua_extension != ".lua");
+            !browsing_assets || selected_lua_extension != ".lua");
         if (ImGui::Button("Run Selected Lua")) {
             RunSelectedLuaAsset();
         }
         ImGui::EndDisabled();
-        if (!m_engine.IsPaused()) {
-            ImGui::TextDisabled("Pause simulation before running Lua assets.");
-        }
-        if (ImGui::BeginChild("AssetList", {0.0f, 130.0f}, ImGuiChildFlags_Borders)) {
-            std::error_code iterator_error;
-            std::vector<std::filesystem::directory_entry> entries;
-            for (std::filesystem::directory_iterator iterator{
-                     m_asset_directory, iterator_error},
-                 end;
-                 !iterator_error && iterator != end;
-                 iterator.increment(iterator_error)) {
-                entries.push_back(*iterator);
-                if (entries.size() >= 1000) {
-                    break;
-                }
-            }
-            if (iterator_error) {
+        if (ImGui::BeginChild("ProjectEntries", {0.0f, 0.0f}, ImGuiChildFlags_Borders)) {
+            std::vector<FileSystem::directory_entry> entries;
+            std::string listing_error;
+            if (!m_file_system.list_directory(
+                    relative_directory, entries, listing_error)) {
                 m_asset_browser_error =
-                    "Could not read project assets: " + iterator_error.message();
+                    "Could not read project files: " + listing_error;
             } else {
                 m_asset_browser_error.clear();
-                std::sort(
-                    entries.begin(), entries.end(),
-                    [](const auto& left, const auto& right) {
-                        std::error_code left_error;
-                        std::error_code right_error;
-                        const bool left_is_directory =
-                            left.is_directory(left_error) && !left_error;
-                        const bool right_is_directory =
-                            right.is_directory(right_error) && !right_error;
-                        if (left_is_directory != right_is_directory) {
-                            return left_is_directory;
-                        }
-                        return left.path().filename().generic_string() <
-                               right.path().filename().generic_string();
-                    });
                 for (const auto& entry : entries) {
-                    const auto path = entry.path();
-                    const auto label = path.filename().generic_string();
+                    const auto path = m_project_root / entry.relative_path;
+                    const auto& label = entry.name;
                     const bool is_selected = path == m_selected_asset_path;
-                    std::error_code entry_error;
-                    const bool is_directory = entry.is_directory(entry_error);
-                    if (entry_error) {
-                        m_asset_browser_error =
-                            "Could not inspect asset entry: " +
-                            entry_error.message();
-                        continue;
-                    }
+                    const bool is_directory = entry.is_directory;
                     ImGui::PushID(path.generic_string().c_str());
                     const bool clicked = ImGui::Selectable(
                         is_directory ? (label + "/").c_str() : label.c_str(),
@@ -2150,15 +2297,24 @@ namespace Stratium::Editor {
                             }
                         } else if (!is_directory &&
                                    ImGui::IsMouseDoubleClicked(0)) {
-                            OpenInVSCode(path);
+                            if (path.extension() == ".stratium") {
+                                LoadScene(path);
+                            } else {
+                                OpenInVSCode(path);
+                            }
                         }
-                        if (!is_directory) {
+                        const auto asset_relative =
+                            path.lexically_relative(m_asset_root);
+                        const bool is_project_asset =
+                            !asset_relative.empty() &&
+                            !asset_relative.is_absolute() &&
+                            *asset_relative.begin() != "..";
+                        if (!is_directory && entry.is_regular_file &&
+                            is_project_asset) {
                             InspectSelectedAsset();
                         }
                     }
-                    std::error_code file_error;
-                    if (!is_directory &&
-                        entry.is_regular_file(file_error) && !file_error) {
+                    if (!is_directory && entry.is_regular_file) {
                         auto extension = path.extension().string();
                         std::transform(
                             extension.begin(), extension.end(), extension.begin(),
@@ -2166,12 +2322,18 @@ namespace Stratium::Editor {
                                 return static_cast<char>(std::tolower(character));
                             });
                         const bool is_image = IsImageExtension(extension);
-                        if ((is_image || extension == ".glb" ||
+                        const auto asset_relative =
+                            path.lexically_relative(m_asset_root);
+                        const bool is_project_asset =
+                            !asset_relative.empty() &&
+                            !asset_relative.is_absolute() &&
+                            *asset_relative.begin() != "..";
+                        if (is_project_asset &&
+                            (is_image || extension == ".glb" ||
                              extension == ".obj") &&
                             ImGui::BeginDragDropSource()) {
                             const auto relative_path =
-                                path.lexically_relative(m_asset_root)
-                                    .generic_string();
+                                asset_relative.generic_string();
                             const char* payload_type = is_image
                                 ? "STRATIUM_SPRITE_ASSET"
                                 : extension == ".glb"
@@ -2189,9 +2351,6 @@ namespace Stratium::Editor {
                     }
                     ImGui::PopID();
                 }
-                if (entries.size() >= 1000) {
-                    ImGui::TextDisabled("Showing the first 1000 entries.");
-                }
             }
             if (!m_asset_browser_error.empty()) {
                 ImGui::TextColored(
@@ -2201,15 +2360,42 @@ namespace Stratium::Editor {
             }
         }
         ImGui::EndChild();
-        ImGui::Separator();
-        ImGui::TextUnformatted("Asset Inspector");
+        ImGui::End();
+
+        ImGui::Begin("Asset Inspector");
+        if (ImGui::Button("Refresh Asset Catalog")) {
+            RefreshAssetCatalog();
+        }
+        if (m_asset_catalog) {
+            ImGui::SameLine();
+            ImGui::TextDisabled(
+                "%zu indexed",
+                m_asset_catalog->GetEntries().size());
+        }
+        if (!m_asset_catalog_error.empty()) {
+            ImGui::TextColored(
+                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
+                "%s", m_asset_catalog_error.c_str());
+        }
+        if (!m_font_asset_error.empty()) {
+            ImGui::TextColored(
+                ToImGuiColor(Detail::GetEditorPalette(m_light_theme).error),
+                "Font: %s", m_font_asset_error.c_str());
+        }
         std::error_code inspector_file_error;
+        const auto inspector_asset_path =
+            m_selected_asset_path.lexically_relative(m_asset_root);
+        const bool inspector_path_in_assets =
+            !inspector_asset_path.empty() &&
+            !inspector_asset_path.is_absolute() &&
+            *inspector_asset_path.begin() != "..";
         const bool inspector_has_file =
+            inspector_path_in_assets &&
             !m_selected_asset_path.empty() &&
             std::filesystem::is_regular_file(
                 m_selected_asset_path, inspector_file_error);
         if (!inspector_has_file) {
-            ImGui::TextDisabled("Select a file to inspect its metadata.");
+            ImGui::TextDisabled("Select a file inside assets/.");
         } else {
             if (ImGui::SmallButton("Refresh Metadata")) {
                 InspectSelectedAsset();
@@ -2241,66 +2427,9 @@ namespace Stratium::Editor {
                     m_asset_inspection_error.c_str());
             }
         }
-        ImGui::Separator();
-        ImGui::TextUnformatted("Project Scenes");
-        const auto scenes_directory = m_project_root / "scenes";
-        std::error_code scenes_error;
-        if (std::filesystem::exists(scenes_directory, scenes_error) &&
-            !scenes_error) {
-            std::vector<std::filesystem::path> scene_paths;
-            std::filesystem::recursive_directory_iterator iterator{
-                scenes_directory, std::filesystem::directory_options::skip_permission_denied,
-                scenes_error};
-            const std::filesystem::recursive_directory_iterator end;
-            for (; !scenes_error && iterator != end; iterator.increment(scenes_error)) {
-                std::error_code entry_error;
-                if (!iterator->is_regular_file(entry_error) || entry_error) {
-                    continue;
-                }
-                auto extension = iterator->path().extension().string();
-                std::transform(
-                    extension.begin(), extension.end(), extension.begin(),
-                    [](unsigned char character) {
-                        return static_cast<char>(std::tolower(character));
-                    });
-                if (extension == ".stratium") {
-                    scene_paths.push_back(iterator->path());
-                }
-                if (scene_paths.size() >= 500) {
-                    break;
-                }
-            }
-            std::sort(scene_paths.begin(), scene_paths.end());
-            for (const auto& scene_path : scene_paths) {
-                const auto relative_path =
-                    scene_path.lexically_relative(m_project_root);
-                ImGui::PushID(relative_path.generic_string().c_str());
-                ImGui::TextUnformatted(relative_path.generic_string().c_str());
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Open")) {
-                    RequestLoadScene(relative_path);
-                }
-                ImGui::PopID();
-            }
-            if (scenes_error) {
-                ImGui::TextColored(
-                    ToImGuiColor(
-                        Detail::GetEditorPalette(m_light_theme).error),
-                    "Could not read project scenes: %s",
-                    scenes_error.message().c_str());
-            }
-        } else if (scenes_error) {
-            ImGui::TextColored(
-                ToImGuiColor(
-                    Detail::GetEditorPalette(m_light_theme).error),
-                "Could not inspect scene directory: %s",
-                scenes_error.message().c_str());
-        } else {
-            ImGui::TextDisabled("No saved scenes yet. Save using a scenes/*.stratium path.");
-        }
         std::error_code selected_asset_error;
         const bool selected_asset_is_file =
-            !m_selected_asset_path.empty() &&
+            inspector_path_in_assets && !m_selected_asset_path.empty() &&
             std::filesystem::is_regular_file(
                 m_selected_asset_path, selected_asset_error);
         const auto selected_extension =
@@ -2314,8 +2443,6 @@ namespace Stratium::Editor {
             });
         const bool selected_asset_is_image =
             IsImageExtension(normalized_extension);
-        const bool selected_asset_is_audio =
-            normalized_extension == ".wav" || normalized_extension == ".ogg";
         const bool selected_asset_is_ttf = normalized_extension == ".ttf";
         const bool can_edit = m_engine.IsPaused();
         ImGui::BeginDisabled(!can_edit || !selected_asset_is_file ||
@@ -2330,32 +2457,6 @@ namespace Stratium::Editor {
                     Detail::GetEditorPalette(m_light_theme).error),
                 "Could not inspect selected asset: %s",
                 selected_asset_error.message().c_str());
-        }
-        if (selected_asset_is_file && selected_asset_is_audio) {
-            ImGui::Separator();
-            ImGui::TextUnformatted("Audio Preview");
-            if (ImGui::SliderFloat(
-                    "Preview Volume", &m_audio_preview_volume, 0.0f, 1.0f,
-                    "%.2f") &&
-                m_audio_preview_sound &&
-                !m_engine.GetAudio().SetVolume(
-                    m_audio_preview_sound, m_audio_preview_volume)) {
-                SetLastError(
-                    "Could not set audio preview volume: " +
-                    m_engine.GetAudio().GetLastError());
-            }
-            if (ImGui::Button("Play Audio Preview")) {
-                PlaySelectedAudioPreview();
-            }
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!m_audio_preview_sound);
-            if (ImGui::Button("Stop Audio Preview")) {
-                const bool had_preview = static_cast<bool>(m_audio_preview_sound);
-                if (StopAudioPreview() && had_preview) {
-                    PushOutput("Stopped audio preview.");
-                }
-            }
-            ImGui::EndDisabled();
         }
         if (selected_asset_is_file && selected_asset_is_ttf) {
             ImGui::Separator();
@@ -2377,66 +2478,49 @@ namespace Stratium::Editor {
                 }
             }
         }
-        ImGui::Separator();
-        ImGui::TextUnformatted("Mesh Asset Catalog");
-        for (const auto& asset : BuiltinMeshAssets) {
-            const auto mesh = ResolveMeshAsset(asset.id, asset.mode);
-            const bool available = m_engine.GetRenderer().IsMeshValid(mesh);
-            ImGui::PushID(static_cast<int>(&asset - BuiltinMeshAssets.data()));
-            ImGui::Button(
-                available
-                    ? std::string{asset.name}.c_str()
-                    : (std::string{asset.name} + " (unavailable)").c_str());
-            if (available && ImGui::BeginDragDropSource()) {
-                ImGui::SetDragDropPayload(
-                    "STRATIUM_MESH_ASSET", asset.id.data(), asset.id.size() + 1);
-                ImGui::TextUnformatted(asset.name.data());
-                ImGui::EndDragDropSource();
+        ImGui::End();
+    }
+
+    void Editor::DrawAudio()
+    {
+        ImGui::Begin("Audio");
+        auto extension = m_selected_asset_path.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        const auto relative_asset =
+            m_selected_asset_path.lexically_relative(m_asset_root);
+        const bool selected_audio =
+            !relative_asset.empty() && !relative_asset.is_absolute() &&
+            *relative_asset.begin() != ".." &&
+            (extension == ".wav" || extension == ".ogg") &&
+            std::filesystem::is_regular_file(m_selected_asset_path);
+        if (!selected_audio) {
+            ImGui::TextDisabled("Select a WAV or OGG file under assets/.");
+        } else {
+            ImGui::TextUnformatted(
+                m_selected_asset_path.filename().string().c_str());
+            if (ImGui::SliderFloat(
+                    "Volume", &m_audio_preview_volume, 0.0f, 1.0f, "%.2f") &&
+                m_audio_preview_sound &&
+                !m_engine.GetAudio().SetVolume(
+                    m_audio_preview_sound, m_audio_preview_volume)) {
+                SetLastError(
+                    "Could not set audio preview volume: " +
+                    m_engine.GetAudio().GetLastError());
+            }
+            if (ImGui::Button("Play")) {
+                PlaySelectedAudioPreview();
             }
             ImGui::SameLine();
-            ImGui::TextDisabled("%.*s",
-                                static_cast<int>(asset.id.size()), asset.id.data());
-            ImGui::PopID();
-        }
-        if (!m_scene_asset_diagnostics.empty()) {
-            ImGui::Separator();
-            ImGui::TextColored(
-                ToImGuiColor(
-                    Detail::GetEditorPalette(m_light_theme).warning),
-                "Unresolved scene renderable references: %zu",
-                m_scene_asset_diagnostics.size());
-            for (std::size_t index = 0;
-                 index < m_scene_asset_diagnostics.size() && index < 8;
-                 ++index) {
-                ImGui::BulletText("%s", m_scene_asset_diagnostics[index].c_str());
+            ImGui::BeginDisabled(!m_audio_preview_sound);
+            if (ImGui::Button("Stop")) {
+                StopAudioPreview();
             }
-            if (m_scene_asset_diagnostics.size() > 8) {
-                ImGui::TextDisabled(
-                    "...and %zu more.",
-                    m_scene_asset_diagnostics.size() - 8);
-            }
+            ImGui::EndDisabled();
         }
-        ImGui::Separator();
-        ImGui::TextUnformatted("Create built-in mesh");
-        ImGui::Separator();
-        ImGui::BeginDisabled(!can_edit);
-        if (ImGui::Button("Create 2D Quad")) {
-            CreatePrimitive(SceneMode::TwoD);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Create 3D Cube")) {
-            CreatePrimitive(SceneMode::ThreeD);
-        }
-        ImGui::EndDisabled();
-        if (!can_edit) {
-            ImGui::TextDisabled("Pause simulation to create scene objects.");
-        }
-        ImGui::Separator();
-        ImGui::TextWrapped(
-            "Built-in primitive meshes are saved by stable asset ID and restored "
-            "when the scene is loaded.");
-        ImGui::TextDisabled(
-            "External mesh import and asset catalog support are not implemented yet.");
         ImGui::End();
     }
 
@@ -2472,9 +2556,18 @@ namespace Stratium::Editor {
         ImGui::End();
     }
 
-    void Editor::DrawOutput()
+    void Editor::DrawDebugger()
     {
-        ImGui::Begin("Output");
+        ImGui::Begin("Debugger");
+        ImGui::TextUnformatted(m_play_session_active
+                                   ? (m_engine.IsPaused() ? "Paused" : "Running")
+                                   : "Edit mode");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear")) {
+            m_output.clear();
+            m_last_error.clear();
+        }
+        ImGui::Separator();
         if (!m_last_error.empty()) {
             ImGui::TextColored(
                 ToImGuiColor(
@@ -2485,7 +2578,7 @@ namespace Stratium::Editor {
             ImGui::TextWrapped("%s", line.c_str());
         }
         if (m_output.empty() && m_last_error.empty()) {
-            ImGui::TextDisabled("Editor messages and scene errors appear here.");
+            ImGui::TextDisabled("Errors and runtime messages appear here.");
         }
         ImGui::End();
     }
@@ -2498,8 +2591,7 @@ namespace Stratium::Editor {
         m_theme_preference = preference;
         const bool light = preference == ThemePreference::Light;
         m_light_theme = light;
-        Detail::apply_editor_theme(light);
-        ImGui::GetStyle().ScaleAllSizes(m_ui_scale);
+        Detail::apply_editor_theme(light, m_ui_scale);
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
@@ -2536,9 +2628,7 @@ namespace Stratium::Editor {
         }
         const bool light = m_theme_preference == ThemePreference::Light;
         m_light_theme = light;
-        Detail::apply_editor_theme(light);
-        ImGui::GetStyle().ScaleAllSizes(m_ui_scale);
-        ImGui::GetIO().FontGlobalScale = m_ui_scale;
+        Detail::apply_editor_theme(light, m_ui_scale);
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
@@ -2633,7 +2723,7 @@ namespace Stratium::Editor {
         if (save_current_scene && m_dirty && !SaveScene()) {
             return false;
         }
-        if (!CreateNewScene()) {
+        if (!CreateNewScene(m_pending_new_scene_mode)) {
             return false;
         }
         m_show_new_scene_confirmation = false;
@@ -3057,7 +3147,18 @@ namespace Stratium::Editor {
         }
 
         auto& world = m_engine.GetWorld();
+        const auto expected_scene_type = mode == SceneMode::TwoD
+            ? World::scene_type::two_dimensional
+            : World::scene_type::three_dimensional;
+        if (world.get_scene_type() != expected_scene_type) {
+            SetLastError(
+                "The requested primitive does not match the scene type.");
+            return;
+        }
         const bool is_2d = mode == SceneMode::TwoD;
+        if (!ensure_builtin_meshes()) {
+            return;
+        }
         const auto mesh = ResolveMeshAsset(
             is_2d ? Builtin2DQuadAssetId : Builtin3DCubeAssetId, mode);
         if (!m_engine.GetRenderer().IsMeshValid(mesh)) {
@@ -3906,22 +4007,10 @@ namespace Stratium::Editor {
         m_scene_path[normalized_path.size()] = '\0';
         ResolveBuiltInMeshes();
         m_sprite_resolution_pending = true;
-        bool has_2d_mesh = false;
-        bool has_3d_mesh = false;
-        auto& registry = m_engine.GetWorld().GetRegistry();
-        registry.Each<Transform, Graphics::MeshRender2D>(
-            [&has_2d_mesh](ECS::Entity, Transform&, Graphics::MeshRender2D& mesh) {
-                has_2d_mesh = has_2d_mesh || mesh.visible;
-            });
-        registry.Each<Transform, Graphics::MeshRender>(
-            [&has_3d_mesh](ECS::Entity, Transform&, Graphics::MeshRender& mesh) {
-                has_3d_mesh = has_3d_mesh || mesh.visible;
-            });
-        if (has_3d_mesh && !has_2d_mesh) {
-            m_scene_mode = SceneMode::ThreeD;
-        } else if (has_2d_mesh && !has_3d_mesh) {
-            m_scene_mode = SceneMode::TwoD;
-        }
+        m_scene_mode = m_engine.GetWorld().get_scene_type() ==
+                World::scene_type::two_dimensional
+            ? SceneMode::TwoD
+            : SceneMode::ThreeD;
         m_script_engine.Shutdown();
         m_lua_available = InitializeScriptEngine();
         const auto loaded_entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
@@ -3978,7 +4067,7 @@ namespace Stratium::Editor {
         return true;
     }
 
-    bool Editor::CreateNewScene()
+    bool Editor::CreateNewScene(SceneMode mode)
     {
         if (!m_engine.IsPaused()) {
             SetLastError("Pause simulation before creating a new scene.");
@@ -3987,9 +4076,12 @@ namespace Stratium::Editor {
         std::string new_scene_path;
         std::error_code path_error;
         for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
+            const std::string scene_suffix =
+                mode == SceneMode::TwoD ? "_2d" : "_3d";
             new_scene_path = suffix == 1
-                ? "scenes/new_scene.stratium"
-                : "scenes/new_scene_" + std::to_string(suffix) + ".stratium";
+                ? "scenes/new_scene" + scene_suffix + ".stratium"
+                : "scenes/new_scene" + scene_suffix + "_" +
+                      std::to_string(suffix) + ".stratium";
             std::filesystem::path candidate;
             std::string normalized_candidate;
             if (!ResolveScenePath(
@@ -4016,14 +4108,38 @@ namespace Stratium::Editor {
                          m_engine.GetWorld().GetLastError());
             return false;
         }
+        auto& world = m_engine.GetWorld();
+        world.set_scene_type(
+            mode == SceneMode::TwoD
+                ? World::scene_type::two_dimensional
+                : World::scene_type::three_dimensional);
+        const auto camera_entity = world.CreateEntity("Camera");
+        auto& camera_transform = world.AddTransform(camera_entity);
+        if (mode == SceneMode::ThreeD) {
+            camera_transform.SetLocalPosition({0.0f, 0.0f, 8.0f});
+        } else {
+            camera_transform.SetLocalPosition({0.0f, 0.0f, 100.0f});
+        }
+        world.GetRegistry().Emplace<Graphics::camera_component>(camera_entity);
+        const auto light_entity = world.CreateEntity("Light");
+        world.AddTransform(light_entity);
+        world.GetRegistry().Emplace<Graphics::light_component>(light_entity);
+        m_scene_mode = mode;
+        m_selected_entity = {};
+        CreatePrimitive(mode, nullptr, false);
+        if (!world.IsAlive(m_selected_entity)) {
+            SetLastError("Could not create the default scene primitive.");
+            return false;
+        }
         m_script_engine.Shutdown();
         m_lua_available = InitializeScriptEngine();
         std::copy(new_scene_path.begin(), new_scene_path.end(), m_scene_path.begin());
         m_scene_path[new_scene_path.size()] = '\0';
-        m_selected_entity = {};
         ResetHistory(false);
         m_dirty = true;
-        PushOutput("Created a new empty scene.");
+        PushOutput(mode == SceneMode::TwoD
+            ? "Created a 2D scene with Camera, Light, and Quad."
+            : "Created a 3D scene with Camera, Light, and Cube.");
         if (!m_lua_available) {
             SetLastError("Scene created, but Lua tools could not be reinitialized: " +
                          m_script_engine.GetLastError());
@@ -4188,6 +4304,10 @@ namespace Stratium::Editor {
             SetLastError("Could not restore edit history: " + error);
             return false;
         }
+        m_scene_mode = m_engine.GetWorld().get_scene_type() ==
+                World::scene_type::two_dimensional
+            ? SceneMode::TwoD
+            : SceneMode::ThreeD;
 
         m_last_error.clear();
         m_transform_dragging = false;
@@ -4265,6 +4385,7 @@ namespace Stratium::Editor {
                 mesh_2d) {
                 mesh_2d->mesh = ResolveMeshAsset(mesh_2d->asset_id, SceneMode::TwoD);
             }
+
             if (auto* mesh_3d =
                     world.GetRegistry().TryGet<Graphics::MeshRender>(entity);
                 mesh_3d) {
@@ -4276,6 +4397,33 @@ namespace Stratium::Editor {
                 }
             }
         }
+    }
+
+    bool Editor::ensure_builtin_meshes()
+    {
+        auto& renderer = m_engine.GetRenderer();
+        if (!renderer.IsMeshValid(m_builtin_2d_quad)) {
+            constexpr std::array<Graphics::Vertex2D, 6> quad_vertices{{
+                {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
+                {{50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.0f}},
+                {{50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
+                {{-50.0f, -50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
+                {{50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
+                {{-50.0f, 50.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 1.0f}}
+            }};
+            m_builtin_2d_quad = renderer.CreateMesh2D(quad_vertices);
+        }
+        if (!renderer.IsMeshValid(m_builtin_3d_cube)) {
+            const auto cube_vertices = MakeCubeVertices();
+            m_builtin_3d_cube = renderer.CreateMesh(cube_vertices);
+        }
+        if (!renderer.IsMeshValid(m_builtin_2d_quad) ||
+            !renderer.IsMeshValid(m_builtin_3d_cube)) {
+            SetLastError("Could not create editor primitive meshes: " +
+                         renderer.GetLastError());
+            return false;
+        }
+        return true;
     }
 
     bool Editor::CanRenderScene()
@@ -4353,12 +4501,14 @@ namespace Stratium::Editor {
                   m_view_projection, m_scene_viewport, pre_render_callback)
             : m_engine.BeginFrame(
                   m_view_projection, m_scene_viewport, pre_render_callback,
-                  m_3d_camera_target +
+                  (m_game_view_active
+                       ? m_game_camera_position
+                       : m_3d_camera_target +
                       glm::vec3{
                           std::cos(m_3d_pitch) * std::sin(m_3d_yaw),
                           std::sin(m_3d_pitch),
                           std::cos(m_3d_pitch) * std::cos(m_3d_yaw)} *
-                          m_3d_distance);
+                          m_3d_distance));
         for (auto* mesh : masked_3d) {
             mesh->visible = true;
         }

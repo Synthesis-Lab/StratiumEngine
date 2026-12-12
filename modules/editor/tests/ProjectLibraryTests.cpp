@@ -2,6 +2,8 @@
 #include "ProjectLibrary.hpp"
 
 #include "StratiumEngine/Core/SceneSerializer.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -73,6 +75,22 @@ namespace {
         check(Stratium::SceneSerializer::Load(
                   world, created.path / "scenes" / "main.stratium", error),
               "created project's startup scene should load with SceneSerializer");
+        check(world.get_scene_type() ==
+                  Stratium::World::scene_type::two_dimensional,
+              "new projects should start with a 2D scene");
+        bool has_camera = false;
+        bool has_light = false;
+        bool has_quad = false;
+        for (const auto entity : world.GetRegistry().GetAliveEntities()) {
+            has_camera = has_camera || world.GetRegistry().Has<
+                Stratium::Graphics::camera_component>(entity);
+            has_light = has_light || world.GetRegistry().Has<
+                Stratium::Graphics::light_component>(entity);
+            has_quad = has_quad || world.GetRegistry().Has<
+                Stratium::Graphics::MeshRender2D>(entity);
+        }
+        check(has_camera && has_light && has_quad,
+              "new project scenes should include Camera, Light, and Quad");
 
         Stratium::Editor::Detail::project_library reloaded{library_path};
         check(reloaded.load(error) && reloaded.projects().size() == 1,

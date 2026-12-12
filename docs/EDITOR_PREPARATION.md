@@ -1,65 +1,50 @@
-# Editör entegrasyonu ve mevcut ilk sürüm
+# Editor entegrasyonu ve mevcut durum
 
-Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-paritesinde değildir. Dear ImGui tabanlı editör ayrı `StratiumEngine.Editor` hedefindedir ve varsayılan olarak etkin olduğundan CLion CMake hedeflerinde listelenir. Düzenlemelerden sonra CLion CMake profilini yenileyin.
+Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır ve motorla birincil kullanım yoludur. Mevcut hedef Windows'tur; oyun export'u ve Linux desteği sonraki geliştirme aşamalarıdır. Ayrıntılı kullanıcı akışı için [Editor rehberine](EDITOR_GUIDE.md), genel ürün hedefleri için [yol haritasına](ROADMAP.md) bakın.
 
-## Mevcut editör işlevleri
+## Proje ve çalışma alanı
 
-- Editor acilisinda sahne yuklemeden proje merkezi gosterilir. Surumlu kullanici kutuphanesi; proje olusturma, dogrulanmis import, gorunen ad duzenleme, favori, siralama, arama, secilen klasorde sinirli tarama ve dosyalari silmeden listeden kaldirma saglar.
-- ECS entity oluşturma/silme/seçme, isim, parent, Transform ve desteklenen mesh render bileşenlerinin düzenlenmesi.
-- `Edit` menüsü, toolbar, `Ctrl+Z` ve `Ctrl+Y` ile scene undo/redo; Inspector alanı ve gizmo sürüklemeleri tek işlemde birleştirilir. History yeni/açılan sahnede sıfırlanır; Physics body veya serileştirilemeyen özel ECS component içeren sahnelerde devre dışıdır. History en fazla 64 işlem, 64 MiB/snapshot ve 128 MiB toplam saklanan durumla sınırlıdır.
-- Hierarchy üzerinde sağ tık veya `Ctrl+D` ile entity kopyalama; `Delete` ile seçili entity'yi silme. Transform ve desteklenen 2D/3D render bileşenleri kopyalanır; fizik gövdeli entity'ler kayıpsız kopyalama desteklenene kadar reddedilir.
-- Kaydedilmemiş değişikliklerle sahne oluşturma/yükleme seçildiğinde kaydetme, değişiklikleri atma veya iptal seçenekleri sunulur. Simülasyon çalışırken sahne kaydetme/yükleme ve yeni sahne oluşturma engellenir.
-- Content Browser'dan dahili 2D quad ve 3D cube olusturulur; proje acilinca ayarlanmis baslangic sahnesi yuklenir. Yeni projeler bos `scenes/main.stratium` ile baslar. Proje baslangic sahnesi `.stratium/project.toml` icinde tutulur; legacy `.stratium/project.ini` okunur.
-- Content Browser proje `assets` klasörünü listeler; seçili varlığı veya projeyi `vscode://` protokolüyle harici VS Code'da açar. Gömülü kod editörü yoktur; VS Code ve URL handler sistemde kurulu olmalıdır.
-- Sürümlü `EditorAssetCatalog` `.stratium/asset_catalog.v1` altında JSON metadata ile asset köküne göreli yol ID'lerini, türden türetilen bilgileri, boyutu ve son yazılma zamanını deterministik kaydeder; eski katalog biçimi okunup JSON'a taşınır. `.json` proje dosyaları JSON data olarak tanınır. **Refresh Asset Catalog** eklenen/değiştirilen/silinen dosyaları gösterir; desteklenmeyen dosyalar katalogda kalır. PNG/JPEG/KTX2 çözünürlüğü ile GLB ve OBJ CPU import doğrulaması Asset Inspector'da raporlanır. GUID dönüşümü, import ayarları ve hot reload kapsam dışıdır.
-- `View > Scene Anti-Aliasing` ile Scene icin `1x`, `2x`, `4x`, `8x` secilir. MSAA, tema ve UI olcegi kullanici dizinindeki `editor.toml` v2 icinde saklanir; legacy `msaa.ini`, `theme.ini` ve schema v1 okunup atomik olarak migrate edilir. GPU desteklemeyen MSAA secenekleri kapatilir.
-- Editör, Engine `AssetManager`'ını proje `assets` köküne bağlar. Mesh kataloğunda kararlı ID'li dahili 2D Quad ve 3D Cube bulunur; sahne açılırken bu ID'ler yeni GPU mesh handle'larına çözülür. Çözümlenemeyen mesh referansları Content Browser ve Scene görünümünde listelenir; yalnızca bu mesh'ler atlanır, çözümlenen varlıklar çizilmeye devam eder.
-- PNG/JPEG/KTX2, GLB, OBJ/MTL, TTF ve Lua dosyaları proje kökündeki `assets/` altında tutulur; asset ID'leri bu sabit köke göre çözülür. Content Browser'da alt klasörlere gezinmek runtime asset root'unu değiştirmez. Motor markalama/ikon görselleri `resources/` altında kalır; diğer proje asset'leri burada bulunmamalıdır.
-- Scene viewport'ta mesh sınırlarına karşı kamera ışını testiyle renderable entity seçilebilir; 3D'de en yakın kesişim, 2D'de en üstte çizilen görünür layer seçilir. `W` taşıma, `E` döndürme, `R` ölçekleme aracını seçer; gizmo sürüklemeleri yalnızca simülasyon duraklatılmışken etkindir. Snap etkinse taşıma, ölçekleme ve yerleştirme adımları tutarlı aralıklara yuvarlanır. Content Browser varlıkları viewport kameradan üretilen ışınla 2D/3D yerleştirme düzlemlerine bırakılır; geçersiz ışın/kesişim reddedilir.
-- Content Browser'daki `.glb` dosyaları 3D Scene viewport'una sürüklenerek eklenebilir. glTF 2.0 statik triangle/triangle-strip/triangle-fan geometrisi, node dönüşümleri, base-color faktörü ve gömülü PNG base-color texture'ları (`TEXCOORD_0`) içe aktarılır; `MASK` alpha cutoff uygulanır. `BLEND` materyaller alpha blending ile opaklardan sonra, mesh origin derinliğine göre geriden öne çizilir; kesişen/tek mesh içindeki üçgenler ayrıca sıralanmaz. Normaller glTF'ten okunur veya eksikse geometriden üretilir; metallic/roughness faktörleri sabit yönlü ışık ve temel GGX/Cook-Torrance modeliyle çizilir. Normal-map ve metallic-roughness texture'ları açıkça reddedilir. Dosya boyutu 256 MiB ile sınırlıdır. İçe aktarılan mesh/texture GPU handle'ları sahneye yazılmaz; sabit asset ID'leriyle sahne tekrar açıldığında kaynaklar AssetManager üzerinden yeniden oluşturulur.
-- Content Browser'daki `.obj` dosyaları 3D Scene viewport'una sürüklenebilir veya Asset Inspector'dan CPU import doğrulaması yapılabilir. Statik yüzeyler üçgen fanı ile triangulate edilir; pozitif/negatif vertex, UV ve normal indeksleri desteklenir, eksik UV/normal için varsayılan değer/geometrik normal üretilir. İlişkili MTL dosyalarından `Kd`, `d` ve `Tr` okunur; texture map'leri açıkça reddedilir. OBJ 128 MiB, MTL 16 MiB, satırlar 1 MiB ve işlenen elementler 5 milyonla sınırlıdır. Mesh GPU handle'ları sahneye yazılmaz; `obj://` asset ID'leri ile scene reopen'da yeniden oluşturulur.
-- Content Browser PNG/JPEG/KTX2 görsellerinin türü, byte boyutu ve çözümlenen boyutu Asset Inspector'da gösterilir. Görseller 2D Scene viewport'una sürüklenip imlecin dünya koordinatında sprite oluşturabilir; alternatif olarak **Create Sprite from Selected Image** seçili görseli kamera merkezine yerleştirir. Texture'lar `AssetManager` üzerinden okunur ve GPU handle'ları editör ömrü boyunca önbelleğe alınır. JPEG, SDL_image/STB üzerinden RGBA8'e çözülür. KTX2 için yalnızca tek katmanlı 2D RGBA8 UNORM/SRGB desteklenir; base mip yüklenir. Supercompressed/Basis, blok-compressed, array/cubemap/3D KTX2 açık hatayla reddedilir. Inspector sprite tint ve layer değerlerini düzenler.
-- `.ttf` dosyaları font asset'i olarak tanınır. Asset Inspector'dan seçilen font Editor UI için kullanılabilir, yeniden yüklenebilir veya yerleşik varsayılana döndürülebilir; seçim `.stratium/project.toml` içinde proje `assets/` köküne göreli saklanır. Kaynak yolları kök dışına çıkamaz; font dosyaları 32 MiB ile sınırlandırılır ve Dear ImGui atlasına eklenmeden önce doğrulanır. Atlas değişiklikleri frame dışında uygulanır, font verisi atlas kaynağı kaldırılana kadar yaşatılır ve DPI ölçeklemesi etkinleştirilir.
-- WAV ve OGG Vorbis dosyaları audio asset'i olarak tanınır. Asset Inspector preview oynat/durdur ve ses düzeyi kontrolleri sunar; preview sesi durdurma, başka asset seçme veya Editor kapanışında serbest bırakılır.
-- Sahne yolları proje köküne göreli `.stratium` dosyalarıdır. `scenes` dizinindeki kayıtlı sahneler Content Browser'da listelenir; sahne açma, kaydetme ve yeni benzersiz sahne oluşturma proje başlangıç sahnesi ayarını günceller. Kaydetme eksik dizinleri oluşturur ve scene dosyasını atomik yazar.
-- `AssetManager::Write()` root içinde varlık dosyalarını atomik olarak kaydeder. Content Browser **Create Lua Script** ile `assets` altında dosya oluşturup VS Code'da açar; seçili `.lua` dosyası **Run Selected Lua** ile, simülasyon duraklatılmışken ve 1 MiB sınırıyla çalıştırılır.
-- `resources/StratiumIcon.png` SDL pencere ikonunda, aynı görselden üretilen ICO ise Windows uygulama kaynağında kullanılır.
-- 2D/3D kamera projeksiyonlu sahne görünümü, Ctrl+S/Ctrl+O ile kaydetme/yükleme ve Play/Pause/Stop. Play başlangıcında edit sahnesi snapshot alınır; Stop simülasyonu durdurup sahne durumunu geri yükler.
-- Seçili varlığı F ile kadraja alma; 2D orta-tuş sürüklemeli pan/tekerlek zoom; 3D sağ-tuş orbit, orta-tuş pan ve tekerlek zoom.
-- Lua konsolu ve seçili Lua asset'ini çalıştırma, modüler `require("stratium")` API'sini kullanır. Inspector'dan `.lua` asset'i entity'ye eklenebilir; her entity için izole environment ile `on_start`, `on_tick`, `on_update` ve `on_destroy` lifecycle'ı Play/Pause akışına bağlıdır.
-- Play sırasında script dosyaları izlenir ve değişiklikler frame sınırında hot-reload edilir. İsteğe bağlı `on_save(self)`/`on_reload(self, state)` callback'leri script global state'ini taşır. LuaJIT FFI ve dosya/sistem/debug modülleri kapalıdır; instruction bütçesi kötü niyetli kod için güvenlik sınırı veya bellek kotası değildir.
-- Event/renderer/UI, ayrı editor modülündedir; runtime Dear ImGui'ye bağlanmaz.
+- Editor sahne açmadan proje merkezinde başlar. Kütüphane; proje oluşturma/içe aktarma, ad düzenleme, arama, sıralama, favori, yakın zamanda açılanlar ve kullanıcının seçtiği dizinlerin sınırlı taramasını destekler.
+- Kütüphaneden proje kaldırmak proje dosyalarını silmez. Import, `.stratium/project.toml` ve başlangıç sahnesi yollarını doğrular; eski `project.ini` okunabilir.
+- Yeni proje `scenes/main.stratium` içinde Camera/Light/Quad bileşenleri olan bir 2D sahneyle başlar. **File > New Scene** üzerinden yeni 2D ya da 3D sahne oluşturulur: 2D Camera/Light/Quad, 3D Camera/Light/Cube.
+- Pencere başlığı proje yokken `Stratium Engine`, proje açıkken `Stratium Engine — <proje> — <sahne>` biçimindedir.
+- Scene düzenleme ve Game runtime görünümü ayrı panellerdir. Game, Play sırasında sahnedeki birincil Camera'nın Transform ve projection değerlerini kullanır; editörün Scene orbit kamerasını kullanmaz.
+- Ayrı paneller: Hierarchy, Inspector, File System, Asset Inspector, Audio, Debugger, Scene ve Game. File System yalnızca proje kökü içindeki dosyalara erişir.
+- View menüsünde Stratium Dark/Light, UI Scale, Editor Font ve Scene MSAA ayarları bulunur. Scale değişimi temel ImGui stilini sıfırlayıp ölçeği bir kez uygular; tekrarlı ölçekleme `WindowBorderHoverPadding` değerini sıfırlamaz.
 
-## Proje merkezi ve Editor arayüzü
+## ECS ve sahne düzenleme
 
-- Proje kütüphanesi kullanici tercihlerindeki `projects.json` dosyasinda; gorunen ad, favori ve son acilis bilgisini proje dosyalarindan ayri tutar. Listeden kaldirma proje klasorunu silmez.
-- Import, surumlu proje ayarlarini ve proje kokunde bulunan baslangic sahnesini dogrular. Tarama yalnizca kullanicinin sectigi klasoru ve dogrudan alt klasorlerini inceler; recursive genel disk taramasi yoktur.
-- Pencere basligi proje yokken `Stratium Engine`, proje acikken `Stratium Engine — <proje> — <sahne>` olur; `Editor` ibaresi kullanilmaz.
-- Yalnizca `Stratium Dark` ve `Stratium Light` temalari vardir; UI olcegi kalici ayardir. Alpha arayuzu Ingilizcedir ve dil secicisi yoktur.
-- Inter UI, JetBrains Mono Lua kod alani ve Lucide icon fontu kullanilir. Resmi upstream TTF dagitimlari ve lisanslari `resources/fonts/` altindadir; CMake uc TTF dosyasini Editor executable yanina kopyalar.
-- Arayuz, Unreal/Unity/Godot benzeri kesfedilebilirlik yaklasimlarindan yararlanir fakat markalama veya arayuz kopyalamaz. Yeni identifier'lar `snake_case`; ilgisiz engine API'leri ve persisted scene/project formatlari topluca degistirilmez.
+- Hierarchy entity oluşturma/silme/seçme, adlandırma, kopyalama ve parent seçimini sağlar. Inspector Transform, renderable, Camera, Light ve Lua Script bileşenlerini düzenler.
+- Scene 2D/3D türünü belge üzerinde saklar. 2D ve 3D renderable component'ları bir sahnede karıştırılmaz; UI, primitive oluşturma ve model import işlemlerinde tür uyumu doğrulanır.
+- Yeni sahnede Scene view için editör kamerası; Play sırasında Game paneli için birincil scene Camera kullanılır. Camera değerleri Inspector'da değiştirilebilir.
+- Light component'i yönlü/noktasal tür, renk, intensity ve enabled değerlerini taşır ve kaydedilir. Mevcut renderer scene Light component'larını aydınlatma kaynağı olarak henüz kullanmaz.
+- Undo/redo, transform ve scene editing işlemlerini snapshot history üzerinden geri alır. Physics body'li veya desteklenmeyen component havuzlu sahnelerde güvenli geri yükleme mümkün olmadığından history kapatılır.
+- Play başlangıcında edit scene snapshot'ı alınır; Stop, scene type dahil edit scene'i ve dirty state'i geri yükler.
 
-## Mevcut runtime bağlantı noktaları
+## Asset ve File System akışı
 
-- `Engine::PollEvents(callback)` SDL event'lerini SDL3 platform backend'ine iletmeyi sağlar. `SetPaused(true)` oyun update ve Physics adımlarını durdurur, çizimi sürdürür.
-- 3D için `PerspectiveCamera::BuildViewProjection()` ve `Engine::BeginFrame(view_projection, viewport)`; 2D için `OrthographicCamera::BuildViewProjection()` ve `Engine::BeginFrame2D(view_projection, viewport)` vardır. Viewport koordinatları drawable pixel cinsindendir.
-- 3D `MeshRender` ve 2D `MeshRender2D`, World/Transform tabanlı çizim sağlar. 2D renderable'lar `layer` artan sırada çizilir. `MeshHandle` GPU kaynağı Renderer'a aittir ve sahneye yazılmaz.
-- `Renderer::RenderOverlay()` callback'i aktif SDL_GPU render pass'i üzerinde UI çizimi için seam sağlar. `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend kurulumu için kullanılabilir.
-- Engine, AssetManager örneğini sahiplenir; editör bunu proje `assets` köküyle başlatır. Diğer uygulamalar asset root'u açıkça yapılandırmalıdır.
+- `Editor::Initialize()` Engine `AssetManager`-ı proje `assets/` köküne bağlar. Asset ID'leri proje köküne göre çözülür; mutlak yol, traversal ve root dışına çıkan symlink reddedilir.
+- `Stratium::FileSystem::file_system` listeme, metin okuma/yazma, dizin oluşturma, yeniden adlandırma ve silme işlemlerini belirlenmiş proje kökü içinde sınırlar.
+- Asset catalog `.stratium/asset_catalog.v1` altında deterministik JSON metadata tutar. Asset import coverage format bazlıdır; Inspector CPU doğrulaması ve kullanıcıya açık unsupported/error tanıları sağlar.
+- GLB/OBJ 3D model import'u yalnızca 3D sahneye, sprite/görsel yerleştirme yalnızca 2D sahneye yapılır. GPU mesh/texture handle'ları scene dosyasında saklanmaz; asset ID'lerinden yeniden kurulur.
+- WAV/OGG sesleri Audio panelinde önizlenebilir. Lua script'leri `assets/` altında tutulur; detaylar [Lua rehberinde](LUA_GUIDE.md).
 
-## Sahne kaydı v5
+## Kalıcılık ve geriye uyumluluk
 
-SceneSerializer JSON şema v1 entity adlarını, local Transform'ları, parent ilişkilerini, 2D/3D renderable asset ID'lerini, görünürlük/layer ayarlarını, 2D sprite yol/tint'ini, 2D/3D Physics ayarlarını ve Lua Script asset ID/enabled değerlerini saklar. Önceki `STRATIUM_SCENE` metin sürümleri v1-v5 okunmaya devam eder. Runtime Physics handle ve hızları kaydedilmez; body'ler sahne yüklenince Transform'dan yeniden yaratılır. GPU handle'ları da dosyaya alınmaz.
+- Proje ayarları `.stratium/project.toml`, Editor tercihleri kullanıcı dizinindeki `editor.toml` içinde tutulur. Proje merkezi JSON kütüphanesi atomik yazılır.
+- SceneSerializer JSON şema v1 yazar; internal scene serializer version 6 scene type, Camera, Light, Transform/hierarchy, renderable asset ID'leri, Physics ayarları ve Lua Script referanslarını saklar.
+- Legacy scene sürümleri 1–5 okunabilir. Eski sahnelerin türü renderable verilerinden çıkarılır; belirsiz veya karışık 2D/3D içerik reddedilir. Runtime/GPU handle'ları ve Physics hızları saklanmaz.
+- Sahne yükleme doğrulaması staging World üzerinde yapılır; başarısız dosya mevcut World'ü değiştirmez. Özel ECS component pool'ları serialize edilemiyorsa açık hata döner.
 
-Physics body'leri root Transform gerektirir. Deserialize girdiyi doğrular, Physics body'lerini staging World'de kurar ve ancak başarılı olunca mevcut World'u değiştirir; hatalı sahne mevcut ECS ve Physics body'lerini korur. Physics component ayarları Serialize edilebilir, ancak özel ECS component havuzları desteklenmez ve hata olarak raporlanır.
+## Renderer/runtime entegrasyonu
 
-## Sınırlamalar ve sonraki kapılar
+- `Engine::PollEvents(callback)` SDL event'lerini uygulama/overlay katmanına iletir. `Engine::SetPaused(true)` simulation ve Physics adımlarını durdurur, render döngüsünü korur.
+- 2D için `OrthographicCamera`/`Engine::BeginFrame2D`, 3D için `PerspectiveCamera`/`Engine::BeginFrame` kullanılır. Editor viewport ölçüleri drawable pixel cinsindendir.
+- Renderer Scene geometrisini swapchain viewport'una çizer; Dear ImGui overlay post-resolve UI pass'inde çizilir. Scene MSAA 1x/2x/4x/8x seçeneklerini yalnızca GPU destekliyorsa sunar.
+- Runtime modülleri Dear ImGui'ye bağlanmaz; Editor uygulaması UI ve proje iş akışının sahibidir.
 
-1. Renk paleti şu an sabit sRGB token'ları ve yerleşik koyu/açık/cihaz temalarıyla sınırlıdır; kullanıcı tanımlı palet ve tema özelleştirme henüz yoktur.
-2. Gizmo için düzlem kısıtları ve viewport etkileşimleri için GUI otomasyonunu geliştirmek.
-3. glTF normal-map ve metallic-roughness texture'ları, skinning ve animation desteğini Renderer/import pipeline'ına eklemek.
-4. Özel ECS component'leri için uygun reflection/metadata sözleşmesini belirlemek; bu havuzlar mevcut serializer tarafından reddedilir.
-5. **Lua Phase 1 ve 2 tamamlandı:** LuaJIT/Lua 5.4 lifecycle ve alt sistem bağları doğrulandı; paylaşılan `ScriptEngine` VM'i 64 MiB custom allocator kotasıyla sınırlandırıldı. Load/callback/hot-reload/quota hataları asset/entity/callback bağlamıyla Output ve Inspector'da gösterilir, tekrarlar bastırılır. Native debugger ve güvenilmeyen Lua sandbox'ı kapsam dışıdır.
-6. Debug/Release ve CTest'e ek olarak 2D/3D renderer, fizik ve GUI smoke kontrollerini çalıştırmak.
+## Doğrulama ve sınırlamalar
 
-Play snapshot'ları Physics ve Lua Script component asset referanslarını kapsar; özel ECS component içeren sahnelerde Play başlatılmaz ve desteklenmeyen veri açıkça raporlanır. Lua script global'leri entity başına izoledir; allowlist dışı modül erişimi yoktur ve her callback instruction bütçesiyle sınırlandırılır. Phase 2'de ölçülen taban çizgileri LuaJIT ve Lua 5.4 için VM başına 64 MiB kotayı destekler; native C++/Audio/Assets allocations bu Lua heap kotasına dahil değildir. Native debugger ve güvenilmeyen Lua sandbox'ı yoktur. Physics hızları sahne dosyasında korunmaz. GLB import statik geometriyle ve gömülü PNG base-color texture, `TEXCOORD_0` ve `OPAQUE`/`MASK`/temel `BLEND` materyallerle sınırlıdır; normals, metallic/roughness faktörleri ve temel sabit ışık GGX shading'i desteklenir. Normal-map/metallic-roughness texture'ları, JPEG/harici görseller, texture transform/sampler override'ları, animasyon/skinning ve dış URI buffer'ları desteklenmez. OBJ statik triangulated mesh ve temel MTL diffuse color/opacity ile sınırlıdır; MTL texture map'leri, smoothing/group ayrımı ve gelişmiş materyaller desteklenmez. Transparan sorting mesh origin bazındadır. Asset ID'leri dosya yoluna dayalı kalır; GUID dönüşümü ve import ayarları sonraki aşamalardır. Batching ve sprite sheet/animasyon da kapsam dışıdır.
+- Test kapsamı scene serialization/migration, project library/startup, Editor history/theme/palette, FileSystem path containment, importer/parser ve Lua runtime testlerini içerir. SDL_GPU isteyen gerçek cihaz testleri ayrı entegrasyon testidir.
+- Editor üretime hazır değildir. Işık kaynaklarının renderer'a bağlanması, daha geniş import/build pipeline'ı, export, Linux Engine/Editor ve Linux export sonraki iş kalemleridir. macOS Beta için planlanır.
+- Lua instruction/heap limitleri kaynak sınırlarıdır, güvenlik sandbox'ı değildir; yalnızca güvenilir script'ler çalıştırılmalıdır.

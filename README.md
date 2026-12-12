@@ -33,19 +33,19 @@
 
 Stratium Engine, C++20 ile geliştirilen; **2D ve 3D oyun geliştirmeyi hedefleyen**, strateji ve gerçek zamanlı strateji oyunlarına odaklı açık kaynaklı bir oyun motorudur. MIT lisanslıdır ve şu anda Windows üzerinde erken geliştirme aşamasındadır.
 
-> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temellerine ve örneklerine sahiptir; henüz tamamlanmış veya üretime hazır bir oyun motoru değildir. Dear ImGui editörü erken geliştirme aşamasındadır; 2D/3D, asset ve scripting iş akışları gelişmeye devam ediyor.
+> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temelleri, asset iş akışları ve Lua scripting sunar; henüz üretime hazır değildir. Editor proje merkezi, ayrı 2D/3D sahneler, Scene/Game panelleri, File System, Audio ve Debugger panellerini içeren erken geliştirme MVP'sidir. Windows oyun export'u ve Linux desteği geliştirme sırasındaki sonraki aşamalardır; macOS Beta hedefidir.
 
 ### 2D ve 3D temelleri
 
 | Alan | Mevcut durum |
 | --- | --- |
-| **2D grafik** | SDL_GPU/Vulkan textured mesh çizimi, PNG/RGBA8 texture'lar, UV, tint/alpha, orthographic camera ve ECS Transform/layer üzerinden 2D sprite çizimi |
+| **2D grafik** | SDL_GPU/Vulkan textured mesh çizimi, PNG/JPEG/KTX2 temel kapsamı, UV, tint/alpha, orthographic camera ve ECS Transform/layer üzerinden 2D sprite çizimi |
 | **2D fizik** | Box2D rigid body'leri ve World/Transform senkronizasyonu |
-| **3D grafik** | SDL_GPU/Vulkan mesh pipeline'ı, perspektif kamera ve ECS `MeshRender` çizimi |
+| **3D grafik** | SDL_GPU/Vulkan mesh pipeline'ı, temel GLB materyal/normal/PBR akışı, perspektif kamera ve ECS `MeshRender` çizimi |
 | **3D fizik** | Jolt Physics ve World/Transform senkronizasyonu |
-| **Ortak sistemler** | C++20 Core, ECS, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 tabanlı Lua scripting |
+| **Ortak sistemler** | C++20 Core, ECS, çapraz platform FileSystem, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 tabanlı Lua scripting |
 
-Temel PNG sprite yükleme, statik geometri için sınırlı glTF 2.0 `.glb` import'u, ECS çizimi ve sahne kalıcılığı vardır; GLB materyal texture'ları/animasyonu, batching, sprite sheet/animasyon, geniş formatlı asset import ve tam üretim editör iş akışları henüz yoktur. Ayrıntılar ve sınırlamalar [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
+JPEG/JPG ve KTX2 yükleme kapsamı sınırlıdır; GLB desteklenen materyal/normal/PBR altkümesini işler, ancak tam glTF özelliklerini, animasyon/skinning'i, batching'i ve üretime hazır Editor iş akışlarını kapsamaz. Yeni Camera/Light bileşenleri sahnede saklanır; Light henüz renderer aydınlatmasını kontrol etmez. Ayrıntılar ve sınırlar [Editor rehberinde](docs/EDITOR_GUIDE.md), [Lua rehberinde](docs/LUA_GUIDE.md), [kullanım rehberinde](docs/USER_GUIDE.md) ve [yol haritasında](docs/ROADMAP.md) açıklanır.
 
 ### Başlangıç ve proje rehberi
 
@@ -53,6 +53,8 @@ Windows geliştirme ortamını hazırlamak, motoru derlemek ve 2D/3D demoları �
 
 - [Dokümantasyon dizini](docs/README.md)
 - [Öğrenme rehberi ve kullanım kılavuzu](docs/USER_GUIDE.md)
+- [Editor kullanım rehberi](docs/EDITOR_GUIDE.md)
+- [Lua rehberi](docs/LUA_GUIDE.md)
 - [Yol haritası](docs/ROADMAP.md)
 - [Editör hazırlık durumu](docs/EDITOR_PREPARATION.md)
 - [Katkı ve işbirliği rehberi](docs/CONTRIBUTING.md)
@@ -62,19 +64,19 @@ Windows geliştirme ortamını hazırlamak, motoru derlemek ve 2D/3D demoları �
 
 Stratium Engine is an open-source C++20 game engine **targeting both 2D and 3D game development**, with a focus on strategy and real-time strategy games. It is MIT-licensed and currently in early development for Windows.
 
-> **Status:** The engine has runnable 2D and 3D rendering/physics foundations and demos; it is not a finished or production-ready game engine. The Dear ImGui editor is in early development, and the 2D/3D, asset, and scripting workflows are still evolving.
+> **Status:** The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua scripting, but is not production-ready. The early-development Editor MVP includes a project hub, distinct 2D/3D scenes, Scene/Game panels, File System, Audio, and Debugger panels. Windows game export and Linux support are upcoming work; macOS is a Beta target.
 
 ### 2D and 3D foundations
 
 | Area | Current status |
 | --- | --- |
-| **2D graphics** | SDL_GPU/Vulkan textured-mesh rendering, PNG/RGBA8 textures, UVs, tint/alpha, orthographic camera, and ECS Transform/layer-driven 2D sprites |
+| **2D graphics** | SDL_GPU/Vulkan textured-mesh rendering, limited PNG/JPEG/KTX2 support, UVs, tint/alpha, orthographic camera, and ECS Transform/layer-driven 2D sprites |
 | **2D physics** | Box2D rigid bodies with World/Transform synchronization |
-| **3D graphics** | SDL_GPU/Vulkan mesh pipeline, perspective camera, and ECS `MeshRender` drawing |
+| **3D graphics** | SDL_GPU/Vulkan mesh pipeline, basic GLB material/normal/PBR path, perspective camera, and ECS `MeshRender` drawing |
 | **3D physics** | Jolt Physics with World/Transform synchronization |
-| **Shared systems** | C++20 Core, ECS, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
+| **Shared systems** | C++20 Core, ECS, cross-platform FileSystem, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
 
-Basic PNG sprite loading, limited static-geometry glTF 2.0 `.glb` import, ECS rendering, and scene persistence are available; GLB material textures/animation, batching, sprite sheets/animation, broad asset import, and production-complete editor workflows are not. See the [user guide](docs/en/USER_GUIDE.md) and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
+JPEG/JPG and KTX2 support is limited; GLB supports a defined subset of material/normal/PBR features, not all glTF features, animation/skinning, batching, or production-ready Editor workflows. Camera/Light components are persisted, but Light components do not yet drive renderer lighting. See the [Editor guide](docs/en/EDITOR_GUIDE.md), [Lua guide](docs/en/LUA_GUIDE.md), [user guide](docs/en/USER_GUIDE.md), and [roadmap](docs/en/ROADMAP.md) for current capabilities and limitations.
 
 ### Getting started and project guides
 
@@ -82,6 +84,8 @@ For Windows setup, build instructions, and runnable 2D/3D demos, see the **[Buil
 
 - [Documentation index](docs/README.md)
 - [Learning and user guide](docs/en/USER_GUIDE.md)
+- [Editor guide](docs/en/EDITOR_GUIDE.md)
+- [Lua guide](docs/en/LUA_GUIDE.md)
 - [Roadmap](docs/en/ROADMAP.md)
 - [Editor preparation status](docs/en/EDITOR_PREPARATION.md)
 - [Contributing and collaboration guide](docs/en/CONTRIBUTING.md)

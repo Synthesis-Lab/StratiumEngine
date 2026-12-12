@@ -2,6 +2,8 @@
 
 #include "imgui.h"
 
+#include <algorithm>
+
 namespace Stratium::Editor::Detail {
     namespace {
 
@@ -16,9 +18,10 @@ namespace Stratium::Editor::Detail {
 
     } // namespace
 
-    void apply_editor_theme(bool light)
+    void apply_editor_theme(bool light, float scale)
     {
         auto& style = ImGui::GetStyle();
+        style = ImGuiStyle{};
         if (light) {
             ImGui::StyleColorsLight();
         } else {
@@ -110,6 +113,10 @@ namespace Stratium::Editor::Detail {
         set_color(
             ImGuiCol_ModalWindowDimBg,
             light ? SrgbColor{32, 43, 58, 96} : SrgbColor{0, 0, 0, 128});
+
+        const float safe_scale = std::clamp(scale, 0.75f, 1.5f);
+        style.ScaleAllSizes(safe_scale);
+        style.FontScaleMain = safe_scale;
     }
 
 } // namespace Stratium::Editor::Detail

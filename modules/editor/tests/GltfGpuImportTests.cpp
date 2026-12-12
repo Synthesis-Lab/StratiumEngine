@@ -2,6 +2,8 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Editor/Editor.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
 #include "ImageTestFixtures.hpp"
 
 #include <array>
@@ -196,6 +198,11 @@ namespace Stratium::Editor::Detail {
         static void SetSceneMode(Editor& editor, Editor::SceneMode mode)
         {
             editor.m_scene_mode = mode;
+        }
+
+        static void SetPendingNewSceneMode(Editor& editor, Editor::SceneMode mode)
+        {
+            editor.m_pending_new_scene_mode = mode;
         }
 
         static Editor::SceneMode SceneMode(const Editor& editor)
@@ -819,13 +826,33 @@ namespace {
         Check(
             std::filesystem::exists(
                 project_root / "scenes" / "main.stratium") &&
-                engine.GetWorld().EntityCount() == 0 &&
+                engine.GetWorld().EntityCount() == 3 &&
+                engine.GetWorld().get_scene_type() ==
+                    World::scene_type::two_dimensional &&
                 EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
                 !EditorTestAccess::EditorIntegrationTestAccess::
                     HasNewSceneConfirmation(editor) &&
                 EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
-                    "scenes/new_scene.stratium",
-            "Save-and-create should persist the old scene and switch to a dirty new scene.");
+                    "scenes/new_scene_2d.stratium",
+            "Save-and-create should persist the old scene and create a 2D template scene.");
+        bool new_scene_has_camera = false;
+        bool new_scene_has_light = false;
+        bool new_scene_has_quad = false;
+        for (const auto entity :
+             engine.GetWorld().GetRegistry().GetAliveEntities()) {
+            new_scene_has_camera = new_scene_has_camera ||
+                engine.GetWorld().GetRegistry().Has<
+                    Graphics::camera_component>(entity);
+            new_scene_has_light = new_scene_has_light ||
+                engine.GetWorld().GetRegistry().Has<
+                    Graphics::light_component>(entity);
+            new_scene_has_quad = new_scene_has_quad ||
+                engine.GetWorld().GetRegistry().Has<
+                    Graphics::MeshRender2D>(entity);
+        }
+        Check(
+            new_scene_has_camera && new_scene_has_light && new_scene_has_quad,
+            "2D scene template should contain Camera, Light, and Quad.");
         World saved_main_scene;
         Check(
             SceneSerializer::Load(
@@ -840,7 +867,7 @@ namespace {
         Check(
             SceneSerializer::Save(
                 target_world,
-                project_root / "scenes" / "new_scene.stratium", error),
+                project_root / "scenes" / "new_scene_2d.stratium", error),
             "Could not reserve the first generated scene path: " + error);
         const auto discarded_new_scene_entity =
             engine.GetWorld().CreateEntity("Discarded Before New Scene");
@@ -852,13 +879,13 @@ namespace {
                 ConfirmNewScene(editor, false),
             "Discard-and-create should succeed: " + editor.GetLastError());
         Check(
-            engine.GetWorld().EntityCount() == 0 &&
+            engine.GetWorld().EntityCount() == 3 &&
                 EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor) &&
                 EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
-                    "scenes/new_scene_2.stratium" &&
+                    "scenes/new_scene_2d_2.stratium" &&
                 !std::filesystem::exists(
-                    project_root / "scenes" / "new_scene_2.stratium"),
-            "Discard-and-create should clear the old scene without saving it.");
+                    project_root / "scenes" / "new_scene_2d_2.stratium"),
+            "Discard-and-create should replace the old scene with a new template.");
 
         const auto unsaved_entity =
             engine.GetWorld().CreateEntity("Unsaved Before Load");
@@ -871,7 +898,7 @@ namespace {
         Check(
             !EditorTestAccess::EditorIntegrationTestAccess::
                 HasLoadSceneConfirmation(editor) &&
-                engine.GetWorld().EntityCount() == 1 &&
+                engine.GetWorld().EntityCount() == 4 &&
                 engine.GetWorld().GetEntityName(unsaved_entity) ==
                     "Unsaved Before Load" &&
                 EditorTestAccess::EditorIntegrationTestAccess::IsDirty(editor),
@@ -894,7 +921,7 @@ namespace {
                 EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
                     "scenes/target.stratium" &&
                 !std::filesystem::exists(
-                    project_root / "scenes" / "new_scene_2.stratium"),
+                    project_root / "scenes" / "new_scene_2d_2.stratium"),
             "Discard-and-load should drop unsaved edits without saving them.");
 
         engine.GetWorld().AddTransform(
@@ -1012,6 +1039,36 @@ namespace {
                 EditorTestAccess::EditorIntegrationTestAccess::SceneMode(editor) ==
                     EditorInstance::SceneMode::ThreeD,
             "Stop should restore the edit snapshot, dirty state, and scene mode.");
+
+        EditorTestAccess::EditorIntegrationTestAccess::
+            SetPendingNewSceneMode(editor, EditorInstance::SceneMode::ThreeD);
+        EditorTestAccess::EditorIntegrationTestAccess::
+            ShowNewSceneConfirmation(editor);
+        Check(
+            EditorTestAccess::EditorIntegrationTestAccess::
+                ConfirmNewScene(editor, false),
+            "3D scene template should be created: " + editor.GetLastError());
+        const auto template_entities =
+            engine.GetWorld().GetRegistry().GetAliveEntities();
+        bool has_camera = false;
+        bool has_light = false;
+        bool has_cube = false;
+        for (const auto entity : template_entities) {
+            has_camera = has_camera || engine.GetWorld().GetRegistry().Has<
+                Graphics::camera_component>(entity);
+            has_light = has_light || engine.GetWorld().GetRegistry().Has<
+                Graphics::light_component>(entity);
+            has_cube = has_cube || engine.GetWorld().GetRegistry().Has<
+                Graphics::MeshRender>(entity);
+        }
+        Check(
+            engine.GetWorld().get_scene_type() ==
+                    World::scene_type::three_dimensional &&
+                template_entities.size() == 3 && has_camera && has_light &&
+                has_cube &&
+                EditorTestAccess::EditorIntegrationTestAccess::ScenePath(editor) ==
+                    "scenes/new_scene_3d.stratium",
+            "3D scene template should contain Camera, Light, and Cube only.");
     }
 
 } // namespace

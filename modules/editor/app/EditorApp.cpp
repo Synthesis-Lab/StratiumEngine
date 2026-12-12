@@ -100,9 +100,7 @@ namespace {
     void apply_hub_appearance(const hub_state& state)
     {
         Stratium::Editor::Detail::apply_editor_theme(
-            state.preferences.theme == "light");
-        ImGui::GetIO().FontGlobalScale = state.preferences.ui_scale;
-        ImGui::GetStyle().ScaleAllSizes(state.preferences.ui_scale);
+            state.preferences.theme == "light", state.preferences.ui_scale);
     }
 
     void save_hub_preferences(
@@ -592,7 +590,7 @@ int main(int argc, char** argv)
     }
     io.FontDefault = interface_font;
     apply_hub_appearance(hub_state);
-    const auto layout_path = preferences_directory / "layout.ini";
+    const auto layout_path = preferences_directory / "layout-v2.ini";
     const std::string layout_path_string = layout_path.string();
     io.IniFilename = layout_path_string.c_str();
     if (!ImGui_ImplSDL3_InitForSDLGPU(engine.GetRenderer().GetNativeWindow())) {

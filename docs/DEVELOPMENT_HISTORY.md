@@ -204,9 +204,9 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 ### Şu anki durum ve sonraki yön
 
-Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
+Editör MVP'si proje merkezinden açılır; workspace'te Scene/Game, Hierarchy, Inspector, File System, Audio ve Debugger panelleri bulunur. Yeni proje Camera/Light/Quad içeren 2D sahneyle başlar; yeni sahneler 2D veya 3D şablon seçer. SceneSerializer v6 scene type, Camera ve Light verisini saklar; Game paneli birincil Camera'yı kullanır. Light bileşeni şu an scene data ve Inspector desteğidir, render pipeline'da per-scene ışıklandırma sağlamaz. Ayrıntılar [Editor rehberinde](EDITOR_GUIDE.md), [Lua rehberinde](LUA_GUIDE.md) ve [Editor entegrasyon durumunda](EDITOR_PREPARATION.md) yer alır.
 
-Lua Phase 2 tamamlandı ve Editor-first proje merkezi/arayüz yenilemesi uygulandı. Sıradaki öncelikler Windows export, Linux Engine/Editor ve Linux export'tur. macOS Beta sürümü için planlanır. Native debugger sonraki fazda değerlendirilebilir; Phase 2'de Lua API yüzeyi genişletilmedi ve güvenlik sandbox'ı oluşturulmadı. Tüm alpha format hedefleri tamamlandı. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Lua Phase 2 ve Editor-first proje merkezi/arayüz yenilemesi tamamlandı. Scene/Game ayrımı, File System ve ayrı Audio/Debugger panelleri ile 2D/3D Camera/Light sahne bileşenlerinin ilk dilimi eklendi. Sıradaki öncelikler Windows export, Linux Engine/Editor ve Linux export'tur; Linux testleri WSL'de yapılmalıdır. macOS Beta sürümü için planlanır. Mevcut çalışma ağacının Git'e commit veya GitHub'a push edildiği varsayılmamalıdır; her oturumda `git status --short` ile kontrol edin.
 
 ### Önemli dosya yolları
 
@@ -408,9 +408,9 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 ### Current status and next direction
 
-The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
+The Editor MVP starts at a project hub and has separate Scene/Game, Hierarchy, Inspector, File System, Audio, and Debugger panels. New projects start with a 2D Camera/Light/Quad scene, and new scenes offer 2D or 3D templates. SceneSerializer v6 stores scene type, Camera, and Light data; the Game panel uses the primary Camera. Light components are currently editable/persisted scene data and do not yet provide per-scene renderer lighting. See the [Editor guide](en/EDITOR_GUIDE.md), [Lua guide](en/LUA_GUIDE.md), and [Editor integration status](en/EDITOR_PREPARATION.md).
 
-Lua Phase 2 and the Editor-first project hub/interface redesign are complete. Next come Windows export, Linux Engine/Editor support, and Linux export. macOS is planned for Beta. Native debugger tooling can be evaluated as a later phase; Phase 2 did not expand the Lua API or create a security sandbox. All alpha format goals are complete. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Lua Phase 2 and the Editor-first project hub/interface redesign are complete. The Scene/Game split, File System, separate Audio/Debugger panels, and initial 2D/3D Camera/Light scene components are now included. Next come Windows export, Linux Engine/Editor support, and Linux export; Linux testing must use WSL. macOS is planned for Beta. Do not assume working-tree changes have been committed or pushed to GitHub; inspect `git status --short` each session.
 
 ### Key file paths
 

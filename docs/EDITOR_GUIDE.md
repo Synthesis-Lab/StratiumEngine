@@ -1,0 +1,39 @@
+# Stratium Engine Editor guide
+
+The Editor is the primary workflow for creating and running Stratium projects. It currently targets Windows; Linux support and game export are not available yet.
+
+## Start a project
+
+The Editor opens at the project hub, not in an automatically-created scene. Create a project or import an existing project directory containing `.stratium/project.toml` (legacy `project.ini` is still recognized). Removing a project from the hub only removes its library entry; it does not delete project files.
+
+New projects start with a 2D scene containing **Camera**, **Light**, and **Quad** entities. Use **File > New Scene** to create a separate 2D or 3D scene. The 3D template contains **Camera**, **Light**, and **Cube**. Scene type is stored in the scene file; a scene cannot mix 2D and 3D renderable components.
+
+## Workspace panels
+
+| Panel | Purpose |
+| --- | --- |
+| **Scene** | Edit the selected 2D or 3D scene, select entities, place supported assets, and use transform tools. |
+| **Game** | During Play, render the runtime scene through its primary camera. A primary camera is required. |
+| **Hierarchy** | Create entities and matching scene primitives, then select, duplicate, or delete entities. |
+| **Inspector** | Edit entity names, Transform, render components, Camera, Light, and Lua Script settings. |
+| **File System** | Browse files under the project root and inspect or open supported assets. It does not expose paths outside the project. |
+| **Audio** | Preview supported WAV and OGG assets. |
+| **Debugger** | Review runtime diagnostics and script errors. |
+
+Scene editing and Game preview are separate panels. Play runs the runtime world; Stop restores the saved edit-scene snapshot. Save is available in edit mode. Undo/redo is disabled for scenes containing Physics bodies or unsupported serialized components.
+
+## Scene and component behavior
+
+- 2D scenes use the orthographic Scene view and 2D renderables; 3D scenes use the perspective Scene view and 3D renderables.
+- New scene templates create a primary camera. The Game panel uses that camera's Transform and projection settings instead of the editor orbit camera.
+- Camera settings and Light component data are saved with the scene. Light entities/components are currently editable scene data; the renderer does not yet evaluate them as per-scene lighting sources.
+- Asset IDs are project-relative and GPU handles are recreated when a scene is opened.
+- Scene files are JSON schema v1 and internal serializer version 6. Legacy scene versions 1–5 remain readable. Scene type, camera, and light data are persisted in version 6.
+
+## Preferences
+
+Choose **Stratium Dark** or **Stratium Light** under **View**, and adjust UI scale from **View > UI Scale**. Scale changes rebuild the base ImGui style before applying the scale, preventing repeated scaling from reducing style dimensions to zero. Inter is used for interface text, JetBrains Mono for console text, and Lucide glyphs for selected controls.
+
+## Current limitations
+
+The Editor is an early-development MVP, not a production-ready IDE. Asset import coverage is format-specific, lights are not yet connected to a scene lighting pipeline, and game export, Linux Engine/Editor support, and macOS support are not available. See the [roadmap](ROADMAP.md) and [build guide](BUILDING.md) for current platform status.

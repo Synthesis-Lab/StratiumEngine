@@ -83,8 +83,19 @@ namespace Stratium {
                 return false;
             }
         }
+        m_scene_type = scene_type::two_dimensional;
         m_last_error.clear();
         return true;
+    }
+
+    World::scene_type World::get_scene_type() const noexcept
+    {
+        return m_scene_type;
+    }
+
+    void World::set_scene_type(scene_type type) noexcept
+    {
+        m_scene_type = type;
     }
 
     bool World::IsAlive(ECS::Entity entity) const noexcept

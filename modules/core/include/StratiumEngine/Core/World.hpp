@@ -23,6 +23,11 @@ namespace Stratium {
 
     class World {
     public:
+        enum class scene_type {
+            two_dimensional,
+            three_dimensional
+        };
+
         ~World();
 
         ECS::Entity CreateEntity(std::string name = {});
@@ -38,6 +43,8 @@ namespace Stratium {
         const Transform* TryGetTransform(ECS::Entity entity) const noexcept;
         bool SetParent(ECS::Entity child, ECS::Entity parent);
         bool UpdateTransforms();
+        scene_type get_scene_type() const noexcept;
+        void set_scene_type(scene_type type) noexcept;
 
         bool AttachPhysicsWorld(Physics::PhysicsWorld& physics);
         bool DetachPhysicsWorld();
@@ -68,6 +75,7 @@ namespace Stratium {
         Physics::PhysicsWorld* m_physics = nullptr;
         Physics::Physics2DWorld* m_physics_2d = nullptr;
         std::string m_last_error;
+        scene_type m_scene_type = scene_type::two_dimensional;
     };
 
 } // namespace Stratium

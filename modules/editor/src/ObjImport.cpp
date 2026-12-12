@@ -1,5 +1,7 @@
 #include "StratiumEngine/Editor/Editor.hpp"
+#include "StratiumEngine/Core/World.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "ObjAssetParser.hpp"
 
 #include <algorithm>
@@ -278,6 +280,17 @@ namespace Stratium::Editor {
         }
 
         auto& world = m_engine.GetWorld();
+        bool has_2d_renderables = false;
+        world.GetRegistry().Each<Graphics::MeshRender2D>(
+            [&has_2d_renderables](
+                ECS::Entity, Graphics::MeshRender2D&) {
+                has_2d_renderables = true;
+            });
+        if (has_2d_renderables) {
+            SetLastError(
+                "An OBJ model can only be added to a 3D scene. Create or load a 3D scene first.");
+            return;
+        }
         std::vector<ECS::Entity> created_entities;
         try {
             for (std::size_t index = 0; index < asset_ids.size(); ++index) {
@@ -312,6 +325,7 @@ namespace Stratium::Editor {
                 std::string{exception.what()});
             return;
         }
+        world.set_scene_type(World::scene_type::three_dimensional);
         m_selected_entity = created_entities.back();
         m_scene_mode = SceneMode::ThreeD;
         MarkSceneChanged();

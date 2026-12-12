@@ -26,7 +26,7 @@ target_compile_definitions(StratiumEngine.Editor.UI PRIVATE
     STRATIUM_PROJECT_ROOT="${PROJECT_SOURCE_DIR}"
 )
 target_link_libraries(StratiumEngine.Editor.UI
-    PUBLIC Stratium::Core Stratium::Scripting
+    PUBLIC Stratium::Core Stratium::Scripting Stratium::FileSystem
     PRIVATE StratiumDearImGui nlohmann_json::nlohmann_json
             tomlplusplus::tomlplusplus
 )
@@ -156,6 +156,21 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Palette.Tests
         COMMAND StratiumEngine.Editor.Palette.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Theme.Tests
+        tests/EditorThemeTests.cpp
+        src/EditorTheme.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Theme.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Theme.Tests PRIVATE cxx_std_20)
+    target_link_libraries(
+        StratiumEngine.Editor.Theme.Tests PRIVATE StratiumDearImGui)
+    add_test(
+        NAME StratiumEngine.Editor.Theme.Tests
+        COMMAND StratiumEngine.Editor.Theme.Tests
     )
 
     add_executable(StratiumEngine.Editor.AssetCatalog.Tests

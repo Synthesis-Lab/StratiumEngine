@@ -189,11 +189,11 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer writes versioned JSON schema v1 and continues reading legacy text scenes v1-v5; runtime Physics velocities/handles and GPU handles are not persisted. The Asset Catalog also stores JSON metadata, and the Content Browser recognizes `.json` project files as JSON data.
+Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8, PNG/JPEG/JPG, and limited KTX2 textures, vertex UVs, and sprite tint/alpha. SceneSerializer writes JSON schema v1 and continues reading legacy text scenes v1-v5; its internal serializer version 6 persists scene type, Camera, and Light data. Runtime Physics velocities/handles and GPU handles are not persisted. Project files, the Asset Catalog, and user preferences also use JSON/TOML formats.
 
-In the editor, select a PNG, JPEG/JPG, or KTX2 image under `assets` in the Content Browser and click **Create Sprite from Selected Image**, or drag the image into the 2D Scene viewport. The editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. KTX2 currently supports single-layer 2D RGBA8 UNORM/SRGB and the base mip; Basis/supercompressed and GPU block-compressed formats are unsupported. Sprite sheets/animation and batching remain out of scope.
+In the Editor, select a supported image under `assets` in the File System panel and create a sprite, or drag the image into the 2D Scene viewport. The Editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. KTX2 supports single-layer 2D RGBA8 UNORM/SRGB and the base mip; Basis/supercompressed and GPU block-compressed formats are unsupported. Sprite sheets/animation and batching remain out of scope.
 
-The Content Browser recognizes WAV and OGG Vorbis files as audio assets. The Asset Inspector's **Play Audio Preview** and **Stop Audio Preview** controls use the Engine Audio module and expose preview volume. The preview sound is released when stopped, another asset is selected, or the Editor shuts down.
+The File System recognizes WAV and OGG Vorbis files. The Audio panel previews these assets and exposes volume control. Preview sounds are released when stopped or when the Editor shuts down.
 
 If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
@@ -319,7 +319,7 @@ Absolute paths, `..` components, and symlinks resolving outside the root are rej
 
 `Write(relative_path, content)` atomically persists an asset under the root, rejects invalid or escaping paths, and refreshes cached contents for that path without invalidating existing handles. This API persists file-based asset contents, not serialized ECS/Renderer objects.
 
-`SceneSerializer` v5 stores names, local Transform values, parent links, visibility/layer settings, stable `asset_id` references, 2D sprite paths/tints, 2D/3D Physics settings, and Lua Script asset IDs/enabled states. Runtime handles and Physics velocities are not persisted; Physics bodies are recreated from the saved Transform when a Physics world is attached. Physics bodies must be hierarchy roots. v1-v4 files remain readable. Custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
+`SceneSerializer` writes JSON schema v1; internal scene serializer version 6 stores entity names, Transform/hierarchy, render asset references, Physics settings, Lua Script, scene type, Camera, and Light data. Legacy scene versions 1–5 remain readable. Runtime handles and Physics velocities are not persisted; Physics bodies are recreated from saved Transforms. A scene can contain either 2D or 3D renderables, not both. Every entity must have a Transform. Custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
 
 For general game data, `JsonDataSerializer` stores an arbitrary payload in a JSON envelope with the `stratium.data` format identifier and schema version 1. The payload may be an object, array, or scalar. Malformed documents and unsupported versions fail deserialization without modifying the existing output value:
 
@@ -359,7 +359,7 @@ if (!scripts.Execute(R"(
 }
 ```
 
-In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene v5. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Components added/enabled or reassigned during Play are synchronized: the old instance receives `on_destroy` before the replacement receives `on_start`. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`.
+In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene version 6. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Components added/enabled or reassigned during Play are synchronized: the old instance receives `on_destroy` before the replacement receives `on_start`. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`. See the dedicated [Lua guide](LUA_GUIDE.md).
 
 Recommended script template:
 
