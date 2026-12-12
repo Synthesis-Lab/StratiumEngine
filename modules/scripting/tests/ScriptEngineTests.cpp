@@ -5,6 +5,7 @@
 #include "StratiumEngine/Input/InputManager.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
+#include "../src/LuaHeapAllocator.hpp"
 
 #include <cstdlib>
 #include <chrono>
@@ -287,6 +288,177 @@ namespace {
         Check(scripting.Execute(
                   "assert(not pcall(require, 'os')); assert(not pcall(require, 'debug'))"),
             "unallowlisted host modules should be rejected");
+    }
+
+    void TestLuaHeapAllocatorAccountingAndLimit()
+    {
+        Stratium::Scripting::Detail::LuaHeapAllocator allocator{16};
+        auto* allocation = static_cast<unsigned char*>(
+            Stratium::Scripting::Detail::LuaHeapAllocator::Reallocate(
+                &allocator, nullptr, 0, 8));
+        Check(allocation != nullptr && allocator.UsedBytes() == 8,
+            "Lua allocator should account for new allocations");
+        allocation[0] = 0x5A;
+
+        allocation = static_cast<unsigned char*>(
+            Stratium::Scripting::Detail::LuaHeapAllocator::Reallocate(
+                &allocator, allocation, 8, 12));
+        Check(allocation != nullptr && allocator.UsedBytes() == 12,
+            "Lua allocator should account for allocation growth");
+        allocation = static_cast<unsigned char*>(
+            Stratium::Scripting::Detail::LuaHeapAllocator::Reallocate(
+                &allocator, allocation, 12, 4));
+        Check(allocation != nullptr && allocator.UsedBytes() == 4,
+            "Lua allocator should account for allocation shrinkage");
+        allocation = static_cast<unsigned char*>(
+            Stratium::Scripting::Detail::LuaHeapAllocator::Reallocate(
+                &allocator, allocation, 4, 16));
+        Check(allocation != nullptr && allocator.UsedBytes() == 16,
+            "Lua allocator should permit allocation exactly at its limit");
+
+        auto* failed_growth =
+            Stratium::Scripting::Detail::LuaHeapAllocator::Reallocate(
+                &allocator, allocation, 16, 17);
+        Check(failed_growth == nullptr && allocator.UsedBytes() == 16 &&
+                  allocator.WasQuotaExceeded() && allocation[0] == 0x5A,
+            "quota failure should preserve the existing allocation and accounting");
+        Check(allocator.PeakBytes() == 16,
+            "Lua allocator should track peak usage without exceeding its limit");
+        Check(
+            Stratium::Scripting::Detail::LuaHeapAllocator::Reallocate(
+                &allocator, allocation, 16, 0) == nullptr &&
+                allocator.UsedBytes() == 0,
+            "Lua allocator should account for frees");
+    }
+
+    void TestLuaQuotaFailuresAreContextualAndRecoverable()
+    {
+        const auto temporary_directory =
+            std::filesystem::temp_directory_path() /
+            ("StratiumLuaQuota-" +
+             std::to_string(std::chrono::steady_clock::now()
+                                .time_since_epoch()
+                                .count()));
+        const auto scripts_directory = temporary_directory / "scripts";
+        std::filesystem::create_directories(scripts_directory);
+        {
+            std::ofstream file(scripts_directory / "load_quota.lua",
+                               std::ios::binary);
+            file << "local data = string.rep('x', 80 * 1024 * 1024)\n";
+        }
+        {
+            std::ofstream file(scripts_directory / "callback_quota.lua",
+                               std::ios::binary);
+            file << R"(
+                function on_tick(self, dt)
+                    local chunks = {}
+                    while true do
+                        chunks[#chunks + 1] = string.rep("x", 1024 * 1024)
+                    end
+                end
+            )";
+        }
+        {
+            std::ofstream file(scripts_directory / "healthy.lua",
+                               std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_tick(self, dt)
+                    Stratium.Transform.set_position(
+                        self, Stratium.Math.vec3(1, 0, 0))
+                end
+            )";
+        }
+        {
+            std::ofstream file(scripts_directory / "reload.lua",
+                               std::ios::binary);
+            file << R"(
+                function on_save(self) return {} end
+                function on_reload(self, state) end
+            )";
+        }
+
+        Stratium::World world;
+        const auto load_failure = world.CreateEntity("Load quota");
+        const auto callback_failure = world.CreateEntity("Callback quota");
+        const auto healthy = world.CreateEntity("Healthy script");
+        const auto reload = world.CreateEntity("Reload diagnostic");
+        world.AddTransform(healthy);
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            load_failure,
+            Stratium::LuaScriptComponent{"assets/scripts/load_quota.lua", true});
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            callback_failure,
+            Stratium::LuaScriptComponent{
+                "assets/scripts/callback_quota.lua", true});
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            healthy, Stratium::LuaScriptComponent{"assets/scripts/healthy.lua", true});
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            reload, Stratium::LuaScriptComponent{"assets/scripts/reload.lua", true});
+
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world),
+            "script engine should initialize for quota recovery tests");
+        Check(scripting.StartScripts(temporary_directory),
+            "one script load quota failure should not prevent other scripts starting");
+        const auto load_error = scripting.GetScriptError(load_failure);
+        Check(load_error.find("assets/scripts/load_quota.lua") !=
+                  std::string_view::npos &&
+                  load_error.find("callback load") != std::string_view::npos &&
+                  load_error.find("entity") != std::string_view::npos &&
+                  load_error.find("quota") != std::string_view::npos,
+            "load quota failures should include asset, entity, callback, and quota context");
+
+        {
+            std::ofstream file(scripts_directory / "reload.lua",
+                               std::ios::binary | std::ios::trunc);
+            file << "this is not valid Lua\n";
+        }
+        Check(!scripting.ReloadScript(reload),
+            "hot reload should preserve the current instance on load failure");
+        const auto reload_error = scripting.GetScriptError(reload);
+        Check(reload_error.find("assets/scripts/reload.lua") !=
+                  std::string_view::npos &&
+                  reload_error.find("hot-reload/load") != std::string_view::npos &&
+                  reload_error.find("entity") != std::string_view::npos,
+            "hot-reload failures should include asset, entity, and reload context");
+        {
+            std::ofstream file(scripts_directory / "reload.lua",
+                               std::ios::binary | std::ios::trunc);
+            file << R"(
+                function on_save(self) return {} end
+                function on_reload(self, state) end
+            )";
+        }
+        Check(scripting.ReloadScript(reload) &&
+                  scripting.GetScriptError(reload).empty(),
+            "a corrected hot-reload should clear its prior error");
+
+        scripting.FixedUpdate(1.0f / 60.0f);
+        const auto callback_error = scripting.GetScriptError(callback_failure);
+        Check(callback_error.find("assets/scripts/callback_quota.lua") !=
+                  std::string_view::npos &&
+                  callback_error.find("on_tick") != std::string_view::npos &&
+                  callback_error.find("entity") != std::string_view::npos &&
+                  callback_error.find("quota") != std::string_view::npos,
+            "callback quota failures should include asset, entity, callback, and quota context");
+        Check(std::abs(
+                  world.TryGetTransform(healthy)->GetLocalPosition().x - 1.0f) <
+                  0.001f,
+            "quota failure in one callback should not stop other script instances");
+        Check(scripting.Execute("assert(2 + 3 == 5)", "quota-recovery-test"),
+            "Lua execution should remain usable after quota exhaustion");
+        scripting.StopScripts();
+        scripting.Shutdown();
+        Check(scripting.Initialize(world) &&
+                  scripting.Execute("assert(true)", "after-shutdown-test"),
+            "the scripting engine should recover cleanly after shutdown");
+        scripting.Shutdown();
+
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(temporary_directory, cleanup_error);
+        Check(!cleanup_error,
+            "temporary Lua quota fixtures should be removed");
     }
 
     void TestReloadCallbacksCanDestroyTheirEntity()
@@ -853,8 +1025,10 @@ namespace {
 
 int main()
 {
+    TestLuaHeapAllocatorAccountingAndLimit();
     TestWorldBindingsAndRestrictedLibraries();
     TestScriptErrorsAndLifecycle();
+    TestLuaQuotaFailuresAreContextualAndRecoverable();
     TestEntityIsolatedLifecycleReloadAndInstructionBudget();
     TestReloadCallbacksCanDestroyTheirEntity();
     TestRuntimeComponentChangesAndDeterministicOrder();

@@ -33,11 +33,11 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ### 2. Editör iş akışlarını olgunlaştırma
 
-- Undo/redo, klavye kısayolları ve içerik/sahne işlemleri için net hata/geri alma davranışı eklemek.
-- Viewport seçimini merkez-nokta yaklaşımının ötesine taşımak; 3D raycast/hit-test ile sahne yerleştirmeyi geliştirmek.
-- Asset metadata/GUID kataloğu, import pipeline ve hot reload gereksinimlerini tanımlayıp ölçerek uygulamak.
+- **Tamamlandı:** Undo/redo, klavye kısayolları ve sahne düzenleme işlemlerinin geri alınabilir davranışı.
+- **Tamamlandı:** 2D/3D viewport seçimi ve ray tabanlı yerleştirme; GUI'den bağımsız koordinat/hit-test regresyonları.
+- **Tamamlandı (ilk dilim):** Dosya yolu tabanlı asset kataloğu, deterministik tarama ve import doğrulaması. GUID geçişi, import ayarları ve hot reload ayrı kapsamdır.
 - Tamamlandı: Vulkan Editor entegrasyon testleri Yeni Sahne ve Sahne Yükle için kaydet/at/iptal kararlarını; Play/Stop için edit sahnesi, dirty durumu ve 2D/3D scene mode snapshot geri yüklemesini doğrular. Gerçek GUI fare/klavye otomasyonu manuel doğrulama gerektirir.
-- Editor Scene için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA tamamlandı; GPU örnek sayısı desteği kontrol ediliyor, Scene rengi swapchain'e resolve ediliyor ve UI overlay tek örnekli pass'te çiziliyor.
+- **Tamamlandı:** Editor Scene için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA; GPU desteği kontrol edilir, Scene rengi swapchain'e resolve edilir ve UI overlay tek örnekli pass'te çizilir.
 - DPI/resize, GPU kaynak sahipliği ve scene save/load hata yolları için kalan regresyon/otomasyon testlerini genişletmek.
 
 ### 3. 2D çizim ve performans
@@ -46,6 +46,8 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - Frame interpolation, görünürlük/culling ve yüksek entity sayılı strateji sahnelerindeki darboğazları ölçmek.
 
 ### 4. Lua scripting'i oyun geliştirmeye hazırlama
+
+Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allowlist tabanlı alt sistem bağlantıları LuaJIT ile Lua 5.4 üzerinde doğrulandı.
 
 - **Tamamlandı:** SceneSerializer v5 `LuaScriptComponent` asset ID'si ve enabled durumunu kaydeder; v1-v4 sahneleri geriye uyumludur.
 - **Tamamlandı:** Her entity için ayrı Lua environment; `on_start(self)`, sabit adım `on_tick(self, dt)`, kare başına `on_update(self, dt)` ve kapanış `on_destroy(self)` callback'leri.
@@ -57,14 +59,60 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 - **Tamamlandı:** Core/ECS, Input, Audio, Physics, Assets ve Graphics için allowlist tabanlı Lua modülleri eklendi. Physics yalnızca body-state/raycast sorguları ve bounded begin/end collision event'leri sunar; Assets metin okuma ile sınırlıdır, Graphics yalnızca kullanılabilirlik sorgular, Editor Lua'ya açılmaz.
 - **Tamamlandı:** Lua `on_collision(self, event)` callback'i 2D/3D contact begin/end olaylarını entity bazında ve deterministik sırada iletir; event kuyruğu taşması açık hata olarak raporlanır.
 - `DeferredCommands`, Registry iterasyonu dışına yapısal işlemleri taşıyan batch tabanlı kuyruk olarak eklendi; script API şu an callback'leri Registry iterasyonu dışında çalıştırdığı için doğrudan World işlemlerini kullanır. Daha geniş yapısal API'ler eklenirken deferred komut kullanımı ve rollback davranışı ayrıca tasarlanmalı.
-- Kalan: allocator tabanlı bellek kotasını değerlendirmek. Yeni modül API'leri LuaJIT ve Lua 5.4 backend'lerinde test edilmiştir; instruction sınırı tek başına güvenlik sandbox'ı değildir.
 
-### 5. ECS kalıcılığı ve motor/platform kapsamı
+#### Phase 2 — Lua runtime kaynak sınırları ve hata gözlemlenebilirliği (tamamlandı)
+
+- Lua entity'leri ayrı environment kullansa da aynı `lua_State`'i paylaşır. Bu nedenle ilk heap kotası entity başına değil, `ScriptEngine` Lua VM'i başına uygulanır; per-entity kota bu mimari değişmedikçe kapsam dışıdır.
+- Ölçülen boş VM/kütüphane taban çizgisi Lua 5.4'te 5.199/12.100 bayt, LuaJIT'te 12.916/25.012 bayttır. Başlatılmış bir script environment'i yaklaşık 52.645–64.754 bayt, dört environment 138.894–139.142 bayt kullanmıştır. Bu ölçümlere dayanarak her `ScriptEngine` VM'i için custom allocator ile 64 MiB üst sınır uygulanır. Lua heap'i dışındaki C++/Audio/Assets bellekleri bu kotaya dahil değildir.
+- Allocation/reallocation/free ve kota aşımı sayılır; yükleme, callback ve hot-reload hataları script asset'i, entity ve callback bağlamıyla Editor Output/Inspector'da gösterilir. Tekrarlanan hata tanıları deduplicate edilir.
+- Allocator sınırları/büyüme/küçülme/free, yükleme/callback/hot-reload hataları, instance izolasyonu, toparlanma ve temizleme testleri eklendi. 200.000 instruction budget korunur; ne o ne de heap kotası güvenlik sandbox'ı değildir.
+- **Phase 2 kabul kapısı geçti:** LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest matrislerinin her biri **22/22** geçti.
+- Kapsam dışı: Lua API yüzeyini genişletmek, per-entity heap kotası, native debugger ve güvenilmeyen Lua için güvenlik sandbox'ı. Debugger ayrı bir sonraki faz olarak değerlendirilebilir.
+
+## Lua Phase 2 sonrasındaki ürün aşamaları
+
+Aşağıdaki sıra, Lua Phase 2 kabul kapısı geçtikten sonraki hedefleri tanımlar. Bunlar planlanmıştır; henüz uygulanmış özellikler değildir.
+
+### 1. Windows için oyun export'u
+
+- Editor'dan proje yapılandırması, başlangıç sahnesi ve gerekli asset/runtime bağımlılıklarını doğrulayarak taşınabilir bir Windows oyun çıktısı üret.
+- Export pipeline'ını Editor UI'dan ayrıştır; hata durumunda hangi proje/asset/ayarın sorun çıkardığını bildir ve eksik ya da bozuk çıktıyı başarılı gibi bırakma.
+- Temiz bir dizine export, bağımlılık toplama, tekrar üretilebilir build ve export edilen oyunun Editor'dan bağımsız açılışını doğrula.
+
+**Kabul kapısı:** Windows'ta export edilen örnek proje temiz bir hedef dizinde başlar, başlangıç sahnesini ve gerekli asset'leri yükler; bozuk proje/asset girdileri açık hata verir.
+
+### 2. Linux Engine ve Editor desteği
+
+- CMake ve bağımlılıkları, SDL3 pencere/olay akışını, SDL_GPU/Vulkan renderer'ını, dosya yollarını, input/audio/physics ve Editor kaynaklarını Linux'ta derlenip çalışacak hale getir.
+- Linux doğrulamasını WSL üzerinden yap. Otomatik testler ve build WSL'de çalışmalı; grafik smoke testleri yalnızca WSLg/Vulkan ortamı uygunsa çalıştırılmalı ve bu kısıt açıkça raporlanmalı.
+- Windows build/test/export davranışını regresyona karşı koru; platforma özel farkları ortak kodda gizli varsayımlara dönüştürme.
+
+**Kabul kapısı:** Engine ve Editor Linux hedefleri WSL'de configure/build/test edilir; örnek runtime ve Editor açılışı doğrulanır. WSL grafik desteği yoksa GPU doğrulaması atlandı olarak kaydedilir, başarılı sayılmaz.
+
+### 3. Linux için oyun export'u
+
+- Ortak export pipeline'ına Linux executable, gerekli runtime bağımlılıkları ve proje asset'lerinin paketlenmesini ekle.
+- Dosya izinleri, büyük/küçük harfe duyarlı yollar, temiz hedef dizin ve çalıştırma yönergelerini doğrula.
+
+**Kabul kapısı:** Linux export çıktısı WSL'de çalışır, başlangıç sahnesini ve varlıklarını yükler; Windows export regresyon testleri de geçer.
+
+### 4. Editor başlangıç ekranı ve arayüz yenilemesi
+
+- Editor açılışında sahne yerine proje merkezi göster; proje açılana kadar oyun sahnesi yükleme. Proje merkezinden oluşturma, mevcut projeyi içe aktarma, adlandırma, düzenleme, sıralama, favorileme, arama/tarama ve listeden kaldırma akışlarını sağla. Listeden kaldırma varsayılan olarak proje dosyalarını silmemelidir.
+- Proje açılınca çalışma alanına geç; pencere başlığı proje ve açık sahneyi göstermeli. Proje yokken başlık `Stratium Engine`, proje açıkken `Stratium Engine — <proje> — <sahne>` biçiminde olmalı; `Editor` ibaresi kullanılmamalı.
+- Unreal, Unity ve Godot'un keşfedilebilirlik ve iş akışı örüntülerinden yararlan; markalama veya arayüzlerini kopyalamadan mevcut karmaşayı azaltan, hiyerarşi/Inspector/viewport ilişkisi net bir düzen kur.
+- Yalnızca iki yerleşik tema sun: `Stratium Dark` ve `Stratium Light`; cihaz temasını kaldır. UI ölçeklendirme tercihi kalıcı olmalı ve DPI/yeniden boyutlandırmada okunabilirliği korumalı.
+- Genel UI için Inter, konsol/kod alanları için JetBrains Mono, ikonlar için Lucide Icons fontunu kullan. Font kaynağı, lisans ve glyph kapsamını doğrula; ikon fontu tedarikinde belirsizlik varsa onaylı ve sürdürülebilir bir paketleme yöntemi seç.
+- Alpha boyunca dil İngilizce olarak sabit kalır; dil seçimi/yerelleştirme ayarı bu faza eklenmez. Motor ve Editor isimlendirme standardı `snake_case` olur; mevcut semboller envanterlenip kademeli taşınır. Public API için gerekirse uyumluluk alias/deprecation, kayıtlı veriler için sürümlü migrasyon kullanılır.
+
+**Kabul kapısı:** İlk açılış proje merkezine gelir ve sahne yüklemez; proje işlemleri güvenli ve kalıcıdır; tema, UI ölçeği ve pencere başlığı doğru çalışır; fontlar DPI'da okunaklıdır; İngilizce dışı dil seçimi görünmez.
+
+### Sürekli ECS kalıcılığı ve motor/platform kapsamı
 
 - Özel ECS component'leri için açık reflection/metadata ve scene serialization sözleşmesi belirlemek.
 - Modüller arası API'leri, yaşam döngüsü kurallarını ve örnekleri olgunlaştırmak.
 - Debug/Release yapılandırmaları ve otomatik testleri sürdürmek.
-- Windows dışındaki platform desteğini ayrı bir uyumluluk ve doğrulama aşaması olarak planlamak.
+- Linux desteğini yukarıdaki Engine/Editor/export kapılarıyla doğrulamak; macOS desteğini Alpha kapsamına almamak ve Beta sürümü için planlamak.
 - Performans ölçümlerine göre bellek, yükleme ve render darboğazlarını iyileştirmek.
 
 ## Alpha sürüm için Editor ve içerik hedefleri
@@ -86,7 +134,7 @@ Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alph
 - Breakpoint/debugger entegrasyonu ve script runtime bellek ölçümü/kotası.
 - Daha kapsamlı asset import/build pipeline'ı ve proje biçimi.
 - Strateji oyunları için yüksek entity sayılarında sistem ve render performansı.
-- Linux ve macOS desteği; macOS grafik yolu için Vulkan/MoltenVK araştırması.
+- macOS desteği Beta sürümü için planlanır; grafik yolu ve Vulkan/MoltenVK uyumluluğu o aşamada araştırılır.
 - Gereksinim ve kullanım senaryosu oluştuğunda mobil desteği.
 
 Konsol, Web, DirectX ve Metal şu anki hedef kapsamına dahil değildir. 3D fizik için Jolt Physics, 2D fizik için Box2D kullanılacaktır; özel fizik motoru yazılması planlanmamaktadır. 2D/3D pipeline'ların bulunması, özelliklerinin veya üretim olgunluğunun eşit olduğu anlamına gelmez.

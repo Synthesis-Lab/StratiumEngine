@@ -166,6 +166,21 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Physics API'si body state ve 2D/3D raycast sorgularıyla sınırlıdır. Jolt ve Box2D contact begin/end olayları iki ilgili Lua entity'sine `on_collision(self, event)` üzerinden iletilir. Kuyruklar 4096 olaya sınırlıdır; taşma açık hata üretir ve Editor Output'a aktarılır.
 - Lua testleri modül allowlist'i, asset path/uzantı/boyut sınırları, WAV playback, 2D/3D raycast ve 2D/3D contact begin/end callback'lerini doğrular. LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest yapılandırmalarının her birinde **22/22** test geçti.
 
+#### 18. Lua Phase 1 ve Phase 2 tamamlandı
+
+- Phase 1, yaşam döngüsü ve alt sistem bağlantılarıyla tamamlandı; LuaJIT Debug/Release ve Lua 5.4 Debug yapılandırmalarının her birinde tam build ve CTest **22/22** geçti.
+- Phase 2 ölçümleri: boş VM/kütüphane taban çizgisi Lua 5.4'te 5.199/12.100 bayt, LuaJIT'te 12.916/25.012 bayt; bir script environment'i yaklaşık 52.645–64.754 bayt, dört environment 138.894–139.142 bayt kullandı. Ölçüme dayalı varsayılan, `ScriptEngine` VM'i başına 64 MiB custom allocator kotasıdır.
+- Entity'ler ayrı environment kullansa da aynı `lua_State`'i paylaşır. Native C++/Audio/Assets allocations Lua heap kotasına dahil değildir; entity başına kota kapsam dışıdır.
+- Load, callback, hot-reload ve kota hataları script asset'i, entity ve callback bağlamıyla Editor Output/Inspector'da gösterilir; tekrar eden hata tanıları deduplicate edilir. Allocation büyüme/küçülme/free, sınır, yükleme/callback/hot-reload failure, instance izolasyonu, toparlanma ve temizleme testleri eklendi.
+- Instruction budget korunur ancak güvenlik sandbox'ı değildir. Phase 2 kabul kapısı LuaJIT Debug/Release ve Lua 5.4 tam build/CTest matrisinde, her yapılandırmada **22/22** ile geçti. API genişletme, entity başına heap kotası, native debugger ve güvenilmeyen Lua sandbox'ı kapsam dışıdır.
+
+#### 19. Lua sonrası export, Linux ve Editor yönü planlandı
+
+- Lua Phase 2 tamamlandıktan sonra önce Windows oyun export pipeline'ı geliştirilecek; ardından Engine ve Editor Linux'ta WSL üzerinden doğrulanacak ve Linux export eklenecek.
+- Bu platform aşamalarından sonra Editor başlangıçta sahne açmak yerine proje merkezi gösterecek. Proje oluşturma/içe aktarma/yönetme ve arama/tarama akışları eklenecek; dosyaları silmeden listeden kaldırma varsayılan olacak.
+- Arayüz hedefi `Stratium Dark`/`Stratium Light`, UI ölçeklendirme, Inter, JetBrains Mono ve Lucide Icons fontu; İngilizce-only Alpha'da dil seçici olmayacak. Pencere başlığı `Stratium Engine` ve açık proje/sahneyi gösterecek, `Editor` ibaresi kaldırılacak. Motor/Editor `snake_case` standardına kademeli geçirilecek; API ve kayıt uyumluluğu alias/migrasyonla korunacak.
+- macOS desteği Beta sürümü için planlanıyor; bu Linux/Alpha aşamasının parçası değil.
+
 ### Build ve test geçmişi
 
 - Windows Debug ve Release yapılandırmalarında, modül ilerlemeleri sırasında build ve CTest tekrar tekrar çalıştırıldı.
@@ -189,7 +204,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Önerilen yakın işler: allocator tabanlı bellek kotasını değerlendirmek ve debugger araçlarını incelemek. Yeni Lua alt sistem API'leri LuaJIT ve Lua 5.4 backend'lerinde test edilmiştir. Alpha format hedeflerinin tamamı (Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve başlangıç kapsamındaki KTX2) bitmiştir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Lua Phase 2 tamamlandı: ölçüme dayalı `ScriptEngine` heap kotası ve callback/reload hataları için bağlamlı, tekrarsız raporlama eklendi. Sıradaki öncelik Windows export, Linux Engine/Editor ve Linux export; ardından yeni proje merkezi ve Editor arayüz yenilemesidir. macOS Beta sürümü için planlanır. Native debugger sonraki fazda değerlendirilebilir; Phase 2'de Lua API yüzeyi genişletilmedi ve güvenlik sandbox'ı oluşturulmadı. Tüm alpha format hedefleri tamamlandı. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -353,6 +368,21 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - Physics is limited to body-state and 2D/3D raycast queries. Jolt and Box2D contact begin/end events are delivered to both affected Lua entities through `on_collision(self, event)`. Queues are capped at 4096 events; overflow raises an explicit error and is forwarded to Editor Output.
 - Scripting tests cover module allowlisting, asset path/extension/size limits, WAV playback, 2D/3D raycasts, and 2D/3D contact begin/end callbacks. LuaJIT Debug/Release and Lua 5.4 Debug full builds/CTest each passed **22/22**.
 
+#### 18. Lua Phase 1 and Phase 2 complete
+
+- Phase 1 completed the lifecycle and subsystem bindings. Full builds and CTest passed **22/22** on LuaJIT Debug/Release and Lua 5.4 Debug.
+- Phase 2 measurements: empty VM/library baselines were 5,199/12,100 bytes on Lua 5.4 and 12,916/25,012 bytes on LuaJIT; one script environment used about 52,645–64,754 bytes and four used 138,894–139,142 bytes. The measured default is a 64 MiB custom allocator quota per `ScriptEngine` VM.
+- Entity scripts share one `lua_State` despite separate environments. Native C++/Audio/Assets allocations are outside the Lua heap quota; per-entity quotas are out of scope.
+- Load, callback, hot-reload, and quota failures report script asset, entity, and callback context to Editor Output/Inspector with repeated diagnostics deduplicated. Tests cover allocator growth/shrink/free and boundaries, load/callback/hot-reload failures, instance isolation, recovery, and cleanup.
+- The instruction budget is preserved but is not a security sandbox. Phase 2 passed full build/CTest on LuaJIT Debug/Release and Lua 5.4 Debug, with **22/22** tests in each configuration. API expansion, per-entity quotas, a native debugger, and a sandbox for untrusted Lua are out of scope.
+
+#### 19. Export, Linux, and Editor direction planned after Lua
+
+- After Lua Phase 2, the plan is to build the Windows game-export pipeline first, then validate Linux Engine and Editor support through WSL and add Linux export.
+- After those platform stages, the Editor will start in a project hub rather than loading a scene. Project creation/import/management and search/scanning will be included; removing an entry from the list will not delete its files by default.
+- The interface target is `Stratium Dark`/`Stratium Light`, UI scaling, Inter, JetBrains Mono, and Lucide Icons font. The Alpha UI remains English-only without a language selector. The window title will show `Stratium Engine` and the open project/scene, without `Editor`. Engine/Editor identifiers will migrate incrementally to `snake_case`, preserving API and persisted-data compatibility through aliases/migrations.
+- macOS support is planned for the Beta release and is not part of the Linux/Alpha phase.
+
 ### Build and test history
 
 - Windows Debug and Release builds/CTest were run repeatedly as modules were implemented.
@@ -376,7 +406,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-Recommended near-term work: evaluate allocator-based memory quotas and investigate debugger tooling. New Lua subsystem APIs have been tested on both LuaJIT and Lua 5.4 backends. All alpha format goals (Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial KTX2 support) are complete. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Lua Phase 2 is complete: the measured `ScriptEngine` heap quota and contextual, deduplicated callback/reload diagnostics are in place. Next come Windows export, Linux Engine/Editor support, and Linux export, followed by the project hub and Editor interface redesign. macOS is planned for Beta. Native debugger tooling can be evaluated as a later phase; Phase 2 did not expand the Lua API or create a security sandbox. All alpha format goals are complete. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 

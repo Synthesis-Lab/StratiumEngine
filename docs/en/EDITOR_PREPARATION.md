@@ -30,6 +30,17 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 - Script files are watched during Play and hot-reloaded at frame boundaries. Optional `on_save(self)`/`on_reload(self, state)` callbacks migrate script-global state. LuaJIT FFI and file/system/debug modules remain unavailable; the instruction budget is not a security boundary or memory quota.
 - Event, renderer, and UI integration live in a separate editor module; the runtime does not depend on Dear ImGui.
 
+## Planned Editor direction
+
+This section describes planned interface work after Lua Phase 2, Windows export, and Linux Engine/Editor/export support; it does not describe current behavior.
+
+- Show a project hub instead of a scene at startup. The hub will support creating and importing projects, naming/editing, sorting, favoriting, search/scanning, and removing projects from the list without deleting their files.
+- Limit theme selection to `Stratium Dark` and `Stratium Light`; remove the current device-theme option. UI scaling will be a persistent user preference.
+- Use Inter for general UI, JetBrains Mono for console/code areas, and Lucide Icons font for icons. Verify font sources/licenses and icon glyph mappings before implementation.
+- Keep the Alpha interface in English; do not add a language selector in this phase.
+- When a project is open, the title will be `Stratium Engine — <project> — <scene>`; with no project it will be `Stratium Engine`. Do not use the `Stratium Engine Editor` title.
+- Apply discoverability patterns learned from Unreal, Unity, and Godot while maintaining Stratium's own uncluttered hierarchy/Inspector/viewport layout. Inventory and incrementally migrate Engine/Editor identifiers to the `snake_case` standard; preserve public APIs and persisted names with compatibility aliases or versioned migrations.
+
 ## Runtime integration points
 
 - `Engine::PollEvents(callback)` forwards SDL events to an SDL3 platform backend. `SetPaused(true)` stops game updates and Physics stepping while rendering can continue.
@@ -50,7 +61,7 @@ Physics bodies require root Transforms. Deserialization validates input and buil
 2. Add plane constraints to gizmos and GUI automation for viewport interactions.
 3. Add glTF material textures, normal/roughness/metallic channels, skinning, and animation to the Renderer/import pipeline.
 4. Define a suitable reflection/metadata contract for custom ECS components; the current serializer rejects these component pools.
-5. Add allocator-based Lua memory limits and debugger tooling, expose Input/Physics/Audio APIs, and validate lifecycle/hot reload with the Lua 5.4 backend.
+5. **Lua Phases 1 and 2 are complete:** lifecycle and subsystem bindings were validated on LuaJIT/Lua 5.4; the shared `ScriptEngine` VM uses a 64 MiB custom-allocator quota. Load/callback/hot-reload/quota errors include asset/entity/callback context in Output and Inspector, with duplicate diagnostics suppressed. A native debugger and sandbox for untrusted Lua remain out of scope.
 6. Run Debug/Release and CTest, plus 2D/3D renderer, Physics, and GUI smoke checks.
 
-Play snapshots include Physics and Lua Script component references; Play is rejected for scenes with custom ECS components and reports unsupported data. Lua globals are isolated per entity, allowlisted APIs are exposed, and callbacks have an instruction budget. Lua heap quotas and native debugger tooling are not implemented. Physics velocities are not stored in scene files. GLB import is limited to static geometry and embedded PNG base-color textures with `TEXCOORD_0` and `OPAQUE`/`MASK`/basic `BLEND` materials; JPEG/external images, texture transforms/sampler overrides, normal/PBR lighting, animation/skinning, and external URI buffers are unsupported. OBJ import is limited to static triangulated meshes and basic MTL diffuse color/opacity; MTL texture maps, smoothing/group splitting, and advanced materials are unsupported. Transparent sorting is per mesh origin. Asset IDs remain file-path-based; GUID migration and import settings remain future work. Batching and sprite sheets/animation are also out of scope for this increment.
+Play snapshots include Physics and Lua Script component references; Play is rejected for scenes with custom ECS components and reports unsupported data. Lua globals are isolated per entity, allowlisted APIs are exposed, and callbacks have an instruction budget. Phase 2 measured LuaJIT/Lua 5.4 baselines and sets a 64 MiB quota per shared VM; native C++/Audio/Assets allocations are outside this Lua heap quota. Native debugger tooling and a sandbox for untrusted scripts are not implemented. Physics velocities are not stored in scene files. GLB import is limited to static geometry and embedded PNG base-color textures with `TEXCOORD_0` and `OPAQUE`/`MASK`/basic `BLEND` materials; JPEG/external images, texture transforms/sampler overrides, normal/PBR lighting, animation/skinning, and external URI buffers are unsupported. OBJ import is limited to static triangulated meshes and basic MTL diffuse color/opacity; MTL texture maps, smoothing/group splitting, and advanced materials are unsupported. Transparent sorting is per mesh origin. Asset IDs remain file-path-based; GUID migration and import settings remain future work. Batching and sprite sheets/animation are also out of scope for this increment.

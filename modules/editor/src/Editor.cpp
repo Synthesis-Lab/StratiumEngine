@@ -555,12 +555,12 @@ namespace Stratium::Editor {
 
     void Editor::ProcessPendingResources()
     {
-        if (m_play_session_active &&
-            !m_script_engine.ReloadChangedScripts()) {
-            SetLastError(
-                "Lua hot reload failed: " + m_script_engine.GetLastError());
-        } else if (m_last_error.starts_with("Lua hot reload failed: ")) {
-            m_last_error.clear();
+        if (m_play_session_active) {
+            if (!m_script_engine.ReloadChangedScripts()) {
+                ReportLuaScriptErrors();
+            } else if (m_last_error.starts_with("Lua hot reload failed: ")) {
+                m_last_error.clear();
+            }
         }
         if (m_gltf_resolution_pending) {
             ResolveGltfMeshes();
@@ -632,6 +632,7 @@ namespace Stratium::Editor {
     {
         if (m_play_session_active && m_lua_available) {
             m_script_engine.FixedUpdate(delta_seconds);
+            ReportLuaScriptErrors();
             const auto& script_error = m_script_engine.GetLastError();
             constexpr std::string_view PhysicsOverflowError =
                 "Physics contact event queue overflowed";
@@ -647,6 +648,7 @@ namespace Stratium::Editor {
     {
         if (m_play_session_active && m_lua_available) {
             m_script_engine.Update(delta_seconds);
+            ReportLuaScriptErrors();
         }
     }
 
@@ -2627,6 +2629,7 @@ namespace Stratium::Editor {
         m_play_saved_dirty = m_dirty;
         m_play_saved_scene_mode = m_scene_mode;
         m_last_reported_script_error.clear();
+        m_reported_lua_diagnostics.clear();
         if (!m_script_engine.StartScripts(m_asset_root)) {
             m_play_snapshot.clear();
             SetLastError(
@@ -2634,20 +2637,7 @@ namespace Stratium::Editor {
                 m_script_engine.GetLastError());
             return false;
         }
-        auto& registry = m_engine.GetWorld().GetRegistry();
-        registry.Each<LuaScriptComponent>(
-            [this](ECS::Entity entity, LuaScriptComponent& component) {
-                if (!component.enabled) {
-                    return;
-                }
-                const auto script_error =
-                    m_script_engine.GetScriptError(entity);
-                if (!script_error.empty()) {
-                    PushOutput(
-                        "Lua script '" + component.asset_id + "' failed: " +
-                        std::string{script_error});
-                }
-            });
+        ReportLuaScriptErrors();
         if (!m_engine.SetPaused(false)) {
             m_script_engine.StopScripts();
             m_play_snapshot.clear();
@@ -2686,6 +2676,7 @@ namespace Stratium::Editor {
         m_dirty = m_play_saved_dirty;
         m_scene_mode = m_play_saved_scene_mode;
         m_last_reported_script_error.clear();
+        m_reported_lua_diagnostics.clear();
         ResolveBuiltInMeshes();
         m_sprite_resolution_pending = true;
         m_script_engine.Shutdown();
@@ -4100,6 +4091,36 @@ namespace Stratium::Editor {
             m_output.erase(m_output.begin());
         }
         m_output.push_back(std::move(message));
+    }
+
+    void Editor::ReportLuaScriptErrors()
+    {
+        m_engine.GetWorld().GetRegistry().Each<LuaScriptComponent>(
+            [this](ECS::Entity entity, LuaScriptComponent& component) {
+                const auto entity_key =
+                    (static_cast<std::uint64_t>(entity.generation) << 32) |
+                    static_cast<std::uint64_t>(entity.index);
+                if (!component.enabled) {
+                    m_reported_lua_diagnostics.erase(entity_key);
+                    return;
+                }
+                const auto error = m_script_engine.GetScriptError(entity);
+                if (error.empty()) {
+                    m_reported_lua_diagnostics.erase(entity_key);
+                    return;
+                }
+                auto diagnostic = "Lua runtime: " + std::string{error};
+                const auto previous =
+                    m_reported_lua_diagnostics.find(entity_key);
+                if (previous != m_reported_lua_diagnostics.end() &&
+                    previous->second == diagnostic) {
+                    return;
+                }
+                m_reported_lua_diagnostics.insert_or_assign(
+                    entity_key, diagnostic);
+                m_last_error = diagnostic;
+                PushOutput(std::move(diagnostic));
+            });
     }
 
     void Editor::SetLastError(std::string message)

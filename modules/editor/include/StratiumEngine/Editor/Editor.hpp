@@ -81,6 +81,7 @@ namespace Stratium::Editor {
         void SetTheme(ThemePreference preference);
         void RefreshSystemTheme();
         bool InitializeScriptEngine();
+        void ReportLuaScriptErrors();
         bool StartPlaySession();
         bool StopPlaySession();
         bool ConfirmNewScene(bool save_current_scene);
@@ -171,6 +172,7 @@ namespace Stratium::Editor {
         std::string m_editor_font_asset;
         std::vector<std::byte> m_custom_editor_font_data;
         std::string m_last_reported_script_error;
+        std::unordered_map<std::uint64_t, std::string> m_reported_lua_diagnostics;
         std::string m_font_asset_error;
         std::string m_pending_editor_font_asset;
         Audio::SoundHandle m_audio_preview_sound;

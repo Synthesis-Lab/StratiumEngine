@@ -10,6 +10,7 @@
 #include "StratiumEngine/Input/InputManager.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
+#include "LuaHeapAllocator.hpp"
 
 #include <sol/sol.hpp>
 
@@ -35,6 +36,8 @@ namespace Stratium::Scripting {
     namespace {
 
         constexpr std::size_t MaximumScriptBytes = 1024u * 1024u;
+        constexpr std::size_t LuaHeapQuotaBytes = 64u * 1024u * 1024u;
+        constexpr std::size_t LuaEnvironmentReserveBytes = 256u * 1024u;
         constexpr int InstructionHookGranularity = 1000;
         constexpr std::uint64_t MaximumInstructionsPerCall = 200'000;
         constexpr std::uintmax_t MaximumScriptReadableAssetBytes = 1024u * 1024u;
@@ -202,7 +205,10 @@ namespace Stratium::Scripting {
                 return true;
             }
             const bool succeeded =
-                Invoke(instance.on_destroy, instance.entity, 0.0f, error);
+                Invoke(
+                    instance.on_destroy, instance.entity, instance.asset_id,
+                    0.0f,
+                    "on_destroy", error);
             m_destroying_entities.erase(key);
             return succeeded;
         }
@@ -299,6 +305,7 @@ namespace Stratium::Scripting {
             m_last_reload_poll = now;
 
             std::vector<ECS::Entity> changed;
+            std::string first_reload_error;
             for (const auto& [key, instance] : m_instances) {
                 (void)key;
                 if (instance->path.empty()) {
@@ -308,17 +315,25 @@ namespace Stratium::Scripting {
                 const auto modified_time =
                     std::filesystem::last_write_time(instance->path, filesystem_error);
                 if (filesystem_error) {
-                    instance->error =
+                    instance->error = ContextualError(
+                        *instance, "hot-reload",
                         "Could not inspect Lua script for hot reload: " +
-                        filesystem_error.message();
+                        filesystem_error.message());
+                    if (first_reload_error.empty()) {
+                        first_reload_error = instance->error;
+                    }
                     continue;
                 }
                 const auto size = std::filesystem::file_size(
                     instance->path, filesystem_error);
                 if (filesystem_error) {
-                    instance->error =
+                    instance->error = ContextualError(
+                        *instance, "hot-reload",
                         "Could not inspect Lua script size for hot reload: " +
-                        filesystem_error.message();
+                        filesystem_error.message());
+                    if (first_reload_error.empty()) {
+                        first_reload_error = instance->error;
+                    }
                     continue;
                 }
                 if (modified_time != instance->modified_time ||
@@ -327,7 +342,6 @@ namespace Stratium::Scripting {
                 }
             }
 
-            std::string first_reload_error;
             for (const auto entity : changed) {
                 if (!ReloadScript(entity)) {
                     if (first_reload_error.empty()) {
@@ -362,18 +376,23 @@ namespace Stratium::Scripting {
                 m_invoking_entities.insert(MakeEntityKey(entity));
                 const auto result = CallProtected(current.on_save, entity);
                 if (FinishInvocation(entity)) {
-                    m_last_error = "Lua entity was destroyed during on_save.";
+                    m_last_error = ContextualError(
+                        current, "hot-reload/on_save",
+                        "Lua entity was destroyed during on_save.");
                     return false;
                 }
                 if (!result.valid()) {
-                    current.error = ResultError(result);
-                    m_last_error = "Lua on_save failed during reload: " + current.error;
+                    current.error = ContextualError(
+                        current, "hot-reload/on_save", ResultError(result));
+                    m_last_error = current.error;
                     return false;
                 }
                 state = result.get<sol::object>();
             }
             if (!LoadInstance(*replacement)) {
-                current.error = m_last_error;
+                current.error = ContextualError(
+                    current, "hot-reload/load", m_last_error);
+                m_last_error = current.error;
                 return false;
             }
 
@@ -381,15 +400,20 @@ namespace Stratium::Scripting {
                 m_world->GetRegistry().TryGet<LuaScriptComponent>(entity);
             if (!component || !component->enabled ||
                 component->asset_id != current.asset_id) {
-                m_last_error = "Lua Script component changed during hot reload.";
+                m_last_error = ContextualError(
+                    current, "hot-reload",
+                    "Lua Script component changed during hot reload.");
                 return false;
             }
             if (replacement->on_reload.valid()) {
                 m_invoking_entities.insert(MakeEntityKey(entity));
                 const bool reloaded = InvokeReload(
-                    replacement->on_reload, entity, state, replacement->error);
+                    replacement->on_reload, entity, replacement->asset_id, state,
+                    "hot-reload/on_reload", replacement->error);
                 if (FinishInvocation(entity)) {
-                    m_last_error = "Lua entity was destroyed during on_reload.";
+                    m_last_error = ContextualError(
+                        *replacement, "hot-reload/on_reload",
+                        "Lua entity was destroyed during on_reload.");
                     return false;
                 }
                 if (!reloaded) {
@@ -402,9 +426,13 @@ namespace Stratium::Scripting {
             } else {
                 m_invoking_entities.insert(MakeEntityKey(entity));
                 const bool started = Invoke(
-                    replacement->on_start, entity, 0.0f, replacement->error);
+                    replacement->on_start, entity, replacement->asset_id,
+                    0.0f,
+                    "hot-reload/on_start", replacement->error);
                 if (FinishInvocation(entity)) {
-                    m_last_error = "Lua entity was destroyed during on_start.";
+                    m_last_error = ContextualError(
+                        *replacement, "hot-reload/on_start",
+                        "Lua entity was destroyed during on_start.");
                     return false;
                 }
                 if (!started) {
@@ -452,6 +480,10 @@ namespace Stratium::Scripting {
         {
             StopScripts();
             m_lua = sol::state{};
+            m_heap_allocator.ClearQuotaExceeded();
+            m_lua = sol::state{
+                sol::default_at_panic, Detail::LuaHeapAllocator::Reallocate,
+                &m_heap_allocator};
             m_world = nullptr;
             m_services = {};
             m_initialized = false;
@@ -473,6 +505,7 @@ namespace Stratium::Scripting {
         bool RunProtected(Callback&& callback)
         {
             auto* lua_state = m_lua.lua_state();
+            m_heap_allocator.ClearQuotaExceeded();
             InstructionsRemaining = MaximumInstructionsPerCall;
             lua_sethook(
                 lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
@@ -482,8 +515,10 @@ namespace Stratium::Scripting {
             InstructionsRemaining = 0;
             if (!result.valid()) {
                 m_last_error = ResultError(result);
+                m_heap_allocator.ClearQuotaExceeded();
                 return false;
             }
+            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
@@ -491,6 +526,7 @@ namespace Stratium::Scripting {
             sol::protected_function& function, ECS::Entity entity)
         {
             auto* lua_state = m_lua.lua_state();
+            m_heap_allocator.ClearQuotaExceeded();
             InstructionsRemaining = MaximumInstructionsPerCall;
             lua_sethook(
                 lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
@@ -504,7 +540,37 @@ namespace Stratium::Scripting {
         std::string ResultError(const sol::protected_function_result& result)
         {
             const sol::error error = result;
-            return error.what();
+            std::string message = error.what();
+            if (m_heap_allocator.WasQuotaExceeded()) {
+                message = QuotaExceededMessage(message);
+            }
+            return message;
+        }
+
+        std::string QuotaExceededMessage(std::string_view detail) const
+        {
+            const auto quota_megabytes = LuaHeapQuotaBytes / (1024u * 1024u);
+            return "Lua heap quota exceeded (" +
+                std::to_string(quota_megabytes) + " MiB); " +
+                std::string{detail};
+        }
+
+        std::string ContextualError(
+            std::string_view asset_id, ECS::Entity entity,
+            std::string_view callback, std::string_view message) const
+        {
+            return "Lua script '" + std::string{asset_id} + "', entity " +
+                std::to_string(entity.index) + ":" +
+                std::to_string(entity.generation) + ", callback " +
+                std::string{callback} + ": " + std::string{message};
+        }
+
+        std::string ContextualError(
+            const RuntimeInstance& instance, std::string_view callback,
+            std::string_view message) const
+        {
+            return ContextualError(
+                instance.asset_id, instance.entity, callback, message);
         }
 
         std::tuple<sol::object, std::string> ResolveModule(
@@ -1153,12 +1219,14 @@ namespace Stratium::Scripting {
 
         bool Invoke(
             sol::protected_function& function, ECS::Entity entity,
-            float delta_seconds, std::string& error)
+            std::string_view asset_id, float delta_seconds,
+            std::string_view callback, std::string& error)
         {
             if (!function.valid()) {
                 return true;
             }
             auto* lua_state = m_lua.lua_state();
+            m_heap_allocator.ClearQuotaExceeded();
             InstructionsRemaining = MaximumInstructionsPerCall;
             lua_sethook(
                 lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
@@ -1167,17 +1235,22 @@ namespace Stratium::Scripting {
             lua_sethook(lua_state, nullptr, 0, 0);
             InstructionsRemaining = 0;
             if (!result.valid()) {
-                error = ResultError(result);
+                error = ContextualError(
+                    asset_id, entity, callback, ResultError(result));
+                m_heap_allocator.ClearQuotaExceeded();
                 return false;
             }
+            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
         bool InvokeReload(
             sol::protected_function& function, ECS::Entity entity,
-            const sol::object& state, std::string& error)
+            std::string_view asset_id, const sol::object& state,
+            std::string_view callback, std::string& error)
         {
             auto* lua_state = m_lua.lua_state();
+            m_heap_allocator.ClearQuotaExceeded();
             InstructionsRemaining = MaximumInstructionsPerCall;
             lua_sethook(
                 lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
@@ -1186,20 +1259,25 @@ namespace Stratium::Scripting {
             lua_sethook(lua_state, nullptr, 0, 0);
             InstructionsRemaining = 0;
             if (!result.valid()) {
-                error = ResultError(result);
+                error = ContextualError(
+                    asset_id, entity, callback, ResultError(result));
+                m_heap_allocator.ClearQuotaExceeded();
                 return false;
             }
+            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
         bool InvokeCollision(
             sol::protected_function& function, ECS::Entity entity,
-            const sol::table& event, std::string& error)
+            std::string_view asset_id, const sol::table& event,
+            std::string_view callback, std::string& error)
         {
             if (!function.valid()) {
                 return true;
             }
             auto* lua_state = m_lua.lua_state();
+            m_heap_allocator.ClearQuotaExceeded();
             InstructionsRemaining = MaximumInstructionsPerCall;
             lua_sethook(
                 lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
@@ -1208,9 +1286,12 @@ namespace Stratium::Scripting {
             lua_sethook(lua_state, nullptr, 0, 0);
             InstructionsRemaining = 0;
             if (!result.valid()) {
-                error = ResultError(result);
+                error = ContextualError(
+                    asset_id, entity, callback, ResultError(result));
+                m_heap_allocator.ClearQuotaExceeded();
                 return false;
             }
+            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
@@ -1296,7 +1377,7 @@ namespace Stratium::Scripting {
                 m_invoking_entities.insert(key);
                 const bool callback_succeeded = InvokeCollision(
                     instance.on_collision, invocation.receiver,
-                    event, instance.error);
+                    instance.asset_id, event, "on_collision", instance.error);
                 m_invoking_entities.erase(key);
                 if (m_pending_destroy_entities.erase(key) != 0) {
                     DestroyEntityNow(invocation.receiver);
@@ -1574,7 +1655,9 @@ namespace Stratium::Scripting {
             instance->entity = entity;
             instance->asset_id = std::move(asset_id);
             if (!LoadInstance(*instance)) {
-                instance->error = m_last_error;
+                instance->error = ContextualError(
+                    *instance, "load", m_last_error);
+                m_last_error = instance->error;
                 instance->enabled = false;
                 if (m_last_script_error.empty()) {
                     m_last_script_error = instance->error;
@@ -1588,7 +1671,8 @@ namespace Stratium::Scripting {
             auto& active_instance = *m_instances.at(key);
             m_invoking_entities.insert(key);
             const bool started = Invoke(
-                active_instance.on_start, entity, 0.0f, active_instance.error);
+                active_instance.on_start, entity, active_instance.asset_id,
+                0.0f, "on_start", active_instance.error);
             m_invoking_entities.erase(key);
             if (m_pending_destroy_entities.erase(key) != 0) {
                 DestroyEntityNow(entity);
@@ -1702,6 +1786,15 @@ namespace Stratium::Scripting {
             if (filesystem_error) {
                 m_last_error = "Could not inspect Lua script size: " +
                                filesystem_error.message();
+                return false;
+            }
+
+            const auto used_bytes = m_heap_allocator.UsedBytes();
+            if (used_bytes > LuaHeapQuotaBytes ||
+                LuaHeapQuotaBytes - used_bytes <
+                    LuaEnvironmentReserveBytes) {
+                m_last_error = QuotaExceededMessage(
+                    "insufficient remaining heap to prepare a script environment.");
                 return false;
             }
 
@@ -1835,9 +1928,11 @@ namespace Stratium::Scripting {
                     ? instance.on_tick
                     : instance.on_update;
                 m_invoking_entities.insert(key);
-                const bool callback_succeeded =
-                    Invoke(callback, instance.entity, delta_seconds,
-                           instance.error);
+                const bool callback_succeeded = Invoke(
+                    callback, instance.entity, instance.asset_id,
+                    delta_seconds,
+                    fixed_update ? "on_tick" : "on_update",
+                    instance.error);
                 m_invoking_entities.erase(key);
                 if (m_pending_destroy_entities.erase(key) != 0) {
                     DestroyEntityNow(instance.entity);
@@ -1852,7 +1947,10 @@ namespace Stratium::Scripting {
             }
         }
 
-        sol::state m_lua;
+        Detail::LuaHeapAllocator m_heap_allocator{LuaHeapQuotaBytes};
+        sol::state m_lua{
+            sol::default_at_panic, Detail::LuaHeapAllocator::Reallocate,
+            &m_heap_allocator};
         World* m_world = nullptr;
         ScriptServices m_services;
         std::filesystem::path m_asset_root;

@@ -33,10 +33,11 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 2. Mature editor workflows
 
-- Add undo/redo, keyboard shortcuts, and clear error/rollback behavior for content and scene operations.
-- Move beyond center-point viewport selection; improve placement with 3D raycast/hit testing.
-- Define and measure requirements for an asset metadata/GUID catalog, import pipeline, and hot reload before implementing.
+- **Complete:** Undo/redo, keyboard shortcuts, and reversible scene-editing operations.
+- **Complete:** 2D/3D viewport selection and ray-based placement, with GUI-independent coordinate/hit-test regressions.
+- **Complete (initial slice):** A path-based asset catalog, deterministic scanning, and import validation. GUID migration, import settings, and hot reload are separate scope.
 - Completed: Vulkan Editor integration tests cover save/discard/cancel decisions for New/Load Scene and restore the edit-scene snapshot, dirty state, and 2D/3D scene mode across Play/Stop. Real GUI mouse/keyboard automation still requires manual verification.
+- **Complete:** Editor Scene `1x (Off)`, `2x`, `4x`, and `8x (Max)` MSAA; GPU support is checked, Scene color resolves to the swapchain, and the UI overlay renders in a single-sample pass.
 - Expand remaining regression/automation coverage for DPI/resize, GPU resource ownership, and scene save/load error paths.
 
 ### 3. 2D rendering and performance
@@ -45,6 +46,8 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - Measure frame interpolation, visibility/culling, and bottlenecks in high-entity-count strategy scenes.
 
 ### 4. Prepare Lua scripting for game development
+
+This work is split into two phases. **Phase 1 is complete**: the lifecycle and allowlisted subsystem bindings were validated with LuaJIT and Lua 5.4.
 
 - **Completed:** SceneSerializer v5 stores `LuaScriptComponent` asset IDs and enabled state; v1-v4 scenes remain compatible.
 - **Completed:** Separate Lua environments per entity with `on_start(self)`, fixed-step `on_tick(self, dt)`, per-frame `on_update(self, dt)`, and `on_destroy(self)` callbacks.
@@ -56,14 +59,60 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 - **Completed:** Allowlisted Lua modules now expose Core/ECS, Input, Audio, Physics, Assets, and Graphics. Physics is limited to body-state/raycast queries and bounded begin/end contact events; Assets only reads text, Graphics only reports availability, and Editor is not exposed to Lua.
 - **Completed:** Lua `on_collision(self, event)` dispatches 2D/3D contact begin/end events per entity in deterministic order; event-queue overflow is reported as an explicit runtime error.
 - `DeferredCommands` batches structural work outside Registry iteration; commands enqueued during a batch run on the next flush. The current script API calls World operations outside Registry iteration; defer/rollback semantics must be designed as the structural API expands.
-- Remaining: evaluate allocator-based memory quotas. The new module APIs have been tested on both LuaJIT and Lua 5.4 backends; the instruction budget is not a security sandbox.
 
-### 5. ECS persistence and engine/platform scope
+#### Phase 2 — Lua runtime resource limits and error observability (complete)
+
+- Entity scripts use separate environments but share one `lua_State`. The heap quota therefore applies to the whole `ScriptEngine` VM, not individual entities; per-entity quotas are out of scope unless this architecture changes.
+- Measured empty-VM/library baselines were 5,199/12,100 bytes on Lua 5.4 and 12,916/25,012 bytes on LuaJIT. One started script environment used about 52,645–64,754 bytes, and four environments 138,894–139,142 bytes. Based on these measurements, a custom allocator enforces a 64 MiB hard limit per `ScriptEngine` VM. C++/Audio/Assets allocations outside the Lua heap are not included.
+- Allocation/reallocation/free and quota exhaustion are accounted for; load, callback, and hot-reload failures include script asset, entity, and callback context in Editor Output/Inspector. Repeated diagnostics are deduplicated.
+- Tests cover allocator boundaries and growth/shrink/free, load/callback/hot-reload failures, instance isolation, recovery, and cleanup. The 200,000-instruction budget is preserved; neither it nor the heap quota is a security sandbox.
+- **Phase 2 acceptance gate: passed.** Full builds/CTest passed **22/22** on LuaJIT Debug, LuaJIT Release, and Lua 5.4 Debug.
+- Out of scope: expanding Lua APIs, per-entity heap quotas, a native debugger, and a security sandbox for untrusted scripts. Debugger tooling can be considered as a later phase.
+
+## Product phases after Lua Phase 2
+
+The following sequence defines priorities after Lua Phase 2 passed its acceptance gate. These are planned goals, not implemented features.
+
+### 1. Windows game export
+
+- Export a portable Windows game build from the Editor after validating project settings, the startup scene, and required assets/runtime dependencies.
+- Keep the export pipeline separate from Editor UI; report which project, asset, or setting failed and never leave an incomplete output that looks successful.
+- Verify clean-directory exports, dependency collection, reproducible builds, and launching the exported game independently of the Editor.
+
+**Acceptance gate:** An exported sample project launches from a clean target directory on Windows and loads its startup scene and required assets; malformed project/asset inputs produce actionable errors.
+
+### 2. Linux Engine and Editor support
+
+- Make CMake and dependencies, SDL3 window/event handling, SDL_GPU/Vulkan rendering, file paths, input/audio/physics, and Editor sources build and run on Linux.
+- Validate Linux through WSL. Builds and automated tests must run in WSL; run graphics smoke tests only when WSLg/Vulkan is available and report that limitation explicitly.
+- Protect Windows build/test/export behavior from regressions; avoid hiding platform-specific assumptions in shared code.
+
+**Acceptance gate:** Linux Engine and Editor targets configure/build/test in WSL, and sample runtime/Editor startup are verified. If WSL graphics support is unavailable, GPU validation is recorded as skipped, not passed.
+
+### 3. Linux game export
+
+- Extend the shared export pipeline to package a Linux executable, required runtime dependencies, and project assets.
+- Verify file permissions, case-sensitive paths, clean output directories, and launch instructions.
+
+**Acceptance gate:** A Linux export runs in WSL and loads its startup scene/assets; Windows export regression tests also pass.
+
+### 4. Editor start screen and interface redesign
+
+- Start in a project hub rather than loading a scene; do not load a game scene until a project is opened. Provide project creation, importing an existing project, naming, editing, sorting, favoriting, search/scanning, and removal from the list. Removing a project from the list must not delete project files by default.
+- Opening a project transitions to the workspace; the window title must show the project and open scene. Use `Stratium Engine` when no project is open and `Stratium Engine — <project> — <scene>` when one is open; do not include `Editor`.
+- Take discoverability and workflow cues from Unreal, Unity, and Godot without copying their branding or UI; reduce clutter and clarify the relationship between hierarchy, Inspector, and viewport.
+- Offer only two built-in themes: `Stratium Dark` and `Stratium Light`; remove device theme. Persist UI scaling and preserve readability across DPI and window-size changes.
+- Use Inter for general UI, JetBrains Mono for console/code areas, and Lucide Icons font for icons. Verify font source, license, and glyph coverage; if the icon-font distribution is uncertain, choose a vetted and maintainable packaging method.
+- Keep the Alpha UI English-only; do not add a language selector/localization setting in this phase. Adopt `snake_case` as the Engine and Editor naming standard, inventory existing symbols, and migrate incrementally. Use compatibility aliases/deprecation for public APIs where needed and versioned migration for persisted data.
+
+**Acceptance gate:** First launch opens the project hub without loading a scene; project operations are safe and persistent; themes, UI scaling, and window title behave correctly; fonts remain readable at DPI scales; no non-English language selector is exposed.
+
+### Ongoing ECS persistence and engine/platform scope
 
 - Define an explicit reflection/metadata and scene-serialization contract for custom ECS components.
 - Mature module APIs, lifecycle rules, and examples.
 - Maintain Debug/Release configurations and automated tests.
-- Plan non-Windows support as a separate compatibility and validation phase.
+- Validate Linux support through the Engine/Editor/export gates above; keep macOS out of Alpha and plan it for the Beta release.
 - Improve memory, loading, and rendering bottlenecks based on measurements.
 
 ## Alpha editor and content goals
@@ -85,7 +134,7 @@ These goals were added to the alpha scope after the current GLB/PBR and editor-w
 - Breakpoint/debugger integration and script runtime memory measurement/quotas.
 - A more complete asset import/build pipeline and project format.
 - Systems and rendering performance at high entity counts for strategy games.
-- Linux and macOS support; research Vulkan/MoltenVK for the macOS graphics path.
+- Plan macOS support for Beta; evaluate its graphics path and Vulkan/MoltenVK compatibility in that phase.
 - Mobile support if requirements and use cases justify it.
 
 Consoles, Web, DirectX, and Metal are outside the current target scope. Jolt will be used for 3D physics and Box2D for 2D; writing custom physics engines is not planned. Having both 2D and 3D pipelines does not imply feature parity or equal production maturity.
