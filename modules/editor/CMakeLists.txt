@@ -3,8 +3,10 @@ add_library(StratiumEngine.Editor.UI STATIC
     src/EditorAssetCatalog.cpp
     src/EditorConfig.cpp
     src/EditorFontValidation.cpp
+    src/EditorTheme.cpp
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
+    src/ProjectLibrary.cpp
     src/GltfImport.cpp
     src/ObjAssetParser.cpp
     src/ObjImport.cpp
@@ -28,7 +30,6 @@ target_link_libraries(StratiumEngine.Editor.UI
     PRIVATE StratiumDearImGui nlohmann_json::nlohmann_json
             tomlplusplus::tomlplusplus
 )
-
 set(STRATIUM_EDITOR_ICON_ICO_PATH
     "${PROJECT_SOURCE_DIR}/resources/StratiumIcon.ico"
 )
@@ -53,6 +54,9 @@ add_executable(StratiumEngine.Editor
     app/EditorApp.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/StratiumEditor.rc"
 )
+target_include_directories(StratiumEngine.Editor PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
 set_property(TARGET StratiumEngine.Editor APPEND PROPERTY LINK_DEPENDS
     "${STRATIUM_EDITOR_ICON_PNG_PATH}"
 )
@@ -67,6 +71,17 @@ add_custom_command(TARGET StratiumEngine.Editor POST_BUILD
         "$<TARGET_FILE_DIR:StratiumEngine.Editor>"
     VERBATIM
 )
+foreach(editor_font IN ITEMS
+        Inter-Regular.ttf
+        JetBrainsMono-Regular.ttf
+        Lucide.ttf)
+    add_custom_command(TARGET StratiumEngine.Editor POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PROJECT_SOURCE_DIR}/resources/fonts/${editor_font}"
+            "$<TARGET_FILE_DIR:StratiumEngine.Editor>/${editor_font}"
+        VERBATIM
+    )
+endforeach()
 if(TARGET StratiumEngine.LuaJIT)
     get_target_property(_stratium_lua_runtime_dll
         StratiumEngine.LuaJIT IMPORTED_LOCATION)
@@ -171,6 +186,35 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Config.Tests
         COMMAND StratiumEngine.Editor.Config.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.ProjectLibrary.Tests
+        tests/ProjectLibraryTests.cpp
+        src/ProjectLibrary.cpp
+        src/EditorConfig.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.ProjectLibrary.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.ProjectLibrary.Tests PRIVATE cxx_std_20)
+    target_link_libraries(
+        StratiumEngine.Editor.ProjectLibrary.Tests PRIVATE
+        Stratium::Core nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus)
+    add_test(
+        NAME StratiumEngine.Editor.ProjectLibrary.Tests
+        COMMAND StratiumEngine.Editor.ProjectLibrary.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Startup.Tests
+        tests/EditorStartupTests.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Startup.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Startup.Tests PRIVATE cxx_std_20)
+    add_test(
+        NAME StratiumEngine.Editor.Startup.Tests
+        COMMAND StratiumEngine.Editor.Startup.Tests
     )
 
     add_executable(StratiumEngine.Editor.Font.Tests

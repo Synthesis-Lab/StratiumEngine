@@ -4,15 +4,15 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 
 ## Mevcut editör işlevleri
 
-- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua ve Output panelleri; sRGB tabanlı merkezi renk paletiyle koyu/açık/cihaz teması seçimi ve panel düzeni kullanıcı tercihleri dizinine yazılır. Cihaz teması değişikliği çalışırken izlenir.
+- Editor acilisinda sahne yuklemeden proje merkezi gosterilir. Surumlu kullanici kutuphanesi; proje olusturma, dogrulanmis import, gorunen ad duzenleme, favori, siralama, arama, secilen klasorde sinirli tarama ve dosyalari silmeden listeden kaldirma saglar.
 - ECS entity oluşturma/silme/seçme, isim, parent, Transform ve desteklenen mesh render bileşenlerinin düzenlenmesi.
 - `Edit` menüsü, toolbar, `Ctrl+Z` ve `Ctrl+Y` ile scene undo/redo; Inspector alanı ve gizmo sürüklemeleri tek işlemde birleştirilir. History yeni/açılan sahnede sıfırlanır; Physics body veya serileştirilemeyen özel ECS component içeren sahnelerde devre dışıdır. History en fazla 64 işlem, 64 MiB/snapshot ve 128 MiB toplam saklanan durumla sınırlıdır.
 - Hierarchy üzerinde sağ tık veya `Ctrl+D` ile entity kopyalama; `Delete` ile seçili entity'yi silme. Transform ve desteklenen 2D/3D render bileşenleri kopyalanır; fizik gövdeli entity'ler kayıpsız kopyalama desteklenene kadar reddedilir.
 - Kaydedilmemiş değişikliklerle sahne oluşturma/yükleme seçildiğinde kaydetme, değişiklikleri atma veya iptal seçenekleri sunulur. Simülasyon çalışırken sahne kaydetme/yükleme ve yeni sahne oluşturma engellenir.
-- Content Browser'dan dahili 2D quad ve 3D cube oluşturma; varsayılan `scenes/main.stratium` sahnesi yüklenir, primitive GPU handle'ları yeniden bağlanır. Proje başlangıç sahnesi sürümlü TOML `.stratium/project.toml` içinde tutulur; eski `.stratium/project.ini` dosyaları okunur.
+- Content Browser'dan dahili 2D quad ve 3D cube olusturulur; proje acilinca ayarlanmis baslangic sahnesi yuklenir. Yeni projeler bos `scenes/main.stratium` ile baslar. Proje baslangic sahnesi `.stratium/project.toml` icinde tutulur; legacy `.stratium/project.ini` okunur.
 - Content Browser proje `assets` klasörünü listeler; seçili varlığı veya projeyi `vscode://` protokolüyle harici VS Code'da açar. Gömülü kod editörü yoktur; VS Code ve URL handler sistemde kurulu olmalıdır.
 - Sürümlü `EditorAssetCatalog` `.stratium/asset_catalog.v1` altında JSON metadata ile asset köküne göreli yol ID'lerini, türden türetilen bilgileri, boyutu ve son yazılma zamanını deterministik kaydeder; eski katalog biçimi okunup JSON'a taşınır. `.json` proje dosyaları JSON data olarak tanınır. **Refresh Asset Catalog** eklenen/değiştirilen/silinen dosyaları gösterir; desteklenmeyen dosyalar katalogda kalır. PNG/JPEG/KTX2 çözünürlüğü ile GLB ve OBJ CPU import doğrulaması Asset Inspector'da raporlanır. GUID dönüşümü, import ayarları ve hot reload kapsam dışıdır.
-- `View > Scene Anti-Aliasing` ile Scene için `1x (Off)`, `2x`, `4x` ve `8x (Max)` seçilebilir. Renderer renk ve derinlik formatları için GPU örnek sayısı desteğini kontrol eder; kullanılamayan seçenekler devre dışı kalır. MSAA ve tema tercihleri kullanıcı dizinindeki sürümlü `editor.toml` içinde saklanır; eski `msaa.ini`/`theme.ini` dosyaları okunup TOML'a taşınır. MSAA renk/hedef-depth kaynakları pencere boyutuna göre yenilenir, Scene rengi swapchain'e resolve edilir ve ImGui overlay tek örnekli swapchain pass'inde çizilir.
+- `View > Scene Anti-Aliasing` ile Scene icin `1x`, `2x`, `4x`, `8x` secilir. MSAA, tema ve UI olcegi kullanici dizinindeki `editor.toml` v2 icinde saklanir; legacy `msaa.ini`, `theme.ini` ve schema v1 okunup atomik olarak migrate edilir. GPU desteklemeyen MSAA secenekleri kapatilir.
 - Editör, Engine `AssetManager`'ını proje `assets` köküne bağlar. Mesh kataloğunda kararlı ID'li dahili 2D Quad ve 3D Cube bulunur; sahne açılırken bu ID'ler yeni GPU mesh handle'larına çözülür. Çözümlenemeyen mesh referansları Content Browser ve Scene görünümünde listelenir; yalnızca bu mesh'ler atlanır, çözümlenen varlıklar çizilmeye devam eder.
 - PNG/JPEG/KTX2, GLB, OBJ/MTL, TTF ve Lua dosyaları proje kökündeki `assets/` altında tutulur; asset ID'leri bu sabit köke göre çözülür. Content Browser'da alt klasörlere gezinmek runtime asset root'unu değiştirmez. Motor markalama/ikon görselleri `resources/` altında kalır; diğer proje asset'leri burada bulunmamalıdır.
 - Scene viewport'ta mesh sınırlarına karşı kamera ışını testiyle renderable entity seçilebilir; 3D'de en yakın kesişim, 2D'de en üstte çizilen görünür layer seçilir. `W` taşıma, `E` döndürme, `R` ölçekleme aracını seçer; gizmo sürüklemeleri yalnızca simülasyon duraklatılmışken etkindir. Snap etkinse taşıma, ölçekleme ve yerleştirme adımları tutarlı aralıklara yuvarlanır. Content Browser varlıkları viewport kameradan üretilen ışınla 2D/3D yerleştirme düzlemlerine bırakılır; geçersiz ışın/kesişim reddedilir.
@@ -30,16 +30,14 @@ Stratium erken geliştirme aşamasındadır; 2D ve 3D iş akışları özellik-p
 - Play sırasında script dosyaları izlenir ve değişiklikler frame sınırında hot-reload edilir. İsteğe bağlı `on_save(self)`/`on_reload(self, state)` callback'leri script global state'ini taşır. LuaJIT FFI ve dosya/sistem/debug modülleri kapalıdır; instruction bütçesi kötü niyetli kod için güvenlik sınırı veya bellek kotası değildir.
 - Event/renderer/UI, ayrı editor modülündedir; runtime Dear ImGui'ye bağlanmaz.
 
-## Planlanan sonraki Editor yönü
+## Proje merkezi ve Editor arayüzü
 
-Bu bölüm mevcut davranışı değil, Lua Phase 2, Windows export ve Linux Engine/Editor/export aşamalarından sonra planlanan arayüz değişikliklerini tanımlar.
-
-- Açılışta sahne yerine proje merkezi gösterilecek. Proje merkezi oluşturma, mevcut projeyi içe aktarma, adlandırma/düzenleme, sıralama, favorileme, arama/tarama ve proje dosyalarını silmeden listeden kaldırma akışlarını içerecek.
-- Tema seçimi `Stratium Dark` ve `Stratium Light` ile sınırlandırılacak; mevcut cihaz teması seçeneği kaldırılacak. UI ölçeklendirme kalıcı bir kullanıcı ayarı olacak.
-- Inter genel UI'da, JetBrains Mono konsol/kod alanlarında, Lucide Icons fontu ikonlarda kullanılacak. Font kaynağı/lisansı ve ikon glyph eşlemesi uygulamadan önce doğrulanacak.
-- Alpha sürümünde arayüz dili İngilizce olacak; bu aşamada dil seçici eklenmeyecek.
-- Proje açıkken pencere başlığı `Stratium Engine — <proje> — <sahne>`, proje yokken `Stratium Engine` olacak; `Stratium Engine Editor` başlığı kullanılmayacak.
-- Arayüz; Unreal, Unity ve Godot'tan öğrenilen keşfedilebilirlik örüntülerini kullanacak, ancak Stratium'un kendi sade hiyerarşi/Inspector/viewport düzenini koruyacak. Motor ve Editor'de `snake_case` standardı için mevcut semboller envanterlenip kademeli taşınacak; public API ve kayıtlı adlar uyumluluk alias'ı veya sürümlü migrasyonla korunacak.
+- Proje kütüphanesi kullanici tercihlerindeki `projects.json` dosyasinda; gorunen ad, favori ve son acilis bilgisini proje dosyalarindan ayri tutar. Listeden kaldirma proje klasorunu silmez.
+- Import, surumlu proje ayarlarini ve proje kokunde bulunan baslangic sahnesini dogrular. Tarama yalnizca kullanicinin sectigi klasoru ve dogrudan alt klasorlerini inceler; recursive genel disk taramasi yoktur.
+- Pencere basligi proje yokken `Stratium Engine`, proje acikken `Stratium Engine — <proje> — <sahne>` olur; `Editor` ibaresi kullanilmaz.
+- Yalnizca `Stratium Dark` ve `Stratium Light` temalari vardir; UI olcegi kalici ayardir. Alpha arayuzu Ingilizcedir ve dil secicisi yoktur.
+- Inter UI, JetBrains Mono Lua kod alani ve Lucide icon fontu kullanilir. Resmi upstream TTF dagitimlari ve lisanslari `resources/fonts/` altindadir; CMake uc TTF dosyasini Editor executable yanina kopyalar.
+- Arayuz, Unreal/Unity/Godot benzeri kesfedilebilirlik yaklasimlarindan yararlanir fakat markalama veya arayuz kopyalamaz. Yeni identifier'lar `snake_case`; ilgisiz engine API'leri ve persisted scene/project formatlari topluca degistirilmez.
 
 ## Mevcut runtime bağlantı noktaları
 

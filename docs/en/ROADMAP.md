@@ -71,9 +71,20 @@ This work is split into two phases. **Phase 1 is complete**: the lifecycle and a
 
 ## Product phases after Lua Phase 2
 
-The following sequence defines priorities after Lua Phase 2 passed its acceptance gate. These are planned goals, not implemented features.
+The Editor-first project-hub redesign is implemented. Windows export and Linux support remain subsequent phases and are intentionally not part of that work.
 
-### 1. Windows game export
+### 1. Editor-first project hub and workspace redesign — implemented
+
+- The Editor starts in a project hub without loading a scene. Create/import, display-name editing, favorites, sorting, search, shallow scans of a user-selected folder, and non-destructive list removal are available.
+- The per-user project library is versioned and atomically replaced. Imports validate versioned project settings and the startup scene; scans inspect only the selected directory and immediate child directories.
+- Opening a project loads its configured startup scene and enters the existing Play/Stop-capable workspace. Window titles are `Stratium Engine` or `Stratium Engine — <project> — <scene>`, with no `Editor` suffix.
+- Only `Stratium Dark` and `Stratium Light` are offered. UI scale and theme persist; legacy system-theme settings migrate to Dark. The Alpha UI remains English-only without a language selector.
+- Inter, JetBrains Mono, and the Lucide icon font are distributed beside the Editor with their upstream licenses. New identifiers follow `snake_case`; unrelated engine identifiers and existing APIs/formats were not mass-renamed.
+- Focused automated tests cover project-library operations/validation, preference migration, and startup/title behavior.
+
+**Acceptance gate:** Automated project, preference, and title/startup tests pass. GUI dialog and GPU rendering behavior still requires a manual smoke check.
+
+### 2. Windows game export — planned
 
 - Export a portable Windows game build from the Editor after validating project settings, the startup scene, and required assets/runtime dependencies.
 - Keep the export pipeline separate from Editor UI; report which project, asset, or setting failed and never leave an incomplete output that looks successful.
@@ -81,7 +92,7 @@ The following sequence defines priorities after Lua Phase 2 passed its acceptanc
 
 **Acceptance gate:** An exported sample project launches from a clean target directory on Windows and loads its startup scene and required assets; malformed project/asset inputs produce actionable errors.
 
-### 2. Linux Engine and Editor support
+### 3. Linux Engine and Editor support — planned
 
 - Make CMake and dependencies, SDL3 window/event handling, SDL_GPU/Vulkan rendering, file paths, input/audio/physics, and Editor sources build and run on Linux.
 - Validate Linux through WSL. Builds and automated tests must run in WSL; run graphics smoke tests only when WSLg/Vulkan is available and report that limitation explicitly.
@@ -89,23 +100,12 @@ The following sequence defines priorities after Lua Phase 2 passed its acceptanc
 
 **Acceptance gate:** Linux Engine and Editor targets configure/build/test in WSL, and sample runtime/Editor startup are verified. If WSL graphics support is unavailable, GPU validation is recorded as skipped, not passed.
 
-### 3. Linux game export
+### 4. Linux game export — planned
 
 - Extend the shared export pipeline to package a Linux executable, required runtime dependencies, and project assets.
 - Verify file permissions, case-sensitive paths, clean output directories, and launch instructions.
 
 **Acceptance gate:** A Linux export runs in WSL and loads its startup scene/assets; Windows export regression tests also pass.
-
-### 4. Editor start screen and interface redesign
-
-- Start in a project hub rather than loading a scene; do not load a game scene until a project is opened. Provide project creation, importing an existing project, naming, editing, sorting, favoriting, search/scanning, and removal from the list. Removing a project from the list must not delete project files by default.
-- Opening a project transitions to the workspace; the window title must show the project and open scene. Use `Stratium Engine` when no project is open and `Stratium Engine — <project> — <scene>` when one is open; do not include `Editor`.
-- Take discoverability and workflow cues from Unreal, Unity, and Godot without copying their branding or UI; reduce clutter and clarify the relationship between hierarchy, Inspector, and viewport.
-- Offer only two built-in themes: `Stratium Dark` and `Stratium Light`; remove device theme. Persist UI scaling and preserve readability across DPI and window-size changes.
-- Use Inter for general UI, JetBrains Mono for console/code areas, and Lucide Icons font for icons. Verify font source, license, and glyph coverage; if the icon-font distribution is uncertain, choose a vetted and maintainable packaging method.
-- Keep the Alpha UI English-only; do not add a language selector/localization setting in this phase. Adopt `snake_case` as the Engine and Editor naming standard, inventory existing symbols, and migrate incrementally. Use compatibility aliases/deprecation for public APIs where needed and versioned migration for persisted data.
-
-**Acceptance gate:** First launch opens the project hub without loading a scene; project operations are safe and persistent; themes, UI scaling, and window title behave correctly; fonts remain readable at DPI scales; no non-English language selector is exposed.
 
 ### Ongoing ECS persistence and engine/platform scope
 

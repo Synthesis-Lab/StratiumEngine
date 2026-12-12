@@ -12,8 +12,9 @@ namespace Stratium::Editor::Detail {
     };
 
     struct EditorPreferences {
-        std::string theme = "system";
+        std::string theme = "dark";
         std::uint32_t msaa_sample_count = 1;
+        float ui_scale = 1.0f;
     };
 
     bool LoadProjectSettings(

@@ -80,9 +80,10 @@ namespace {
             "project default startup scene should be set");
         Check(LoadEditorPreferences(directory.Path() / "preferences", preferences, error),
             "missing editor configuration should use defaults");
-        Check(preferences.theme == "system" &&
-                  preferences.msaa_sample_count == 1,
-            "editor defaults should use system theme and 1x MSAA");
+        Check(preferences.theme == "dark" &&
+                  preferences.msaa_sample_count == 1 &&
+                  preferences.ui_scale == 1.0f,
+            "editor defaults should use Stratium Dark, 1x MSAA, and 100% scale");
 
         project.startup_scene = "scenes/campaign start.stratium";
         project.editor_font_asset = "fonts/interface.ttf";
@@ -119,6 +120,7 @@ namespace {
 
         preferences.theme = "light";
         preferences.msaa_sample_count = 4;
+        preferences.ui_scale = 1.25f;
         Check(SaveEditorPreferences(
                   directory.Path() / "preferences", preferences, error),
             "editor preferences should save");
@@ -126,17 +128,20 @@ namespace {
         Check(LoadEditorPreferences(
                   directory.Path() / "preferences", loaded_preferences, error) &&
                   loaded_preferences.theme == "light" &&
-                  loaded_preferences.msaa_sample_count == 4,
+                  loaded_preferences.msaa_sample_count == 4 &&
+                  loaded_preferences.ui_scale == 1.25f,
             "TOML editor preferences should round-trip");
         preferences.theme = "dark";
         preferences.msaa_sample_count = 2;
+        preferences.ui_scale = 0.9f;
         Check(SaveEditorPreferences(
                   directory.Path() / "preferences", preferences, error),
             "existing editor preferences should be atomically replaced");
         Check(LoadEditorPreferences(
                   directory.Path() / "preferences", loaded_preferences, error) &&
                   loaded_preferences.theme == "dark" &&
-                  loaded_preferences.msaa_sample_count == 2,
+                  loaded_preferences.msaa_sample_count == 2 &&
+                  loaded_preferences.ui_scale == 0.9f,
             "replaced editor preferences should contain the latest values");
     }
 
@@ -152,6 +157,10 @@ namespace {
         WriteFile(
             preferences_directory / "msaa.ini",
             "STRATIUM_EDITOR_MSAA 1\nsample_count 2\n");
+        WriteFile(
+            preferences_directory / "editor.toml",
+            "format = \"stratium.editor\"\nversion = 1\n"
+            "theme = \"system\"\nmsaa_sample_count = 4\n");
 
         ProjectSettings project;
         EditorPreferences preferences;
@@ -172,8 +181,16 @@ namespace {
         Check(LoadEditorPreferences(
                   preferences_directory, preferences, error) &&
                   preferences.theme == "dark" &&
-                  preferences.msaa_sample_count == 2,
-            "legacy editor preferences should remain readable");
+                  preferences.msaa_sample_count == 4 &&
+                  preferences.ui_scale == 1.0f,
+            "version 1 system-theme preference should migrate to dark and 100% scale");
+        const auto migrated_editor_contents =
+            ReadFile(preferences_directory / "editor.toml");
+        Check(migrated_editor_contents
+                      .find("version = 2") != std::string::npos &&
+                  migrated_editor_contents
+                      .find("theme = 'dark'") != std::string::npos,
+              "migrated editor preferences should be rewritten as version 2");
         Check(std::filesystem::exists(preferences_directory / "editor.toml"),
             "legacy editor preferences should migrate to TOML");
         Check(std::filesystem::exists(preferences_directory / "theme.ini") &&

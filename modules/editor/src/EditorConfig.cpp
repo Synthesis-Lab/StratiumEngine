@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
@@ -28,6 +29,7 @@ namespace Stratium::Editor::Detail {
         constexpr std::string_view ProjectFormat = "stratium.project";
         constexpr std::string_view EditorFormat = "stratium.editor";
         constexpr std::int64_t CurrentVersion = 1;
+        constexpr std::int64_t current_editor_version = 2;
 
         bool ReadFile(
             const std::filesystem::path& path,
@@ -179,7 +181,17 @@ namespace Stratium::Editor::Detail {
 
         bool IsValidTheme(std::string_view theme)
         {
-            return theme == "system" || theme == "dark" || theme == "light";
+            return theme == "dark" || theme == "light";
+        }
+
+        bool is_valid_legacy_theme(std::string_view theme)
+        {
+            return theme == "system" || IsValidTheme(theme);
+        }
+
+        bool is_valid_ui_scale(float scale)
+        {
+            return std::isfinite(scale) && scale >= 0.75f && scale <= 1.5f;
         }
 
         bool IsValidSampleCount(std::uint32_t sample_count)
@@ -263,12 +275,12 @@ namespace Stratium::Editor::Detail {
                     return false;
                 }
                 file >> std::ws;
-                if (!file.eof() || !IsValidTheme(theme)) {
+                if (!file.eof() || !is_valid_legacy_theme(theme)) {
                     error = "Legacy theme preference has an invalid value: " +
                             theme_path.string();
                     return false;
                 }
-                preferences.theme = std::move(theme);
+                preferences.theme = theme == "light" ? "light" : "dark";
                 found_legacy = true;
             }
 
@@ -416,12 +428,19 @@ namespace Stratium::Editor::Detail {
         }
 
         toml::table document;
-        if (!ParseToml(toml_path, document, error) ||
-            !ValidateHeader(document, EditorFormat, toml_path, error)) {
+        if (!ParseToml(toml_path, document, error)) {
+            return false;
+        }
+        const auto format = document["format"].value<std::string>();
+        const auto version = document["version"].value<std::int64_t>();
+        if (!format || *format != EditorFormat || !version ||
+            (*version != 1 && *version != current_editor_version)) {
+            error = "Editor TOML has an invalid or unsupported format version: " +
+                    toml_path.string();
             return false;
         }
         const auto theme = document["theme"].value<std::string>();
-        if (!theme || !IsValidTheme(*theme)) {
+        if (!theme || !is_valid_legacy_theme(*theme)) {
             error = "Editor TOML has an invalid or missing theme value: " +
                     toml_path.string();
             return false;
@@ -435,9 +454,30 @@ namespace Stratium::Editor::Detail {
                     toml_path.string();
             return false;
         }
-        parsed.theme = *theme;
+        parsed.theme = *theme == "light" ? "light" : "dark";
         parsed.msaa_sample_count =
             static_cast<std::uint32_t>(*sample_count);
+        const auto scale = document["ui_scale"].value<double>();
+        if (*version >= current_editor_version) {
+            if (!scale || !std::isfinite(*scale) ||
+                *scale < 0.75 || *scale > 1.5) {
+                error = "Editor TOML has an invalid or missing UI scale: " +
+                        toml_path.string();
+                return false;
+            }
+            parsed.ui_scale = static_cast<float>(*scale);
+        } else {
+            parsed.ui_scale = scale && std::isfinite(*scale) &&
+                                      *scale >= 0.75 && *scale <= 1.5
+                                  ? static_cast<float>(*scale)
+                                  : 1.0f;
+        }
+        if (*version == 1 || *theme == "system") {
+            if (!SaveEditorPreferences(
+                    preferences_directory, parsed, error)) {
+                return false;
+            }
+        }
         preferences = std::move(parsed);
         error.clear();
         return true;
@@ -452,6 +492,10 @@ namespace Stratium::Editor::Detail {
             error = "Editor theme preference is invalid.";
             return false;
         }
+        if (!is_valid_ui_scale(preferences.ui_scale)) {
+            error = "Editor UI scale preference is invalid.";
+            return false;
+        }
         if (!IsValidSampleCount(preferences.msaa_sample_count)) {
             error = "Editor MSAA sample count is invalid.";
             return false;
@@ -459,9 +503,10 @@ namespace Stratium::Editor::Detail {
         const auto path = preferences_directory / "editor.toml";
         const toml::table document{
             {"format", std::string{EditorFormat}},
-            {"version", CurrentVersion},
+            {"version", current_editor_version},
             {"theme", preferences.theme},
-            {"msaa_sample_count", preferences.msaa_sample_count}
+            {"msaa_sample_count", preferences.msaa_sample_count},
+            {"ui_scale", preferences.ui_scale}
         };
         std::ostringstream stream;
         stream << document;

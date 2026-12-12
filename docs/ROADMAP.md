@@ -69,43 +69,37 @@ Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allow
 - **Phase 2 kabul kapısı geçti:** LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest matrislerinin her biri **22/22** geçti.
 - Kapsam dışı: Lua API yüzeyini genişletmek, per-entity heap kotası, native debugger ve güvenilmeyen Lua için güvenlik sandbox'ı. Debugger ayrı bir sonraki faz olarak değerlendirilebilir.
 
-## Lua Phase 2 sonrasındaki ürün aşamaları
+## Lua Phase 2 sonrasi urun asamalari
 
-Aşağıdaki sıra, Lua Phase 2 kabul kapısı geçtikten sonraki hedefleri tanımlar. Bunlar planlanmıştır; henüz uygulanmış özellikler değildir.
+Editor-first proje merkezi ve calisma alani yenilemesi tamamlandi. Windows export ve Linux destegi bu calismanin kapsami disindadir ve sonraki asamalardir.
 
-### 1. Windows için oyun export'u
+### 1. Editor-first proje merkezi ve calisma alani yenilemesi — tamamlandi
 
-- Editor'dan proje yapılandırması, başlangıç sahnesi ve gerekli asset/runtime bağımlılıklarını doğrulayarak taşınabilir bir Windows oyun çıktısı üret.
-- Export pipeline'ını Editor UI'dan ayrıştır; hata durumunda hangi proje/asset/ayarın sorun çıkardığını bildir ve eksik ya da bozuk çıktıyı başarılı gibi bırakma.
-- Temiz bir dizine export, bağımlılık toplama, tekrar üretilebilir build ve export edilen oyunun Editor'dan bağımsız açılışını doğrula.
+- Editor sahne yuklemeden proje merkezinde acilir. Proje olusturma/ice aktarma, gorunen adi duzenleme, favori, siralama, arama, secilen klasorde sinirli tarama ve dosyalari silmeden listeden kaldirma bulunur.
+- Kullanici dizinindeki proje kutuphanesi surumludur ve atomik yazilir. Import proje ayarlarini ve baslangic sahnesini dogrular; tarama yalnizca secilen klasor ve dogrudan alt klasorlerini inceler.
+- Proje acilinca ayarli baslangic sahnesi yuklenir ve mevcut Play/Stop calisma alanina gecilir. Pencere basligi `Stratium Engine` veya `Stratium Engine — <proje> — <sahne>` bicimindedir; `Editor` icermez.
+- Yalnizca `Stratium Dark` ve `Stratium Light` sunulur. Tema ve UI olcegi saklanir; eski sistem temasi tercihi Dark'a tasinir. Alpha arayuzu Ingilizcedir ve dil secicisi yoktur.
+- Inter, JetBrains Mono ve Lucide icon fontu, upstream lisanslariyla Editor executable'inin yanina dagitilir. Yeni identifier'lar `snake_case` kullanir; ilgisiz engine kodu ve mevcut API/kayit bicimleri topluca degistirilmemistir.
+- Proje kutuphanesi, ayar migration'i ve acilis/baslik davranisi icin odakli otomatik testler eklendi.
 
-**Kabul kapısı:** Windows'ta export edilen örnek proje temiz bir hedef dizinde başlar, başlangıç sahnesini ve gerekli asset'leri yükler; bozuk proje/asset girdileri açık hata verir.
+**Kabul kapisi:** Proje, tercih ve baslik/acilis testleri gecer. GUI klasor secici ve GPU cizimi manuel smoke test gerektirir.
 
-### 2. Linux Engine ve Editor desteği
+### 2. Windows icin oyun export'u — planlandi
 
-- CMake ve bağımlılıkları, SDL3 pencere/olay akışını, SDL_GPU/Vulkan renderer'ını, dosya yollarını, input/audio/physics ve Editor kaynaklarını Linux'ta derlenip çalışacak hale getir.
-- Linux doğrulamasını WSL üzerinden yap. Otomatik testler ve build WSL'de çalışmalı; grafik smoke testleri yalnızca WSLg/Vulkan ortamı uygunsa çalıştırılmalı ve bu kısıt açıkça raporlanmalı.
-- Windows build/test/export davranışını regresyona karşı koru; platforma özel farkları ortak kodda gizli varsayımlara dönüştürme.
+- Editor'dan proje yapilandirmasi, baslangic sahnesi ve gerekli asset/runtime bagimliliklarini dogrulayarak tasinabilir bir Windows oyun ciktisi uret.
+- Export pipeline'ini Editor UI'dan ayristir; hata durumunda hangi proje/asset/ayar sorun cikardi raporla ve eksik ciktiyi basarili gibi birakma.
+- Temiz dizine export, bagimlilik toplama, tekrar uretilebilir build ve Editor'dan bagimsiz acilisi dogrula.
 
-**Kabul kapısı:** Engine ve Editor Linux hedefleri WSL'de configure/build/test edilir; örnek runtime ve Editor açılışı doğrulanır. WSL grafik desteği yoksa GPU doğrulaması atlandı olarak kaydedilir, başarılı sayılmaz.
+### 3. Linux Engine ve Editor destegi — planlandi
 
-### 3. Linux için oyun export'u
+- CMake, SDL3/SDL_GPU/Vulkan, dosya yollari ve Engine/Editor bagimliliklarini Linux'ta calisir hale getir.
+- Build/test dogrulamasini WSL'de yap; GPU smoke testini yalnizca WSLg/Vulkan uygunsa calistir ve kisitlari raporla.
+- Windows davranisini regresyona karsi koru.
 
-- Ortak export pipeline'ına Linux executable, gerekli runtime bağımlılıkları ve proje asset'lerinin paketlenmesini ekle.
-- Dosya izinleri, büyük/küçük harfe duyarlı yollar, temiz hedef dizin ve çalıştırma yönergelerini doğrula.
+### 4. Linux icin oyun export'u — planlandi
 
-**Kabul kapısı:** Linux export çıktısı WSL'de çalışır, başlangıç sahnesini ve varlıklarını yükler; Windows export regresyon testleri de geçer.
-
-### 4. Editor başlangıç ekranı ve arayüz yenilemesi
-
-- Editor açılışında sahne yerine proje merkezi göster; proje açılana kadar oyun sahnesi yükleme. Proje merkezinden oluşturma, mevcut projeyi içe aktarma, adlandırma, düzenleme, sıralama, favorileme, arama/tarama ve listeden kaldırma akışlarını sağla. Listeden kaldırma varsayılan olarak proje dosyalarını silmemelidir.
-- Proje açılınca çalışma alanına geç; pencere başlığı proje ve açık sahneyi göstermeli. Proje yokken başlık `Stratium Engine`, proje açıkken `Stratium Engine — <proje> — <sahne>` biçiminde olmalı; `Editor` ibaresi kullanılmamalı.
-- Unreal, Unity ve Godot'un keşfedilebilirlik ve iş akışı örüntülerinden yararlan; markalama veya arayüzlerini kopyalamadan mevcut karmaşayı azaltan, hiyerarşi/Inspector/viewport ilişkisi net bir düzen kur.
-- Yalnızca iki yerleşik tema sun: `Stratium Dark` ve `Stratium Light`; cihaz temasını kaldır. UI ölçeklendirme tercihi kalıcı olmalı ve DPI/yeniden boyutlandırmada okunabilirliği korumalı.
-- Genel UI için Inter, konsol/kod alanları için JetBrains Mono, ikonlar için Lucide Icons fontunu kullan. Font kaynağı, lisans ve glyph kapsamını doğrula; ikon fontu tedarikinde belirsizlik varsa onaylı ve sürdürülebilir bir paketleme yöntemi seç.
-- Alpha boyunca dil İngilizce olarak sabit kalır; dil seçimi/yerelleştirme ayarı bu faza eklenmez. Motor ve Editor isimlendirme standardı `snake_case` olur; mevcut semboller envanterlenip kademeli taşınır. Public API için gerekirse uyumluluk alias/deprecation, kayıtlı veriler için sürümlü migrasyon kullanılır.
-
-**Kabul kapısı:** İlk açılış proje merkezine gelir ve sahne yüklemez; proje işlemleri güvenli ve kalıcıdır; tema, UI ölçeği ve pencere başlığı doğru çalışır; fontlar DPI'da okunaklıdır; İngilizce dışı dil seçimi görünmez.
+- Ortak export pipeline'ina Linux executable, runtime bagimliliklari ve asset paketlemesini ekle.
+- Dosya izinleri, case-sensitive yollar, temiz hedef dizin ve WSL'de acilisi dogrula.
 
 ### Sürekli ECS kalıcılığı ve motor/platform kapsamı
 

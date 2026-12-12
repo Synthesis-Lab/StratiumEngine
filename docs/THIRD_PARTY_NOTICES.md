@@ -44,3 +44,17 @@ for JPEG decoding. SDL_image is distributed under the zlib license:
 https://github.com/libsdl-org/SDL_image/blob/release-3.2.4/LICENSE.txt.
 The bundled stb_image v2.30 component is public domain:
 https://github.com/nothings/stb/blob/master/stb_image.h.
+
+## Editor fonts
+
+The Editor bundles the official Inter variable TTF from the Google Fonts
+`ofl/inter` distribution and JetBrains Mono Regular from the official
+JetBrainsMono repository. Both are distributed under the SIL Open Font
+License; copies of the applicable upstream license files are in
+`resources/fonts/`.
+
+The Lucide icon TTF is from the official `lucide-static` 0.323.0 package
+published by the Lucide project. Lucide is distributed under the ISC License;
+the package license also includes the MIT attribution for icons derived from
+Feather. The full notice is included as `resources/fonts/Lucide-ISC.txt`.
+CMake copies the three font files beside the Editor executable at build time.

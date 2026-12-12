@@ -4,15 +4,19 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 
 ## Current editor features
 
-- Dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; a centralized sRGB palette, dark/light/device theme preference, and panel layout are stored in the user preferences directory. Device theme changes are tracked while the editor runs.
+- The project hub is the first screen; it does not load a scene. Its versioned per-user project library supports creation, validated import, display-name editing, favorites, name/recent/favorites-first sorting, search, shallow scans of a user-selected folder, and non-destructive removal.
+- Project creation writes `.stratium/project.toml` and a valid empty startup scene. Imports require readable versioned project settings and an existing project-contained startup scene. Folder scanning checks only the selected directory and its direct child directories.
+- The workspace retains dockable Hierarchy, Inspector, Scene, Content Browser, Lua, and Output panels; its default dock layout gives the Scene more room and keeps editing controls close to the viewport.
+- Only `Stratium Dark` and `Stratium Light` are offered. Theme and UI scale persist in versioned per-user `editor.toml`; legacy device/system-theme values migrate to Dark. The Alpha UI is English-only and has no language selector.
 - Create/delete/select ECS entities; edit names, parents, Transforms, and supported mesh-render components.
 - Scene undo/redo is available from the `Edit` menu, toolbar, `Ctrl+Z`, and `Ctrl+Y`; Inspector edits and gizmo drags are grouped into single actions. History resets on new/load, is disabled for scenes with Physics bodies or non-serializable custom ECS components, and is bounded to 64 actions, 64 MiB per snapshot, and 128 MiB of stored history.
 - Duplicate entities from the Hierarchy context menu or with `Ctrl+D`; press `Delete` to remove the selection. Transforms and supported 2D/3D render components are copied; entities with Physics bodies are rejected until safe Physics duplication is supported.
 - When creating or loading a scene with unsaved edits, choose to save, discard, or cancel. Saving/loading and creating scenes are disabled while simulation is running.
-- Create built-in 2D quads and 3D cubes from the Content Browser; the default `scenes/main.stratium` scene is loaded and primitive GPU handles are re-bound. The project startup scene is stored in versioned TOML at `.stratium/project.toml`; legacy `.stratium/project.ini` files remain readable.
+- Create built-in 2D quads and 3D cubes from the Content Browser; opening a project loads its configured startup scene and primitive GPU handles are re-bound. New projects start with an empty `scenes/main.stratium`. The project startup scene is stored in versioned TOML at `.stratium/project.toml`; legacy `.stratium/project.ini` files remain readable.
 - The Content Browser lists the project `assets` folder and opens the selected asset or project in external VS Code through the `vscode://` protocol. There is no embedded code editor; VS Code and its URL handler must be installed.
 - The versioned `EditorAssetCatalog` at `.stratium/asset_catalog.v1` stores JSON metadata with asset-root-relative IDs, size, and last-write time; legacy catalog files are read and migrated to JSON. Project `.json` files are recognized as JSON data. **Refresh Asset Catalog** reports added, modified, and removed files; unsupported files remain cataloged. The Asset Inspector reports PNG/JPEG/KTX2 dimensions and CPU-side GLB/OBJ import validation. GUID migration, import settings, and hot reload are out of scope.
-- Select `View > Scene Anti-Aliasing` to choose `1x (Off)`, `2x`, `4x`, or `8x (Max)` for the Scene. The Renderer checks GPU support for both color and depth formats and disables unsupported options. MSAA and theme preferences are stored in versioned `editor.toml` under the user preferences directory; legacy `msaa.ini` and `theme.ini` files are read and migrated to TOML. MSAA color/depth targets are recreated on window-size changes, Scene color resolves to the swapchain, and the ImGui overlay renders in a single-sample swapchain pass.
+- Select `View > Scene Anti-Aliasing` to choose `1x (Off)`, `2x`, `4x`, or `8x (Max)` for the Scene. The Renderer checks GPU support for both color and depth formats and disables unsupported options. MSAA, theme, and UI scale are stored in version 2 `editor.toml` under the user preferences directory; legacy `msaa.ini`, `theme.ini`, and version 1 `editor.toml` files remain readable and migrate atomically. MSAA color/depth targets are recreated on window-size changes, Scene color resolves to the swapchain, and the ImGui overlay renders in a single-sample swapchain pass.
+- Inter is the default UI font, JetBrains Mono is used in the Lua code editor, and the Lucide icon font supplies hub action icons. The official font distributions and their licenses are included under `resources/fonts/`; CMake deploys the three TTF files beside the Editor executable.
 - The editor initializes the Engine `AssetManager` with the project `assets` root. The mesh catalog contains stable IDs for the built-in 2D Quad and 3D Cube, which are resolved to fresh GPU mesh handles after scene load. Unresolved mesh references are listed in the Content Browser and Scene view; only those meshes are skipped while resolved assets continue rendering.
 - PNG/JPEG/KTX2, GLB, OBJ/MTL, TTF, and Lua files live under the project-root `assets/` directory, and asset IDs resolve against that fixed root. Navigating into Content Browser subdirectories does not change the runtime asset root. Engine branding/icon images remain under `resources/`; other project assets should not be stored there.
 - Scene viewport picking uses camera rays against mesh bounds; 3D selects the nearest hit, while 2D selects the visible sprite on the highest drawn layer. `W` selects Move, `E` Rotate, and `R` Scale; gizmo drags are enabled only while simulation is paused. When enabled, snap uses consistent steps for movement, scaling, and placement. Content Browser assets use viewport camera rays to intersect 2D/3D placement planes; invalid rays or intersections are rejected.
@@ -30,16 +34,14 @@ Stratium is in early development; the 2D and 3D workflows are not at feature par
 - Script files are watched during Play and hot-reloaded at frame boundaries. Optional `on_save(self)`/`on_reload(self, state)` callbacks migrate script-global state. LuaJIT FFI and file/system/debug modules remain unavailable; the instruction budget is not a security boundary or memory quota.
 - Event, renderer, and UI integration live in a separate editor module; the runtime does not depend on Dear ImGui.
 
-## Planned Editor direction
+## Project hub and window behavior
 
-This section describes planned interface work after Lua Phase 2, Windows export, and Linux Engine/Editor/export support; it does not describe current behavior.
-
-- Show a project hub instead of a scene at startup. The hub will support creating and importing projects, naming/editing, sorting, favoriting, search/scanning, and removing projects from the list without deleting their files.
-- Limit theme selection to `Stratium Dark` and `Stratium Light`; remove the current device-theme option. UI scaling will be a persistent user preference.
-- Use Inter for general UI, JetBrains Mono for console/code areas, and Lucide Icons font for icons. Verify font sources/licenses and icon glyph mappings before implementation.
-- Keep the Alpha interface in English; do not add a language selector in this phase.
-- When a project is open, the title will be `Stratium Engine — <project> — <scene>`; with no project it will be `Stratium Engine`. Do not use the `Stratium Engine Editor` title.
-- Apply discoverability patterns learned from Unreal, Unity, and Godot while maintaining Stratium's own uncluttered hierarchy/Inspector/viewport layout. Inventory and incrementally migrate Engine/Editor identifiers to the `snake_case` standard; preserve public APIs and persisted names with compatibility aliases or versioned migrations.
+- The first launch displays the project hub and does not initialize a project scene. Creating or importing a project transitions into the existing editor workspace and loads the configured startup scene.
+- The project library file is `projects.json` under SDL's per-user preferences directory. It records display names, favorites, and recent-use timestamps separately from project files; removing an entry never deletes its project directory.
+- Import validation rejects malformed/unsupported project settings and missing or out-of-project startup scenes. Folder scans are non-recursive and inspect only the user-selected directory and its immediate child directories.
+- The window title is exactly `Stratium Engine` with no project, or `Stratium Engine — <project> — <scene>` while a project is open; it never includes `Editor`.
+- The default workspace layout emphasizes the Scene view while keeping Hierarchy, Inspector, Content Browser, Lua, and Output discoverable. The hub/workspace uses workflow cues from established editors without their branding or copied UI.
+- New identifiers use `snake_case`; existing engine APIs and persisted scene/project formats remain compatible. The project configuration reader preserves legacy `.ini` support, and editor preferences migrate from schema v1/system theme to schema v2/Dark.
 
 ## Runtime integration points
 
@@ -57,7 +59,7 @@ Physics bodies require root Transforms. Deserialization validates input and buil
 
 ## Limitations and next gates
 
-1. The palette currently uses fixed sRGB tokens and built-in dark/light/system themes; user-defined palettes and theme customization are not available.
+1. The palette currently uses fixed sRGB tokens and the two built-in Stratium themes; user-defined palettes and theme customization are not available.
 2. Add plane constraints to gizmos and GUI automation for viewport interactions.
 3. Add glTF material textures, normal/roughness/metallic channels, skinning, and animation to the Renderer/import pipeline.
 4. Define a suitable reflection/metadata contract for custom ECS components; the current serializer rejects these component pools.

@@ -154,4 +154,6 @@ namespace Stratium::Editor::Detail {
         return light ? LightEditorPalette : DarkEditorPalette;
     }
 
+    void apply_editor_theme(bool light);
+
 } // namespace Stratium::Editor::Detail

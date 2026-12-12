@@ -48,7 +48,11 @@ namespace Stratium::Editor {
             Light
         };
 
-        Editor(Engine& engine, std::filesystem::path preferences_directory);
+        Editor(
+            Engine& engine, std::filesystem::path preferences_directory,
+            std::filesystem::path project_root = {},
+            std::string project_display_name = {},
+            ImFont* mono_editor_font = nullptr);
         ~Editor();
 
         bool Initialize();
@@ -65,6 +69,9 @@ namespace Stratium::Editor {
         Graphics::FrameResult BeginSceneFrame(
             const std::function<bool(SDL_GPUCommandBuffer*)>& pre_render_callback);
         const std::string& GetLastError() const noexcept;
+        const std::string& get_project_display_name() const noexcept;
+        const std::filesystem::path& get_project_root() const noexcept;
+        std::string_view get_scene_path() const noexcept;
 
     private:
         friend struct Detail::EditorIntegrationTestAccess;
@@ -79,7 +86,8 @@ namespace Stratium::Editor {
         void DrawLuaConsole();
         void DrawOutput();
         void SetTheme(ThemePreference preference);
-        void RefreshSystemTheme();
+        void initialize_theme();
+        bool save_ui_scale_preference(float scale, std::string& error);
         bool InitializeScriptEngine();
         void ReportLuaScriptErrors();
         bool StartPlaySession();
@@ -169,6 +177,7 @@ namespace Stratium::Editor {
         std::filesystem::path m_asset_directory;
         std::filesystem::path m_selected_asset_path;
         std::string m_audio_preview_path;
+        std::string m_project_display_name;
         std::string m_editor_font_asset;
         std::vector<std::byte> m_custom_editor_font_data;
         std::string m_last_reported_script_error;
@@ -247,10 +256,12 @@ namespace Stratium::Editor {
         glm::vec2 m_transform_drag_start_mouse{0.0f};
         float m_transform_gizmo_world_length = 1.5f;
         float m_transform_drag_screen_length = 1.0f;
+        float m_ui_scale = 1.0f;
         Graphics::MeshHandle m_builtin_2d_quad;
         Graphics::MeshHandle m_builtin_3d_cube;
         ImFont* m_default_editor_font = nullptr;
         ImFont* m_custom_editor_font = nullptr;
+        ImFont* m_mono_editor_font = nullptr;
         SceneMode m_scene_mode = SceneMode::TwoD;
 
         void ResolveBuiltInMeshes();

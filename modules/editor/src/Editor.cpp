@@ -259,114 +259,21 @@ namespace Stratium::Editor {
             return vertices;
         }
 
-        void ApplyTheme(bool light)
-        {
-            auto& style = ImGui::GetStyle();
-            if (light) {
-                ImGui::StyleColorsLight();
-            } else {
-                ImGui::StyleColorsDark();
-            }
-            style.WindowRounding = 7.0f;
-            style.ChildRounding = 5.0f;
-            style.FrameRounding = 4.0f;
-            style.PopupRounding = 5.0f;
-            style.ScrollbarRounding = 6.0f;
-            style.GrabRounding = 4.0f;
-            style.WindowPadding = {10.0f, 9.0f};
-            style.FramePadding = {8.0f, 5.0f};
-            style.ItemSpacing = {8.0f, 6.0f};
-            style.WindowBorderSize = 1.0f;
-            style.FrameBorderSize = 0.0f;
-            style.PopupBorderSize = 1.0f;
-            style.DockingSeparatorSize = 2.0f;
-
-            const auto& palette = Detail::GetEditorPalette(light);
-            auto set_color = [&](ImGuiCol index, Detail::SrgbColor color) {
-                style.Colors[index] = ToImGuiColor(color);
-            };
-            set_color(ImGuiCol_Text, palette.text);
-            set_color(ImGuiCol_TextDisabled, palette.text_disabled);
-            set_color(ImGuiCol_WindowBg, palette.window_background);
-            set_color(ImGuiCol_ChildBg, palette.panel_background);
-            set_color(ImGuiCol_PopupBg, palette.popup_background);
-            set_color(ImGuiCol_Border, palette.border);
-            set_color(ImGuiCol_BorderShadow, {0, 0, 0, 0});
-            set_color(ImGuiCol_FrameBg, palette.frame);
-            set_color(ImGuiCol_FrameBgHovered, palette.frame_hovered);
-            set_color(ImGuiCol_FrameBgActive, palette.frame_active);
-            set_color(ImGuiCol_TitleBg, palette.title_bar);
-            set_color(ImGuiCol_TitleBgActive, palette.title_bar_active);
-            set_color(ImGuiCol_TitleBgCollapsed, palette.title_bar);
-            set_color(ImGuiCol_MenuBarBg, palette.menu_bar);
-            set_color(ImGuiCol_ScrollbarBg, palette.scrollbar_background);
-            set_color(ImGuiCol_ScrollbarGrab, palette.scrollbar_grab);
-            set_color(
-                ImGuiCol_ScrollbarGrabHovered, palette.scrollbar_grab_hovered);
-            set_color(
-                ImGuiCol_ScrollbarGrabActive, palette.scrollbar_grab_active);
-            set_color(ImGuiCol_CheckMark, palette.accent);
-            set_color(ImGuiCol_SliderGrab, palette.accent);
-            set_color(ImGuiCol_SliderGrabActive, palette.accent_active);
-            set_color(ImGuiCol_Button, palette.button);
-            set_color(ImGuiCol_ButtonHovered, palette.button_hovered);
-            set_color(ImGuiCol_ButtonActive, palette.button_active);
-            set_color(ImGuiCol_Header, palette.header);
-            set_color(ImGuiCol_HeaderHovered, palette.header_hovered);
-            set_color(ImGuiCol_HeaderActive, palette.header_active);
-            set_color(ImGuiCol_Separator, palette.separator);
-            set_color(ImGuiCol_SeparatorHovered, palette.separator_hovered);
-            set_color(ImGuiCol_SeparatorActive, palette.separator_active);
-            set_color(ImGuiCol_ResizeGrip, palette.header);
-            set_color(ImGuiCol_ResizeGripHovered, palette.accent_hovered);
-            set_color(ImGuiCol_ResizeGripActive, palette.accent_active);
-            set_color(ImGuiCol_InputTextCursor, palette.accent);
-            set_color(ImGuiCol_Tab, palette.tab);
-            set_color(ImGuiCol_TabHovered, palette.tab_hovered);
-            set_color(ImGuiCol_TabSelected, palette.tab_active);
-            set_color(ImGuiCol_TabSelectedOverline, palette.accent);
-            set_color(ImGuiCol_TabDimmed, palette.tab_unfocused);
-            set_color(ImGuiCol_TabDimmedSelected, palette.tab_unfocused_active);
-            set_color(ImGuiCol_TabDimmedSelectedOverline, palette.accent);
-            set_color(ImGuiCol_DockingPreview, palette.docking_preview);
-            set_color(ImGuiCol_DockingEmptyBg, palette.panel_background);
-            set_color(ImGuiCol_PlotLines, palette.accent);
-            set_color(ImGuiCol_PlotLinesHovered, palette.accent_hovered);
-            set_color(ImGuiCol_PlotHistogram, palette.warning);
-            set_color(ImGuiCol_PlotHistogramHovered, palette.error);
-            set_color(ImGuiCol_TableHeaderBg, palette.table_header);
-            set_color(ImGuiCol_TableBorderStrong, palette.border);
-            set_color(ImGuiCol_TableBorderLight, palette.separator);
-            set_color(ImGuiCol_TableRowBg, palette.panel_background);
-            set_color(
-                ImGuiCol_TableRowBgAlt,
-                light ? palette.window_background : palette.popup_background);
-            set_color(ImGuiCol_TextLink, palette.accent);
-            set_color(ImGuiCol_TextSelectedBg, palette.selection);
-            set_color(ImGuiCol_TreeLines, palette.border);
-            set_color(ImGuiCol_DragDropTarget, palette.drag_drop);
-            set_color(ImGuiCol_DragDropTargetBg, palette.selection);
-            set_color(ImGuiCol_UnsavedMarker, palette.warning);
-            set_color(ImGuiCol_NavCursor, palette.accent);
-            set_color(ImGuiCol_NavWindowingHighlight, palette.accent);
-            set_color(
-                ImGuiCol_NavWindowingDimBg,
-                light ? Detail::SrgbColor{32, 43, 58, 64}
-                      : Detail::SrgbColor{0, 0, 0, 96});
-            set_color(
-                ImGuiCol_ModalWindowDimBg,
-                light ? Detail::SrgbColor{32, 43, 58, 96}
-                      : Detail::SrgbColor{0, 0, 0, 128});
-        }
-
     } // namespace
 
-    Editor::Editor(Engine& engine, std::filesystem::path preferences_directory)
+    Editor::Editor(
+        Engine& engine, std::filesystem::path preferences_directory,
+        std::filesystem::path project_root, std::string project_display_name,
+        ImFont* mono_editor_font)
         : m_engine(engine),
           m_preferences_directory(std::move(preferences_directory)),
-          m_project_root(STRATIUM_PROJECT_ROOT),
+          m_project_root(project_root.empty()
+                             ? std::filesystem::path{STRATIUM_PROJECT_ROOT}
+                             : std::move(project_root)),
           m_asset_root(m_project_root / "assets"),
           m_asset_directory(m_asset_root),
+          m_project_display_name(std::move(project_display_name)),
+          m_mono_editor_font(mono_editor_font),
           m_asset_catalog(std::make_unique<Detail::EditorAssetCatalog>()),
           m_history(std::make_unique<Detail::EditorHistory>())
     {
@@ -523,7 +430,7 @@ namespace Stratium::Editor {
             SetLastError("Could not inspect editor layout preferences: " +
                          filesystem_error.message());
         }
-        RefreshSystemTheme();
+        initialize_theme();
         m_lua_available = InitializeScriptEngine();
         if (!m_lua_available) {
             SetLastError("Could not initialize Lua tools: " +
@@ -654,7 +561,6 @@ namespace Stratium::Editor {
 
     void Editor::Draw()
     {
-        RefreshSystemTheme();
         DrawMenuBar();
         CanRenderScene();
         const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
@@ -671,13 +577,13 @@ namespace Stratium::Editor {
             ImGui::DockBuilderSetNodeSize(dockspace_id, main_viewport->Size);
             ImGuiID center = dockspace_id;
             const ImGuiID left = ImGui::DockBuilderSplitNode(
-                center, ImGuiDir_Left, 0.21f, nullptr, &center);
+                center, ImGuiDir_Left, 0.19f, nullptr, &center);
             const ImGuiID right = ImGui::DockBuilderSplitNode(
-                center, ImGuiDir_Right, 0.25f, nullptr, &center);
+                center, ImGuiDir_Right, 0.23f, nullptr, &center);
             const ImGuiID bottom = ImGui::DockBuilderSplitNode(
-                center, ImGuiDir_Down, 0.24f, nullptr, &center);
+                center, ImGuiDir_Down, 0.22f, nullptr, &center);
             const ImGuiID top = ImGui::DockBuilderSplitNode(
-                center, ImGuiDir_Up, 0.075f, nullptr, &center);
+                center, ImGuiDir_Up, 0.065f, nullptr, &center);
             ImGui::DockBuilderDockWindow("Hierarchy", left);
             ImGui::DockBuilderDockWindow("Inspector", right);
             ImGui::DockBuilderDockWindow("Content Browser", bottom);
@@ -874,19 +780,35 @@ namespace Stratium::Editor {
                 ImGui::EndMenu();
             }
             if (ImGui::MenuItem(
-                    "Use Device Theme", nullptr,
-                    m_theme_preference == ThemePreference::System)) {
-                SetTheme(ThemePreference::System);
-            }
-            if (ImGui::MenuItem(
-                    "Dark Theme", nullptr,
+                    "Stratium Dark", nullptr,
                     m_theme_preference == ThemePreference::Dark)) {
                 SetTheme(ThemePreference::Dark);
             }
             if (ImGui::MenuItem(
-                    "Light Theme", nullptr,
+                    "Stratium Light", nullptr,
                     m_theme_preference == ThemePreference::Light)) {
                 SetTheme(ThemePreference::Light);
+            }
+            if (ImGui::BeginMenu("UI Scale")) {
+                for (int percentage = 75; percentage <= 150; percentage += 5) {
+                    const float scale = static_cast<float>(percentage) / 100.0f;
+                    const std::string label = std::to_string(percentage) + "%";
+                    if (ImGui::MenuItem(
+                            label.c_str(), nullptr,
+                            std::abs(m_ui_scale - scale) < 0.001f)) {
+                        std::string error;
+                        if (!save_ui_scale_preference(scale, error)) {
+                            SetLastError(
+                                "Could not save UI scale preference: " + error);
+                        } else {
+                            ImGui::GetStyle().ScaleAllSizes(
+                                scale / m_ui_scale);
+                            m_ui_scale = scale;
+                            ImGui::GetIO().FontGlobalScale = scale;
+                        }
+                    }
+                }
+                ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Editor Font")) {
                 if (m_editor_font_asset.empty()) {
@@ -989,12 +911,13 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Toolbar");
         const bool paused = m_engine.IsPaused();
+        const auto& palette = Detail::GetEditorPalette(m_light_theme);
         if (!m_play_session_active) {
-            if (ImGui::Button("Play")) {
+            if (ImGui::Button("\ue13b  Play")) {
                 StartPlaySession();
             }
         } else {
-            if (ImGui::Button(paused ? "Resume" : "Pause")) {
+            if (ImGui::Button(paused ? "\ue13b  Resume" : "\ue12b  Pause")) {
                 if (!m_engine.SetPaused(!paused)) {
                     SetLastError("Could not change simulation state: " +
                                  m_engine.GetLastError());
@@ -1003,17 +926,17 @@ namespace Stratium::Editor {
                 }
             }
             ImGui::SameLine();
-            if (ImGui::Button("Stop")) {
+            if (ImGui::Button("\ue169  Stop")) {
                 StopPlaySession();
             }
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!paused || m_play_session_active);
-        if (ImGui::Button("Save")) {
+        if (ImGui::Button("\ue14f  Save")) {
             SaveScene();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Load")) {
+        if (ImGui::Button("\ue23e  Load")) {
             RequestLoadScene();
         }
         ImGui::EndDisabled();
@@ -1021,7 +944,7 @@ namespace Stratium::Editor {
         ImGui::BeginDisabled(
             !paused || m_play_session_active || !CanUseHistory() ||
             !m_history->CanUndo());
-        if (ImGui::Button("Undo")) {
+        if (ImGui::Button("\ue18c  Undo")) {
             RestoreHistoryState(false);
         }
         ImGui::EndDisabled();
@@ -1029,12 +952,12 @@ namespace Stratium::Editor {
         ImGui::BeginDisabled(
             !paused || m_play_session_active || !CanUseHistory() ||
             !m_history->CanRedo());
-        if (ImGui::Button("Redo")) {
+        if (ImGui::Button("\ue145  Redo")) {
             RestoreHistoryState(true);
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Focus (F)")) {
+        if (ImGui::Button("\ue071  Focus (F)")) {
             FrameSelection();
         }
         ImGui::SameLine();
@@ -1048,7 +971,11 @@ namespace Stratium::Editor {
         ImGui::SameLine();
         ImGui::Checkbox("Snap", &m_snap_enabled);
         ImGui::SameLine();
+        ImGui::PushStyleColor(
+            ImGuiCol_Text,
+            ToImGuiColor(m_dirty ? palette.warning : palette.success));
         ImGui::TextUnformatted(m_dirty ? "Unsaved changes" : "Saved");
+        ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::SetNextItemWidth(100.0f);
         int mode = m_scene_mode == SceneMode::TwoD ? 0 : 1;
@@ -1069,7 +996,7 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Hierarchy");
         ImGui::BeginDisabled(!m_engine.IsPaused());
-        if (ImGui::Button("+ Entity")) {
+        if (ImGui::Button("\ue13d  Entity")) {
             const auto entity = m_engine.GetWorld().CreateEntity("Entity");
             m_engine.GetWorld().AddTransform(entity);
             m_selected_entity = entity;
@@ -2518,9 +2445,15 @@ namespace Stratium::Editor {
         ImGui::Begin("Lua");
         ImGui::TextDisabled("Lua console (LuaJIT / Lua 5.4 compatible API)");
         ImGui::BeginDisabled(!m_engine.IsPaused() || !m_lua_available);
+        if (m_mono_editor_font) {
+            ImGui::PushFont(m_mono_editor_font);
+        }
         ImGui::InputTextMultiline(
             "##LuaSource", m_lua_source.data(), m_lua_source.size(),
             {-FLT_MIN, 92.0f});
+        if (m_mono_editor_font) {
+            ImGui::PopFont();
+        }
         if (ImGui::Button("Run Lua")) {
             if (!m_script_engine.Execute(m_lua_source.data(), "[editor console]")) {
                 SetLastError("Lua error: " + m_script_engine.GetLastError());
@@ -2559,20 +2492,21 @@ namespace Stratium::Editor {
 
     void Editor::SetTheme(ThemePreference preference)
     {
+        if (preference == ThemePreference::System) {
+            preference = ThemePreference::Dark;
+        }
         m_theme_preference = preference;
-        const auto system_theme = SDL_GetSystemTheme();
-        const bool light = preference == ThemePreference::Light ||
-            (preference == ThemePreference::System &&
-             system_theme == SDL_SYSTEM_THEME_LIGHT);
+        const bool light = preference == ThemePreference::Light;
         m_light_theme = light;
-        ApplyTheme(light);
+        Detail::apply_editor_theme(light);
+        ImGui::GetStyle().ScaleAllSizes(m_ui_scale);
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
         std::string theme;
         switch (preference) {
         case ThemePreference::System:
-            theme = "system";
+            theme = "dark";
             break;
         case ThemePreference::Dark:
             theme = "dark";
@@ -2584,7 +2518,8 @@ namespace Stratium::Editor {
         const auto* msaa_option =
             FindMSAAOption(m_engine.GetRenderer().GetMSAASampleCount());
         Detail::EditorPreferences preferences{
-            std::move(theme), msaa_option ? msaa_option->value : 1};
+            std::move(theme), msaa_option ? msaa_option->value : 1,
+            m_ui_scale};
         std::string error;
         if (!Detail::SaveEditorPreferences(
                 m_preferences_directory, preferences, error)) {
@@ -2594,17 +2529,16 @@ namespace Stratium::Editor {
         m_last_error.clear();
     }
 
-    void Editor::RefreshSystemTheme()
+    void Editor::initialize_theme()
     {
-        const auto system_theme = SDL_GetSystemTheme();
-        const bool light = m_theme_preference == ThemePreference::Light ||
-            (m_theme_preference == ThemePreference::System &&
-             system_theme == SDL_SYSTEM_THEME_LIGHT);
-        if (m_theme_initialized && light == m_light_theme) {
+        if (m_theme_initialized) {
             return;
         }
+        const bool light = m_theme_preference == ThemePreference::Light;
         m_light_theme = light;
-        ApplyTheme(light);
+        Detail::apply_editor_theme(light);
+        ImGui::GetStyle().ScaleAllSizes(m_ui_scale);
+        ImGui::GetIO().FontGlobalScale = m_ui_scale;
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
@@ -3614,7 +3548,9 @@ namespace Stratium::Editor {
 
         auto& io = ImGui::GetIO();
         io.ConfigDpiScaleFonts = true;
-        m_default_editor_font = io.Fonts->AddFontDefault();
+        m_default_editor_font = io.Fonts->Fonts.Size == 0
+            ? io.Fonts->AddFontDefault()
+            : io.Fonts->Fonts[0];
         if (!m_default_editor_font) {
             error = "Dear ImGui could not create its fallback font.";
             return false;
@@ -3835,8 +3771,9 @@ namespace Stratium::Editor {
         } else if (preferences.theme == "light") {
             m_theme_preference = ThemePreference::Light;
         } else {
-            m_theme_preference = ThemePreference::System;
+            m_theme_preference = ThemePreference::Dark;
         }
+        m_ui_scale = preferences.ui_scale;
 
         const auto* option = FindMSAAOption(preferences.msaa_sample_count);
         if (!option) {
@@ -3863,7 +3800,7 @@ namespace Stratium::Editor {
         std::string theme;
         switch (m_theme_preference) {
         case ThemePreference::System:
-            theme = "system";
+            theme = "dark";
             break;
         case ThemePreference::Dark:
             theme = "dark";
@@ -3874,8 +3811,20 @@ namespace Stratium::Editor {
         }
         return Detail::SaveEditorPreferences(
             m_preferences_directory,
-            Detail::EditorPreferences{std::move(theme), sample_count},
+            Detail::EditorPreferences{
+                std::move(theme), sample_count, m_ui_scale},
             error);
+    }
+
+    bool Editor::save_ui_scale_preference(float scale, std::string& error)
+    {
+        const auto* option =
+            FindMSAAOption(m_engine.GetRenderer().GetMSAASampleCount());
+        Detail::EditorPreferences preferences{
+            m_theme_preference == ThemePreference::Light ? "light" : "dark",
+            option ? option->value : 1, scale};
+        return Detail::SaveEditorPreferences(
+            m_preferences_directory, preferences, error);
     }
 
     bool Editor::SetMSAASampleCount(SDL_GPUSampleCount sample_count)
@@ -4437,6 +4386,21 @@ namespace Stratium::Editor {
     const std::string& Editor::GetLastError() const noexcept
     {
         return m_last_error;
+    }
+
+    const std::string& Editor::get_project_display_name() const noexcept
+    {
+        return m_project_display_name;
+    }
+
+    const std::filesystem::path& Editor::get_project_root() const noexcept
+    {
+        return m_project_root;
+    }
+
+    std::string_view Editor::get_scene_path() const noexcept
+    {
+        return m_scene_path.data();
     }
 
 } // namespace Stratium::Editor

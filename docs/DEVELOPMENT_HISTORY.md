@@ -174,12 +174,14 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Load, callback, hot-reload ve kota hataları script asset'i, entity ve callback bağlamıyla Editor Output/Inspector'da gösterilir; tekrar eden hata tanıları deduplicate edilir. Allocation büyüme/küçülme/free, sınır, yükleme/callback/hot-reload failure, instance izolasyonu, toparlanma ve temizleme testleri eklendi.
 - Instruction budget korunur ancak güvenlik sandbox'ı değildir. Phase 2 kabul kapısı LuaJIT Debug/Release ve Lua 5.4 tam build/CTest matrisinde, her yapılandırmada **22/22** ile geçti. API genişletme, entity başına heap kotası, native debugger ve güvenilmeyen Lua sandbox'ı kapsam dışıdır.
 
-#### 19. Lua sonrası export, Linux ve Editor yönü planlandı
+#### 19. Editor-first proje merkezi ve arayüz yenilemesi tamamlandı
 
-- Lua Phase 2 tamamlandıktan sonra önce Windows oyun export pipeline'ı geliştirilecek; ardından Engine ve Editor Linux'ta WSL üzerinden doğrulanacak ve Linux export eklenecek.
-- Bu platform aşamalarından sonra Editor başlangıçta sahne açmak yerine proje merkezi gösterecek. Proje oluşturma/içe aktarma/yönetme ve arama/tarama akışları eklenecek; dosyaları silmeden listeden kaldırma varsayılan olacak.
-- Arayüz hedefi `Stratium Dark`/`Stratium Light`, UI ölçeklendirme, Inter, JetBrains Mono ve Lucide Icons fontu; İngilizce-only Alpha'da dil seçici olmayacak. Pencere başlığı `Stratium Engine` ve açık proje/sahneyi gösterecek, `Editor` ibaresi kaldırılacak. Motor/Editor `snake_case` standardına kademeli geçirilecek; API ve kayıt uyumluluğu alias/migrasyonla korunacak.
-- macOS desteği Beta sürümü için planlanıyor; bu Linux/Alpha aşamasının parçası değil.
+- Editor açılışı proje merkezine taşındı; sahne yalnızca proje açılınca yüklenir. Proje oluşturma, doğrulanmış import, görünen ad düzenleme, favori, sıralama, arama, seçilmiş klasörde yüzeysel tarama ve dosyaları silmeden listeden kaldırma eklendi.
+- Kullanıcı dizinindeki proje kütüphanesi sürümlü JSON ve atomik yazım kullanır. Import proje TOML'ını ve proje kökü içindeki startup sahnesini doğrular; tarama recursive değildir.
+- Çalışma alanının varsayılan dock düzeni yenilendi; başlık proje yokken `Stratium Engine`, açık projede `Stratium Engine — <proje> — <sahne>` biçimindedir.
+- Cihaz teması kaldırıldı; yalnızca `Stratium Dark`/`Stratium Light`, kalıcı UI ölçeği ve eski sistem teması tercihini Dark'a taşıyan editor.toml v1→v2 migration'ı vardır. Inter, JetBrains Mono ve Lucide fontları resmi upstream dağıtım/lisanslarıyla executable yanına kopyalanır.
+- Yeni identifier'lar `snake_case` kullanır. İlgisiz engine kodu topluca yeniden adlandırılmadı; mevcut scene/project formatları ve API'ler korunur. Proje, tercih migration'ı ve başlık/açılış davranışı için odaklı testler eklendi.
+- Sonraki öncelikler Windows oyun export'u, Linux Engine/Editor desteği ve Linux export'udur. Bu çalışmada bu platform/export işlerine başlanmadı. macOS Beta sürümü için planlanır.
 
 ### Build ve test geçmişi
 
@@ -204,7 +206,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Lua Phase 2 tamamlandı: ölçüme dayalı `ScriptEngine` heap kotası ve callback/reload hataları için bağlamlı, tekrarsız raporlama eklendi. Sıradaki öncelik Windows export, Linux Engine/Editor ve Linux export; ardından yeni proje merkezi ve Editor arayüz yenilemesidir. macOS Beta sürümü için planlanır. Native debugger sonraki fazda değerlendirilebilir; Phase 2'de Lua API yüzeyi genişletilmedi ve güvenlik sandbox'ı oluşturulmadı. Tüm alpha format hedefleri tamamlandı. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Lua Phase 2 tamamlandı ve Editor-first proje merkezi/arayüz yenilemesi uygulandı. Sıradaki öncelikler Windows export, Linux Engine/Editor ve Linux export'tur. macOS Beta sürümü için planlanır. Native debugger sonraki fazda değerlendirilebilir; Phase 2'de Lua API yüzeyi genişletilmedi ve güvenlik sandbox'ı oluşturulmadı. Tüm alpha format hedefleri tamamlandı. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -376,12 +378,14 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - Load, callback, hot-reload, and quota failures report script asset, entity, and callback context to Editor Output/Inspector with repeated diagnostics deduplicated. Tests cover allocator growth/shrink/free and boundaries, load/callback/hot-reload failures, instance isolation, recovery, and cleanup.
 - The instruction budget is preserved but is not a security sandbox. Phase 2 passed full build/CTest on LuaJIT Debug/Release and Lua 5.4 Debug, with **22/22** tests in each configuration. API expansion, per-entity quotas, a native debugger, and a sandbox for untrusted Lua are out of scope.
 
-#### 19. Export, Linux, and Editor direction planned after Lua
+#### 19. Editor-first project hub and interface redesign complete
 
-- After Lua Phase 2, the plan is to build the Windows game-export pipeline first, then validate Linux Engine and Editor support through WSL and add Linux export.
-- After those platform stages, the Editor will start in a project hub rather than loading a scene. Project creation/import/management and search/scanning will be included; removing an entry from the list will not delete its files by default.
-- The interface target is `Stratium Dark`/`Stratium Light`, UI scaling, Inter, JetBrains Mono, and Lucide Icons font. The Alpha UI remains English-only without a language selector. The window title will show `Stratium Engine` and the open project/scene, without `Editor`. Engine/Editor identifiers will migrate incrementally to `snake_case`, preserving API and persisted-data compatibility through aliases/migrations.
-- macOS support is planned for the Beta release and is not part of the Linux/Alpha phase.
+- The Editor now opens to a project hub without loading a scene. Creation, validated import, display-name editing, favorites, sorting, search, shallow scanning of a selected folder, and removal from the list without deleting files are implemented.
+- The per-user project library uses versioned JSON and atomic writes. Import validates project TOML and a startup scene contained within the project; scanning is non-recursive.
+- The default workspace dock layout is refreshed. The window title is exactly `Stratium Engine` without a project and `Stratium Engine — <project> — <scene>` with one.
+- Device theme behavior was removed. Only `Stratium Dark`/`Stratium Light`, persistent UI scale, and editor.toml v1-to-v2 migration from system theme to Dark remain. Inter, JetBrains Mono, and Lucide fonts are deployed beside the executable with upstream licenses.
+- New identifiers use `snake_case`; unrelated engine code was not mass-renamed and existing scene/project formats and APIs remain compatible. Focused project, preference-migration, and startup/title tests were added.
+- Next priorities are Windows game export, Linux Engine/Editor support, and Linux export. None of those platform/export tasks were started in this increment. macOS remains a Beta goal.
 
 ### Build and test history
 
@@ -406,7 +410,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-Lua Phase 2 is complete: the measured `ScriptEngine` heap quota and contextual, deduplicated callback/reload diagnostics are in place. Next come Windows export, Linux Engine/Editor support, and Linux export, followed by the project hub and Editor interface redesign. macOS is planned for Beta. Native debugger tooling can be evaluated as a later phase; Phase 2 did not expand the Lua API or create a security sandbox. All alpha format goals are complete. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Lua Phase 2 and the Editor-first project hub/interface redesign are complete. Next come Windows export, Linux Engine/Editor support, and Linux export. macOS is planned for Beta. Native debugger tooling can be evaluated as a later phase; Phase 2 did not expand the Lua API or create a security sandbox. All alpha format goals are complete. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 
