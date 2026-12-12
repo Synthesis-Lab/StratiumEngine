@@ -94,11 +94,15 @@ if(BUILD_TESTING)
     add_executable(StratiumEngine.Editor.Gltf.GPU.Tests
         tests/GltfGpuImportTests.cpp
     )
+    target_include_directories(StratiumEngine.Editor.Gltf.GPU.Tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/modules/graphics/tests"
+    )
     target_compile_definitions(StratiumEngine.Editor.Gltf.GPU.Tests PRIVATE
         STRATIUM_TEST_PROJECT_ROOT="${PROJECT_SOURCE_DIR}"
     )
     target_link_libraries(
-        StratiumEngine.Editor.Gltf.GPU.Tests PRIVATE Stratium::Editor)
+        StratiumEngine.Editor.Gltf.GPU.Tests PRIVATE
+        Stratium::Editor SDL3_image::SDL3_image)
     stratium_copy_mingw_runtime(StratiumEngine.Editor.Gltf.GPU.Tests)
 
     add_executable(StratiumEngine.Editor.History.Tests

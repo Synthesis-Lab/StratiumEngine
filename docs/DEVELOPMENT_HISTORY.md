@@ -137,6 +137,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Inspector seçili Lua asset'ini entity'ye ekleyip etkinleştirebilir ve Play sırasında instance hata durumunu gösterir. Editor Engine fixed/update callback'leri script lifecycle'a bağlanır.
 - LuaJIT ve Lua 5.4 testleri entity environment izolasyonu, callback sırası, state taşıyan hot reload, `on_destroy`, API allowlist'i ve sonsuz döngü instruction bütçesini doğrular.
 - `on_save`, `on_reload` ve reload sonrası `on_start` callback'leri sırasında entity'nin kendisini silmesi ertelenir; callback tamamlanınca güvenli biçimde uygulanır. Bu yollar LuaJIT ve Lua 5.4 testlerine eklendi.
+- Play sırasında yeni/etkinleştirilen/değiştirilen Lua Script component'ları runtime ile senkronize edilir; önceki instance `on_destroy`, yeni instance `on_start` alır. Başlatma, tick, update ve stop sırası entity index'ine göre deterministiktir; Debug/Release lifecycle testleri eklendi.
 
 #### 14. JSON sahne ve asset metadata'sı
 
@@ -171,7 +172,9 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - ECS deferred işlemleri: `DeferredCommands` iterasyon sırasında güvenli biçimde komut kuyruğa alır ve Registry iterasyonu bittikten sonra batch olarak uygular. Flush sırasında eklenen komutlar sonraki batch'te kalır; iteration sırasında Flush ve reentrant Flush reddedilir. Komut hataları yukarı taşınır ve kalan komutlar kuyrukta korunur; daha önce uygulanmış işlemler rollback edilmez. ECS testleri bu davranışları kapsar.
 - Lua component lifecycle aşaması tamamlandı: Debug/Release LuaJIT ve Debug Lua 5.4 yapılandırmalarında build ve CTest **16/16** geçti. İki Lua backend'inde script'in kendi entity'sini `on_save` veya `on_reload` içinde silmesi güvenli biçimde sınanıyor; Debug Vulkan GLB entegrasyon hedefi ve 120-frame Editor smoke testi de geçti.
 - OBJ alpha dilimi tamamlandı: `.obj`/`.mtl` katalog türleri, CPU parser/Inspector doğrulaması, Content Browser drag-drop, statik mesh GPU import/cache ve scene reopen çözümlemesi eklendi. Polygon yüzler triangulate edilir; pozitif/negatif indeksler, UV/normals ve MTL `Kd`/`d`/`Tr` desteklenir; MTL texture map'leri reddedilir. Sınırlar: OBJ 128 MiB, MTL 16 MiB, satır 1 MiB, 5 milyon element. Debug/Release tam CTest **20/20**, Editor/parser/katalog hedefleri ve iki yapılandırmada Vulkan GLB/OBJ import/scene workflow entegrasyonu geçti; JPEG/JPG sıradaki, KTX2 ondan sonra.
-- Alpha Audio, JSON, TOML, TTF ve temel OBJ hedefleri tamamlandı. Kalan alpha içerik sırası JPEG/JPG, ardından KTX2 desteğidir.
+- JPEG/JPG dilimi tamamlandı: `.jpg`/`.jpeg` Asset Catalog, Inspector, Content Browser drag-drop ve sprite oluşturma akışlarına eklendi. SDL_image/STB decode'u RGBA8'e dönüştürür; encoded/decoded boyut sınırları ve bozuk JPEG için açık hata vardır. Debug decoder/katalog testleri ve Vulkan GPU upload/Editor sprite texture entegrasyonu geçti.
+- KTX2 dilimi tamamlandı (ilk kapsam): 2D single-layer RGBA8 UNORM/SRGB, DFD/mip/index/size doğrulaması ve base mip GPU upload eklendi; sRGB GPU texture formatı korunur. 128 MiB dosya, 16384 kenar ve 64 milyon piksel sınırları uygulanır. Basis/supercompression, blok-compressed formats, array/cubemap/3D içerikler transcode edilmez ve açık hatayla reddedilir; mip level tablosu doğrulanır ancak yalnızca base mip kullanılır.
+- Alpha Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve KTX2 hedefleri tamamlandı. KTX2'nin daha geniş GPU-compressed/Basis transcode kapsamı sonraki import pipeline çalışmasıdır.
 - `git diff --check` ve dokümantasyon içi yerel Markdown link kontrolü son değişikliklerde temiz geçti.
 - Render penceresi smoke test komutları [Derleme ve test](BUILDING.md) içinde; API örnekleri [Kullanım kılavuzu](USER_GUIDE.md) içinde bulunur.
 
@@ -327,6 +330,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - The Inspector attaches the selected Lua asset, edits its enabled state, and displays runtime errors during Play. Editor Engine fixed/update callbacks drive the script lifecycle.
 - LuaJIT and Lua 5.4 tests cover per-entity environment isolation, callback order, state-preserving hot reload, `on_destroy`, the module allowlist, and runaway-loop instruction limits.
 - Deletion of an entity from its own `on_save`, `on_reload`, or reload-time `on_start` callback is deferred until that callback returns. Tests cover self-destruction during `on_save` and `on_reload` on both Lua backends.
+- Lua Script components added, enabled, or reassigned during Play are synchronized with runtime instances; the old instance receives `on_destroy` before the replacement receives `on_start`. Start, tick, update, and stop ordering is deterministic by entity index, with Debug/Release lifecycle tests.
 
 #### 14. TrueType Editor fonts
 
@@ -348,6 +352,9 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - ECS deferred operations now queue structural work during Registry iteration and flush it in stable batches afterward. Commands added during flush remain for the next batch; flush during iteration and reentrant flush are rejected. Exceptions propagate and preserve later commands, but already executed operations are not rolled back; ECS unit tests cover these semantics.
 - The Lua component lifecycle increment is complete: Debug/Release LuaJIT and Debug Lua 5.4 builds passed, with CTest **16/16** in all three configurations. Both Lua backends cover self-destruction during `on_save`/`on_reload`; the Debug Vulkan GLB integration target and 120-frame Editor smoke test also passed.
 - The OBJ alpha slice adds `.obj`/`.mtl` catalog types, CPU parser/Inspector validation, Content Browser drag-and-drop, static mesh GPU import/cache, and scene-reopen resolution. Polygon faces are triangulated; positive/negative indices, UVs/normals, and MTL `Kd`/`d`/`Tr` are supported, while MTL texture maps are rejected. Limits are 128 MiB per OBJ, 16 MiB per MTL, 1 MiB per line, and 5 million elements. Debug/Release CTest passed **20/20**, and the Vulkan GLB/OBJ import and scene workflow integration passed in both configurations. JPEG/JPG is next, followed by KTX2.
+- JPEG/JPG support adds case-insensitive `.jpg`/`.jpeg` catalog, Inspector, drag-and-drop, and sprite creation paths. SDL_image/STB decodes to RGBA8; encoded/decoded dimensions are bounded and malformed JPEGs report explicit errors. Debug decoder/catalog tests and Vulkan GPU upload/Editor sprite texture integration passed.
+- Initial KTX2 support validates 2D single-layer RGBA8 UNORM/SRGB DFD, mip/index/size metadata and uploads the base mip while preserving sRGB GPU format. It enforces 128 MiB file, 16384 edge, and 64-million-pixel limits. Basis/supercompression, block-compressed formats, arrays, cubemaps, and 3D content are not transcoded and fail explicitly; mip tables are validated but only the base mip is used.
+- Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial KTX2 alpha content goals are complete. Broader GPU-compressed/Basis KTX2 transcoding remains future import-pipeline work.
 - `git diff --check` and local Markdown-link checks were clean for the latest changes.
 - See [Building and testing](BUILDING.md) for render smoke-test commands and [Learning and user guide](USER_GUIDE.md) for API examples.
 

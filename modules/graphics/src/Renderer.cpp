@@ -1,4 +1,5 @@
 #include "StratiumEngine/Graphics/Renderer.hpp"
+#include "StratiumEngine/Graphics/ImageDecoder.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -450,7 +451,9 @@ namespace Stratium::Graphics {
 
         TextureHandle CreateTexture(
             std::uint32_t width, std::uint32_t height,
-            std::span<const std::byte> pixels)
+            std::span<const std::byte> pixels,
+            SDL_GPUTextureFormat format =
+                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
         {
             constexpr std::uint64_t BytesPerPixel = 4;
             const std::uint64_t texel_count =
@@ -472,7 +475,7 @@ namespace Stratium::Graphics {
 
             SDL_GPUTextureCreateInfo texture_info{};
             texture_info.type = SDL_GPU_TEXTURETYPE_2D;
-            texture_info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            texture_info.format = format;
             texture_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
             texture_info.width = width;
             texture_info.height = height;
@@ -1254,66 +1257,49 @@ namespace Stratium::Graphics {
     TextureHandle Renderer::CreateTextureFromPNG(
         std::span<const std::byte> png_data)
     {
-        if (!m_impl || png_data.empty()) {
-            if (m_impl) {
-                m_impl->last_error = "PNG texture data cannot be empty.";
-            }
+        if (!m_impl) {
             return {};
         }
-        SDL_IOStream* stream = SDL_IOFromConstMem(png_data.data(), png_data.size());
-        if (!stream) {
-            m_impl->last_error = "Could not open PNG texture data: ";
-            m_impl->last_error += SDL_GetError();
+        DecodedImage image;
+        if (!DecodeImageAsset(
+                ImageAssetFormat::PNG, png_data, image, m_impl->last_error)) {
             return {};
         }
-        SDL_Surface* decoded = SDL_LoadPNG_IO(stream, true);
-        if (!decoded) {
-            m_impl->last_error = "Could not decode PNG texture: ";
-            m_impl->last_error += SDL_GetError();
-            return {};
-        }
-        SDL_Surface* rgba = SDL_ConvertSurface(decoded, SDL_PIXELFORMAT_RGBA32);
-        SDL_DestroySurface(decoded);
-        if (!rgba) {
-            m_impl->last_error = "Could not convert PNG texture to RGBA8: ";
-            m_impl->last_error += SDL_GetError();
-            return {};
-        }
-        if (rgba->w <= 0 || rgba->h <= 0 || rgba->pitch <= 0 ||
-            static_cast<std::uint64_t>(rgba->w) * 4u >
-                static_cast<std::uint64_t>(rgba->pitch)) {
-            m_impl->last_error = "Decoded PNG has invalid dimensions or row pitch.";
-            SDL_DestroySurface(rgba);
-            return {};
-        }
+        return m_impl->CreateTexture(
+            image.width, image.height, image.rgba8);
+    }
 
-        const auto width = static_cast<std::uint32_t>(rgba->w);
-        const auto height = static_cast<std::uint32_t>(rgba->h);
-        const std::size_t row_size = static_cast<std::size_t>(width) * 4;
-        if (static_cast<std::uint64_t>(width) * height >
-            std::numeric_limits<Uint32>::max() / 4u) {
-            m_impl->last_error = "Decoded PNG exceeds SDL_GPU's supported upload size.";
-            SDL_DestroySurface(rgba);
+    TextureHandle Renderer::CreateTextureFromJPEG(
+        std::span<const std::byte> jpeg_data)
+    {
+        if (!m_impl) {
             return {};
         }
-        std::vector<std::byte> pixels(row_size * height);
-        if (!SDL_LockSurface(rgba)) {
-            m_impl->last_error = "Could not lock decoded PNG surface: ";
-            m_impl->last_error += SDL_GetError();
-            SDL_DestroySurface(rgba);
+        DecodedImage image;
+        if (!DecodeImageAsset(
+                ImageAssetFormat::JPEG, jpeg_data, image, m_impl->last_error)) {
             return {};
         }
-        const auto* source_pixels =
-            static_cast<const std::byte*>(rgba->pixels);
-        for (std::size_t row = 0; row < height; ++row) {
-            std::memcpy(
-                pixels.data() + row * row_size,
-                source_pixels + row * static_cast<std::size_t>(rgba->pitch),
-                row_size);
+        return m_impl->CreateTexture(
+            image.width, image.height, image.rgba8);
+    }
+
+    TextureHandle Renderer::CreateTextureFromKTX2(
+        std::span<const std::byte> ktx2_data)
+    {
+        if (!m_impl) {
+            return {};
         }
-        SDL_UnlockSurface(rgba);
-        SDL_DestroySurface(rgba);
-        return m_impl->CreateTexture(width, height, pixels);
+        DecodedImage image;
+        if (!DecodeImageAsset(
+                ImageAssetFormat::KTX2, ktx2_data, image, m_impl->last_error)) {
+            return {};
+        }
+        return m_impl->CreateTexture(
+            image.width, image.height, image.rgba8,
+            image.srgb
+                ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
+                : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
     }
 
     bool Renderer::DestroyMesh(MeshHandle mesh)

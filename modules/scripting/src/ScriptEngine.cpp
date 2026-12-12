@@ -48,6 +48,16 @@ namespace Stratium::Scripting {
                    static_cast<std::uint64_t>(entity.index);
         }
 
+        bool EntityKeyLess(std::uint64_t left, std::uint64_t right)
+        {
+            return std::tuple{
+                       static_cast<std::uint32_t>(left),
+                       static_cast<std::uint32_t>(left >> 32)} <
+                   std::tuple{
+                       static_cast<std::uint32_t>(right),
+                       static_cast<std::uint32_t>(right >> 32)};
+        }
+
         bool IsLuaAssetId(std::string_view asset_id)
         {
             if (!asset_id.starts_with("assets/") ||
@@ -232,64 +242,9 @@ namespace Stratium::Scripting {
                 return false;
             }
 
-            struct ScriptBinding {
-                ECS::Entity entity;
-                std::string asset_id;
-            };
-            std::vector<ScriptBinding> scripts;
-            m_world->GetRegistry().Each<LuaScriptComponent>(
-                [&scripts](ECS::Entity entity, LuaScriptComponent& component) {
-                    if (component.enabled) {
-                        scripts.push_back({entity, component.asset_id});
-                    }
-                });
-
             m_last_script_error.clear();
-            for (const auto& binding : scripts) {
-                if (!m_world->IsAlive(binding.entity)) {
-                    continue;
-                }
-                const auto* component =
-                    m_world->GetRegistry().TryGet<LuaScriptComponent>(
-                        binding.entity);
-                if (!component || !component->enabled ||
-                    component->asset_id != binding.asset_id) {
-                    continue;
-                }
-                auto instance = std::make_unique<RuntimeInstance>();
-                instance->entity = binding.entity;
-                instance->asset_id = binding.asset_id;
-                if (!LoadInstance(*instance)) {
-                    instance->error = m_last_error;
-                    instance->enabled = false;
-                    if (m_last_script_error.empty()) {
-                        m_last_script_error = instance->error;
-                    }
-                } else {
-                    instance->enabled = true;
-                    const auto key = MakeEntityKey(binding.entity);
-                    m_instances.insert_or_assign(key, std::move(instance));
-                    auto& active_instance = *m_instances.at(key);
-                    m_invoking_entities.insert(key);
-                    const bool started = Invoke(
-                        active_instance.on_start, binding.entity, 0.0f,
-                        active_instance.error);
-                    m_invoking_entities.erase(key);
-                    if (m_pending_destroy_entities.erase(key) != 0) {
-                        DestroyEntityNow(binding.entity);
-                        continue;
-                    }
-                    if (!started) {
-                        active_instance.enabled = false;
-                        if (m_last_script_error.empty()) {
-                            m_last_script_error = active_instance.error;
-                        }
-                    }
-                    continue;
-                }
-                m_instances.insert_or_assign(
-                    MakeEntityKey(binding.entity), std::move(instance));
-            }
+            m_last_error.clear();
+            SynchronizeInstances();
             m_last_error.clear();
             m_last_reload_poll = std::chrono::steady_clock::now();
             return true;
@@ -447,19 +402,9 @@ namespace Stratium::Scripting {
                 (void)instance;
                 keys.push_back(key);
             }
+            std::sort(keys.begin(), keys.end(), EntityKeyLess);
             for (const auto key : keys) {
-                const auto found = m_instances.find(key);
-                if (found == m_instances.end()) {
-                    continue;
-                }
-                auto instance = std::move(found->second);
-                m_instances.erase(found);
-                if (m_world && m_world->IsAlive(instance->entity)) {
-                    std::string error;
-                    if (!InvokeDestroy(*instance, error)) {
-                        instance->error = std::move(error);
-                    }
-                }
+                RetireInstance(key);
             }
             m_instances.clear();
             m_asset_root.clear();
@@ -750,6 +695,108 @@ namespace Stratium::Scripting {
             return m_world->DestroyEntity(entity);
         }
 
+        void RetireInstance(std::uint64_t key)
+        {
+            const auto found = m_instances.find(key);
+            if (found == m_instances.end()) {
+                return;
+            }
+            auto instance = std::move(found->second);
+            m_instances.erase(found);
+            if (m_world && m_world->IsAlive(instance->entity)) {
+                std::string error;
+                if (!InvokeDestroy(*instance, error)) {
+                    instance->error = std::move(error);
+                    if (m_last_script_error.empty()) {
+                        m_last_script_error = instance->error;
+                    }
+                }
+            }
+        }
+
+        void StartInstance(ECS::Entity entity, std::string asset_id)
+        {
+            const auto key = MakeEntityKey(entity);
+            auto instance = std::make_unique<RuntimeInstance>();
+            instance->entity = entity;
+            instance->asset_id = std::move(asset_id);
+            if (!LoadInstance(*instance)) {
+                instance->error = m_last_error;
+                instance->enabled = false;
+                if (m_last_script_error.empty()) {
+                    m_last_script_error = instance->error;
+                }
+                m_instances.insert_or_assign(key, std::move(instance));
+                return;
+            }
+
+            instance->enabled = true;
+            m_instances.insert_or_assign(key, std::move(instance));
+            auto& active_instance = *m_instances.at(key);
+            m_invoking_entities.insert(key);
+            const bool started = Invoke(
+                active_instance.on_start, entity, 0.0f, active_instance.error);
+            m_invoking_entities.erase(key);
+            if (m_pending_destroy_entities.erase(key) != 0) {
+                DestroyEntityNow(entity);
+                return;
+            }
+            if (!started) {
+                active_instance.enabled = false;
+                if (m_last_script_error.empty()) {
+                    m_last_script_error = active_instance.error;
+                }
+            }
+        }
+
+        void SynchronizeInstances()
+        {
+            struct ScriptBinding {
+                ECS::Entity entity;
+                std::string asset_id;
+            };
+            std::vector<ScriptBinding> scripts;
+            m_world->GetRegistry().Each<LuaScriptComponent>(
+                [&scripts](ECS::Entity entity, LuaScriptComponent& component) {
+                    if (component.enabled) {
+                        scripts.push_back({entity, component.asset_id});
+                    }
+                });
+            std::sort(
+                scripts.begin(), scripts.end(),
+                [](const ScriptBinding& left, const ScriptBinding& right) {
+                    return std::tuple{left.entity.index, left.entity.generation} <
+                           std::tuple{right.entity.index, right.entity.generation};
+                });
+
+            std::vector<std::uint64_t> stale_instances;
+            stale_instances.reserve(m_instances.size());
+            for (const auto& [key, instance] : m_instances) {
+                const auto* component =
+                    m_world->GetRegistry().TryGet<LuaScriptComponent>(
+                        instance->entity);
+                if (!component || !component->enabled ||
+                    component->asset_id != instance->asset_id) {
+                    stale_instances.push_back(key);
+                }
+            }
+            std::sort(
+                stale_instances.begin(), stale_instances.end(), EntityKeyLess);
+            for (const auto key : stale_instances) {
+                RetireInstance(key);
+            }
+
+            for (const auto& script : scripts) {
+                if (!m_world->IsAlive(script.entity)) {
+                    continue;
+                }
+                const auto key = MakeEntityKey(script.entity);
+                if (!m_instances.contains(key)) {
+                    StartInstance(script.entity, script.asset_id);
+                }
+            }
+        }
+
         bool ResolveAssetPath(
             std::string_view asset_id, std::filesystem::path& path,
             std::string& error) const
@@ -891,12 +938,14 @@ namespace Stratium::Scripting {
                 delta_seconds < 0.0f) {
                 return;
             }
+            SynchronizeInstances();
             std::vector<std::uint64_t> keys;
             keys.reserve(m_instances.size());
             for (const auto& [key, instance] : m_instances) {
                 (void)instance;
                 keys.push_back(key);
             }
+            std::sort(keys.begin(), keys.end(), EntityKeyLess);
             for (const auto key : keys) {
                 const auto found = m_instances.find(key);
                 if (found == m_instances.end()) {

@@ -123,6 +123,8 @@ namespace Stratium::Graphics {
             std::uint32_t width, std::uint32_t height,
             std::span<const std::byte> pixels);
         TextureHandle CreateTextureFromPNG(std::span<const std::byte> png_data);
+        TextureHandle CreateTextureFromJPEG(std::span<const std::byte> jpeg_data);
+        TextureHandle CreateTextureFromKTX2(std::span<const std::byte> ktx2_data);
         bool DestroyMesh(MeshHandle mesh);
         bool DestroyTexture(TextureHandle texture);
         bool IsMeshValid(MeshHandle mesh) const noexcept;

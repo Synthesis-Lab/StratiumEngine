@@ -51,7 +51,8 @@ namespace Stratium::Editor::Detail {
                 [](unsigned char character) {
                     return static_cast<char>(std::tolower(character));
                 });
-            if (extension == ".png") {
+            if (extension == ".png" || extension == ".jpg" ||
+                extension == ".jpeg" || extension == ".ktx2") {
                 return AssetKind::Image;
             }
             if (extension == ".glb") {
@@ -615,7 +616,7 @@ namespace Stratium::Editor::Detail {
     {
         switch (kind) {
         case AssetKind::Image:
-            return "PNG image";
+            return "Image (PNG/JPEG/KTX2)";
         case AssetKind::GltfBinary:
             return "glTF 2.0 binary model";
         case AssetKind::ObjModel:

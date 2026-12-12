@@ -2,6 +2,7 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Editor/Editor.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "ImageTestFixtures.hpp"
 
 #include <array>
 #include <bit>
@@ -56,6 +57,12 @@ namespace Stratium::Editor::Detail {
         static void ResolveObjMeshes(Editor& editor)
         {
             editor.ResolveObjMeshes();
+        }
+
+        static Graphics::TextureHandle LoadSpriteTexture(
+            Editor& editor, std::string_view path)
+        {
+            return editor.LoadSpriteTexture(path);
         }
 
         static std::size_t ObjMeshCount(const Editor& editor)
@@ -411,6 +418,12 @@ namespace {
         TemporaryDirectory temporary_directory;
         const auto asset_root = temporary_directory.Path() / "assets";
         std::filesystem::create_directories(asset_root / "models");
+        const auto jpeg_fixture = Graphics::TestFixtures::MakeJpeg();
+        constexpr std::array<std::byte, 4> KtxPixels{
+            std::byte{0x20}, std::byte{0x40},
+            std::byte{0x60}, std::byte{0xFF}};
+        const auto ktx_fixture =
+            Graphics::TestFixtures::MakeKtx2(1, 1, KtxPixels);
         WriteBytes(
             asset_root / "models" / "rollback.glb",
             BuildTexturedGlb(true));
@@ -433,6 +446,8 @@ namespace {
             "newmtl painted\n"
             "Kd 0.8 0.2 0.1\n"
             "Tr 0.25\n");
+        WriteBytes(asset_root / "sprite.JPG", jpeg_fixture);
+        WriteBytes(asset_root / "texture.ktx2", ktx_fixture);
         std::filesystem::copy_file(
             std::filesystem::path{STRATIUM_TEST_PROJECT_ROOT} /
                 "assets" / "models" / "TrafficCone.glb",
@@ -516,6 +531,28 @@ namespace {
                 "Could not release mesh rollback probe.");
             Check(renderer.DestroyTexture(texture_probe),
                 "Could not release texture rollback probe.");
+
+            const auto jpeg_texture =
+                renderer.CreateTextureFromJPEG(jpeg_fixture);
+            Check(renderer.IsTextureValid(jpeg_texture),
+                "Could not upload a JPEG texture through the renderer.");
+            const auto ktx_texture =
+                renderer.CreateTextureFromKTX2(ktx_fixture);
+            Check(renderer.IsTextureValid(ktx_texture),
+                "Could not upload a KTX2 texture through the renderer.");
+            Check(renderer.DestroyTexture(jpeg_texture) &&
+                      renderer.DestroyTexture(ktx_texture),
+                "Could not release JPEG/KTX2 texture uploads.");
+
+            const auto jpeg_sprite =
+                EditorTestAccess::EditorIntegrationTestAccess::
+                    LoadSpriteTexture(editor, "sprite.JPG");
+            const auto ktx_sprite =
+                EditorTestAccess::EditorIntegrationTestAccess::
+                    LoadSpriteTexture(editor, "texture.ktx2");
+            Check(renderer.IsTextureValid(jpeg_sprite) &&
+                      renderer.IsTextureValid(ktx_sprite),
+                "Editor should load JPEG and KTX2 assets as sprite textures.");
 
             Check(
                 EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(

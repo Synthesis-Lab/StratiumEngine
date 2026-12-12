@@ -127,6 +127,8 @@ add_custom_target(StratiumEngine.Graphics.Shaders
 
 add_library(StratiumEngine.Graphics STATIC
     src/Renderer.cpp
+    src/ImageDecoder.cpp
+    include/StratiumEngine/Graphics/ImageDecoder.hpp
     include/StratiumEngine/Graphics/Renderer.hpp
     include/StratiumEngine/Graphics/MeshRender.hpp
     include/StratiumEngine/Graphics/MeshRender2D.hpp
@@ -158,6 +160,7 @@ target_link_libraries(StratiumEngine.Graphics PUBLIC
     SDL3::SDL3
     glm::glm
 )
+target_link_libraries(StratiumEngine.Graphics PRIVATE SDL3_image::SDL3_image)
 
 if(BUILD_TESTING)
     add_executable(StratiumEngine.Graphics.Camera.Tests
@@ -179,4 +182,12 @@ if(BUILD_TESTING)
     stratium_copy_mingw_runtime(StratiumEngine.Graphics.OrthographicCamera.Tests)
     add_test(NAME StratiumEngine.Graphics.OrthographicCamera.Tests
         COMMAND StratiumEngine.Graphics.OrthographicCamera.Tests)
+
+    add_executable(StratiumEngine.Graphics.Image.Tests
+        tests/ImageDecoderTests.cpp
+    )
+    target_link_libraries(StratiumEngine.Graphics.Image.Tests PRIVATE
+        Stratium::Graphics SDL3_image::SDL3_image)
+    add_test(NAME StratiumEngine.Graphics.Image.Tests
+        COMMAND StratiumEngine.Graphics.Image.Tests)
 endif()

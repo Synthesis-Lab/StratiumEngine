@@ -347,6 +347,157 @@ namespace {
             "temporary reload destruction assets should be removed");
     }
 
+    void TestRuntimeComponentChangesAndDeterministicOrder()
+    {
+        const auto temporary_directory =
+            std::filesystem::temp_directory_path() /
+            ("StratiumLuaRuntimeChanges-" +
+             std::to_string(std::chrono::steady_clock::now()
+                                .time_since_epoch()
+                                .count()));
+        const auto scripts_directory = temporary_directory / "scripts";
+        std::filesystem::create_directories(scripts_directory);
+        {
+            std::ofstream file(scripts_directory / "first.lua", std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                    Stratium.Transform.set_position(
+                        self, Stratium.Math.vec3(1, 0, 0))
+                end
+                function on_tick(self, dt)
+                    local position = Stratium.Transform.get_position(self)
+                    position.x = position.x + 1
+                    Stratium.Transform.set_position(self, position)
+                end
+                function on_update(self, dt)
+                end
+                function on_destroy(self)
+                    local position = Stratium.Transform.get_position(self)
+                    position.x = position.x + 100
+                    Stratium.Transform.set_position(self, position)
+                end
+            )";
+        }
+        {
+            std::ofstream file(scripts_directory / "second.lua", std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                    Stratium.Transform.set_position(
+                        self, Stratium.Math.vec3(5, 0, 0))
+                end
+                function on_update(self, dt)
+                end
+                function on_destroy(self)
+                    local position = Stratium.Transform.get_position(self)
+                    position.x = position.x + 100
+                    Stratium.Transform.set_position(self, position)
+                end
+            )";
+        }
+        {
+            std::ofstream file(
+                scripts_directory / "ordered.lua", std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                    Stratium.Entity.create("started-" .. self.index)
+                end
+                function on_tick(self, dt)
+                    Stratium.Entity.create("ticked-" .. self.index)
+                end
+                function on_destroy(self)
+                    Stratium.Entity.create("destroyed-" .. self.index)
+                end
+            )";
+        }
+
+        Stratium::World world;
+        const auto changing = world.CreateEntity("Changing script");
+        world.AddTransform(changing);
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world),
+            "script engine should initialize for runtime component changes");
+        Check(scripting.StartScripts(temporary_directory),
+            "script engine should start with no initial script components");
+
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            changing, Stratium::LuaScriptComponent{"assets/scripts/first.lua", true});
+        scripting.Update(1.0f / 60.0f);
+        Check(world.TryGetTransform(changing)->GetLocalPosition().x == 1.0f,
+            "a script component added during Play should run on_start");
+        scripting.FixedUpdate(1.0f / 60.0f);
+        Check(world.TryGetTransform(changing)->GetLocalPosition().x == 2.0f,
+            "a runtime-added script should receive fixed updates");
+
+        auto* changing_component =
+            world.GetRegistry().TryGet<Stratium::LuaScriptComponent>(changing);
+        Check(changing_component != nullptr,
+            "runtime script component should remain attached");
+        changing_component->enabled = false;
+        scripting.Update(1.0f / 60.0f);
+        Check(world.TryGetTransform(changing)->GetLocalPosition().x == 102.0f,
+            "disabling a script component should invoke on_destroy");
+        changing_component->enabled = true;
+        scripting.Update(1.0f / 60.0f);
+        Check(world.TryGetTransform(changing)->GetLocalPosition().x == 1.0f,
+            "reenabling a script component should create a fresh instance");
+        changing_component->asset_id = "assets/scripts/second.lua";
+        scripting.Update(1.0f / 60.0f);
+        Check(world.TryGetTransform(changing)->GetLocalPosition().x == 5.0f,
+            "changing a script asset during Play should replace its instance");
+        scripting.StopScripts();
+        Check(world.TryGetTransform(changing)->GetLocalPosition().x == 105.0f,
+            "the replacement instance should receive on_destroy when Play stops");
+        scripting.Shutdown();
+
+        Stratium::World ordered_world;
+        const auto first = ordered_world.CreateEntity("First");
+        const auto second = ordered_world.CreateEntity("Second");
+        ordered_world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            second,
+            Stratium::LuaScriptComponent{"assets/scripts/ordered.lua", true});
+        ordered_world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            first,
+            Stratium::LuaScriptComponent{"assets/scripts/ordered.lua", true});
+        Stratium::Scripting::ScriptEngine ordered_scripting;
+        Check(ordered_scripting.Initialize(ordered_world),
+            "script engine should initialize for ordering checks");
+        Check(ordered_scripting.StartScripts(temporary_directory),
+            "ordered scripts should start");
+        ordered_scripting.FixedUpdate(1.0f / 60.0f);
+
+        std::vector<std::string> callback_created_names;
+        for (const auto entity : ordered_world.GetRegistry().GetAliveEntities()) {
+            const auto name = ordered_world.GetEntityName(entity);
+            if (name.starts_with("started-") || name.starts_with("ticked-")) {
+                callback_created_names.emplace_back(name);
+            }
+        }
+        Check(callback_created_names ==
+                  std::vector<std::string>{
+                      "started-0", "started-1", "ticked-0", "ticked-1"},
+            "script start and tick callbacks should use entity-index order");
+
+        ordered_scripting.StopScripts();
+        std::vector<std::string> destroy_names;
+        for (const auto entity : ordered_world.GetRegistry().GetAliveEntities()) {
+            const auto name = ordered_world.GetEntityName(entity);
+            if (name.starts_with("destroyed-")) {
+                destroy_names.emplace_back(name);
+            }
+        }
+        Check(destroy_names ==
+                  std::vector<std::string>{"destroyed-0", "destroyed-1"},
+            "script destroy callbacks should use entity-index order");
+        ordered_scripting.Shutdown();
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(temporary_directory, cleanup_error);
+        Check(!cleanup_error,
+            "temporary Lua runtime change assets should be removed");
+    }
+
 } // namespace
 
 int main()
@@ -355,6 +506,7 @@ int main()
     TestScriptErrorsAndLifecycle();
     TestEntityIsolatedLifecycleReloadAndInstructionBudget();
     TestReloadCallbacksCanDestroyTheirEntity();
+    TestRuntimeComponentChangesAndDeterministicOrder();
     std::cout << "Scripting tests passed.\n";
     return EXIT_SUCCESS;
 }

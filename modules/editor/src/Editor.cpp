@@ -4,6 +4,7 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
+#include "StratiumEngine/Graphics/ImageDecoder.hpp"
 #include "EditorHistory.hpp"
 #include "EditorAssetCatalog.hpp"
 #include "EditorConfig.hpp"
@@ -80,6 +81,23 @@ namespace Stratium::Editor {
                     return option.sample_count == sample_count;
                 });
             return found == MSAASampleOptions.end() ? nullptr : &*found;
+        }
+
+        bool IsImageExtension(std::string_view extension)
+        {
+            return extension == ".png" || extension == ".jpg" ||
+                   extension == ".jpeg" || extension == ".ktx2";
+        }
+
+        Graphics::ImageAssetFormat GetImageFormat(std::string_view extension)
+        {
+            if (extension == ".jpg" || extension == ".jpeg") {
+                return Graphics::ImageAssetFormat::JPEG;
+            }
+            if (extension == ".ktx2") {
+                return Graphics::ImageAssetFormat::KTX2;
+            }
+            return Graphics::ImageAssetFormat::PNG;
         }
 
         ImVec4 ToImGuiColor(Detail::SrgbColor color)
@@ -2198,13 +2216,14 @@ namespace Stratium::Editor {
                             [](unsigned char character) {
                                 return static_cast<char>(std::tolower(character));
                             });
-                        if ((extension == ".png" || extension == ".glb" ||
+                        const bool is_image = IsImageExtension(extension);
+                        if ((is_image || extension == ".glb" ||
                              extension == ".obj") &&
                             ImGui::BeginDragDropSource()) {
                             const auto relative_path =
                                 path.lexically_relative(m_asset_root)
                                     .generic_string();
-                            const char* payload_type = extension == ".png"
+                            const char* payload_type = is_image
                                 ? "STRATIUM_SPRITE_ASSET"
                                 : extension == ".glb"
                                     ? "STRATIUM_GLTF_ASSET"
@@ -2214,7 +2233,7 @@ namespace Stratium::Editor {
                                 relative_path.size() + 1);
                             ImGui::Text(
                                 "%s: %s",
-                                extension == ".png" ? "Sprite" : "3D Model",
+                                is_image ? "Sprite" : "3D Model",
                                 label.c_str());
                             ImGui::EndDragDropSource();
                         }
@@ -2344,14 +2363,15 @@ namespace Stratium::Editor {
             [](unsigned char character) {
                 return static_cast<char>(std::tolower(character));
             });
-        const bool selected_asset_is_png = normalized_extension == ".png";
+        const bool selected_asset_is_image =
+            IsImageExtension(normalized_extension);
         const bool selected_asset_is_audio =
             normalized_extension == ".wav" || normalized_extension == ".ogg";
         const bool selected_asset_is_ttf = normalized_extension == ".ttf";
         const bool can_edit = m_engine.IsPaused();
         ImGui::BeginDisabled(!can_edit || !selected_asset_is_file ||
-                             !selected_asset_is_png);
-        if (ImGui::Button("Create Sprite from Selected PNG")) {
+                             !selected_asset_is_image);
+        if (ImGui::Button("Create Sprite from Selected Image")) {
             CreateSpriteFromSelectedAsset();
         }
         ImGui::EndDisabled();
@@ -3169,8 +3189,9 @@ namespace Stratium::Editor {
             });
         if (relative_path.empty() || relative_path.is_absolute() ||
             relative_path.has_root_name() ||
-            *relative_path.begin() == ".." || extension != ".png") {
-            SetLastError("Sprite asset must be a PNG inside the assets directory.");
+            *relative_path.begin() == ".." || !IsImageExtension(extension)) {
+            SetLastError(
+                "Sprite asset must be a PNG, JPEG, or KTX2 file inside the assets directory.");
             return;
         }
         asset_path = relative_path.generic_string();
@@ -3207,7 +3228,7 @@ namespace Stratium::Editor {
             [](unsigned char character) {
                 return static_cast<char>(std::tolower(character));
             });
-        const auto asset_kind = extension == ".png"
+        const auto asset_kind = IsImageExtension(extension)
             ? Detail::AssetKind::Image
             : extension == ".glb"
                 ? Detail::AssetKind::GltfBinary
@@ -3230,7 +3251,7 @@ namespace Stratium::Editor {
             std::string{"Type: "} + Detail::GetAssetKindName(asset_kind) +
             "\nSize: " +
             std::to_string(file_size) + " bytes";
-        if (extension != ".png" && extension != ".glb" &&
+        if (!IsImageExtension(extension) && extension != ".glb" &&
             extension != ".obj") {
             return;
         }
@@ -3262,19 +3283,14 @@ namespace Stratium::Editor {
         }
         const auto& bytes = data->GetBytes();
         std::string decode_error;
-        if (extension == ".png") {
-            SDL_IOStream* stream =
-                SDL_IOFromConstMem(bytes.data(), bytes.size());
-            SDL_Surface* surface = stream ? SDL_LoadPNG_IO(stream, true) : nullptr;
-            if (surface) {
+        if (IsImageExtension(extension)) {
+            Graphics::DecodedImage decoded_image;
+            if (Graphics::DecodeImageAsset(
+                    GetImageFormat(extension), bytes,
+                    decoded_image, decode_error)) {
                 m_asset_inspection_summary +=
-                    "\nResolution: " + std::to_string(surface->w) + " x " +
-                    std::to_string(surface->h) + " px";
-                SDL_DestroySurface(surface);
-            } else {
-                decode_error =
-                    std::string{"Could not decode PNG dimensions: "} +
-                    SDL_GetError();
+                    "\nResolution: " + std::to_string(decoded_image.width) +
+                    " x " + std::to_string(decoded_image.height) + " px";
             }
         } else if (extension == ".glb") {
             std::string parse_error;
@@ -3408,7 +3424,23 @@ namespace Stratium::Editor {
         }
 
         auto& renderer = m_engine.GetRenderer();
-        const auto texture = renderer.CreateTextureFromPNG(data->GetBytes());
+        auto asset_extension =
+            std::filesystem::path{asset_path}.extension().string();
+        std::transform(
+            asset_extension.begin(), asset_extension.end(),
+            asset_extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        const auto texture = [&]() {
+            if (asset_extension == ".jpg" || asset_extension == ".jpeg") {
+                return renderer.CreateTextureFromJPEG(data->GetBytes());
+            }
+            if (asset_extension == ".ktx2") {
+                return renderer.CreateTextureFromKTX2(data->GetBytes());
+            }
+            return renderer.CreateTextureFromPNG(data->GetBytes());
+        }();
         const std::string renderer_error = renderer.GetLastError();
         if (!assets.Unload(asset)) {
             std::string cleanup_error;

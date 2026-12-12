@@ -191,7 +191,7 @@ engine.GetRenderer().DestroyMesh(mesh_2d);
 
 Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8 and PNG textures, vertex UVs, and sprite tint/alpha; textureless meshes use a white fallback texture. `MeshRender2D::texture` is the GPU handle, while `texture_asset_id` stores an asset-root-relative path for reload and persistence. SceneSerializer writes versioned JSON schema v1 and continues reading legacy text scenes v1-v5; runtime Physics velocities/handles and GPU handles are not persisted. The Asset Catalog also stores JSON metadata, and the Content Browser recognizes `.json` project files as JSON data.
 
-In the editor, select a PNG under `assets` in the Content Browser and click **Create Sprite from Selected PNG**. The editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. Support is currently limited to PNG and static sprites; sprite sheets/animation, batching, and importers for other image formats are not available.
+In the editor, select a PNG, JPEG/JPG, or KTX2 image under `assets` in the Content Browser and click **Create Sprite from Selected Image**, or drag the image into the 2D Scene viewport. The editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. KTX2 currently supports single-layer 2D RGBA8 UNORM/SRGB and the base mip; Basis/supercompressed and GPU block-compressed formats are unsupported. Sprite sheets/animation and batching remain out of scope.
 
 The Content Browser recognizes WAV and OGG Vorbis files as audio assets. The Asset Inspector's **Play Audio Preview** and **Stop Audio Preview** controls use the Engine Audio module and expose preview volume. The preview sound is released when stopped, another asset is selected, or the Editor shuts down.
 
@@ -359,7 +359,7 @@ if (!scripts.Execute(R"(
 }
 ```
 
-In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene v5. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`.
+In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene v5. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Components added/enabled or reassigned during Play are synchronized: the old instance receives `on_destroy` before the replacement receives `on_start`. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`.
 
 Recommended script template:
 

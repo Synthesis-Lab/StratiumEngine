@@ -36,3 +36,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## SDL_image
+
+The Graphics image decoder uses SDL_image v3.2.4 with its stb_image backend
+for JPEG decoding. SDL_image is distributed under the zlib license:
+https://github.com/libsdl-org/SDL_image/blob/release-3.2.4/LICENSE.txt.
+The bundled stb_image v2.30 component is public domain:
+https://github.com/nothings/stb/blob/master/stb_image.h.

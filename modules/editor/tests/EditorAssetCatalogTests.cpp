@@ -142,6 +142,8 @@ namespace {
         const auto asset_root = directory / "assets";
         const auto catalog_path = directory / ".stratium" / "asset_catalog.v1";
         WriteFile(asset_root / "image.png", "one");
+        WriteFile(asset_root / "photo.JPG", "jpeg");
+        WriteFile(asset_root / "texture.ktx2", "ktx2");
         WriteFile(asset_root / "remove.glb", "model");
 
         EditorAssetCatalog catalog;
@@ -173,6 +175,9 @@ namespace {
             "missing source should be reported as removed");
         Check(catalog.Find("new.lua")->kind == AssetKind::LuaScript,
             "Lua assets should be categorized");
+        Check(catalog.Find("photo.JPG")->kind == AssetKind::Image &&
+                  catalog.Find("texture.ktx2")->kind == AssetKind::Image,
+            "JPEG and KTX2 assets should be categorized as images");
 
         std::filesystem::remove_all(directory);
     }

@@ -191,7 +191,7 @@ engine.GetRenderer().DestroyMesh(mesh_2d);
 
 2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture ve PNG yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler; texture'sız mesh'ler beyaz fallback texture ile çizilir. `MeshRender2D` içindeki `TextureHandle` GPU kaynağını, `texture_asset_id` ise yeniden yükleme ve kalıcılık için assets köküne göreli yolu taşır. SceneSerializer sahneleri sürümlü JSON şema v1 biçiminde yazar ve legacy metin v1-v5 dosyalarını okumayı sürdürür; Physics runtime handle/hızları ve GPU handle'ları kaydedilmez. Asset Catalog da JSON metadata saklar; Content Browser `.json` proje dosyalarını JSON data olarak tanır.
 
-Editörde Content Browser'dan `assets` altındaki bir PNG'yi seçip **Create Sprite from Selected PNG** düğmesine basın. Texture `AssetManager` üzerinden yüklenir, GPU kaynağı editör boyunca önbelleğe alınır ve yeni 2D Quad'a atanır. Inspector'dan layer ve tint düzenlenebilir. Destek şu an PNG ve temel statik sprite çizimiyle sınırlıdır; sprite sheet/animasyon, batching ve diğer görsel formatları için importer yoktur.
+Editörde Content Browser'dan `assets` altındaki PNG, JPEG/JPG veya KTX2 görselini seçip **Create Sprite from Selected Image** düğmesine basın ya da görseli 2D Scene viewport'una sürükleyin. Texture `AssetManager` üzerinden yüklenir, GPU kaynağı editör boyunca önbelleğe alınır ve yeni 2D Quad'a atanır. Inspector'dan layer ve tint düzenlenebilir. KTX2 kapsamı tek katmanlı 2D RGBA8 UNORM/SRGB ile base mip'tir; Basis/supercompressed ve GPU block-compressed formatlar desteklenmez. Sprite sheet/animasyon ve batching kapsam dışıdır.
 
 Content Browser WAV ve OGG Vorbis dosyalarını audio asset'i olarak tanır. Asset Inspector'daki **Play Audio Preview** ve **Stop Audio Preview** kontrolleri motorun Audio modülünü kullanır; preview volume ayarlanabilir. Preview sesi durdurulduğunda, başka asset seçildiğinde veya Editor kapatıldığında serbest bırakılır.
 
@@ -359,7 +359,7 @@ if (!scripts.Execute(R"(
 }
 ```
 
-Editor Inspector'da seçili `.lua` asset'ini entity'ye ekleyin; `Enabled` durumu ve asset referansı sahne v5'e kaydedilir. Play başladığında her entity için ayrı global ortam oluşturulur. `on_start(self)` bir kez, `on_tick(self, dt)` sabit simülasyon adımında, `on_update(self, dt)` her frame ve `on_destroy(self)` instance kapanırken çağrılır. Script dosyası değiştiğinde Play sırasında hot reload uygulanır. State taşımak için isteğe bağlı `on_save(self)` bir tablo döndürür; yeni ortam `on_reload(self, state)` tanımlayabilir. Bu callback yoksa yeni script `on_start` ile başlatılır.
+Editor Inspector'da seçili `.lua` asset'ini entity'ye ekleyin; `Enabled` durumu ve asset referansı sahne v5'e kaydedilir. Play başladığında her entity için ayrı global ortam oluşturulur. `on_start(self)` bir kez, `on_tick(self, dt)` sabit simülasyon adımında, `on_update(self, dt)` her frame ve `on_destroy(self)` instance kapanırken çağrılır. Play sırasında component eklenir/etkinleştirilir veya asset'i değiştirilirse runtime bunu senkronize eder; önceki instance `on_destroy`, yenisi `on_start` alır. Script dosyası değiştiğinde Play sırasında hot reload uygulanır. State taşımak için isteğe bağlı `on_save(self)` bir tablo döndürür; yeni ortam `on_reload(self, state)` tanımlayabilir. Bu callback yoksa yeni script `on_start` ile başlatılır.
 
 Önerilen script iskeleti:
 
