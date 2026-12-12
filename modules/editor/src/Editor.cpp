@@ -10,6 +10,7 @@
 #include "EditorFontValidation.hpp"
 #include "EditorPalette.hpp"
 #include "GltfAssetParser.hpp"
+#include "ObjAssetParser.hpp"
 #include "ViewportMath.hpp"
 
 #include "imgui.h"
@@ -386,6 +387,14 @@ namespace Stratium::Editor {
                     renderer.GetLastError());
             }
         }
+        for (const auto& [asset_id, mesh] : m_obj_meshes) {
+            (void)asset_id;
+            if (renderer.IsMeshValid(mesh) && !renderer.DestroyMesh(mesh)) {
+                SetLastError(
+                    "Could not release imported OBJ mesh: " +
+                    renderer.GetLastError());
+            }
+        }
         for (const auto& [asset_id, texture] : m_gltf_textures) {
             (void)asset_id;
             if (renderer.IsTextureValid(texture) &&
@@ -526,6 +535,9 @@ namespace Stratium::Editor {
         if (m_gltf_resolution_pending) {
             ResolveGltfMeshes();
         }
+        if (m_obj_resolution_pending) {
+            ResolveObjMeshes();
+        }
         if (m_sprite_resolution_pending) {
             m_sprite_resolution_pending = false;
             ResolveSpriteTextures();
@@ -536,6 +548,14 @@ namespace Stratium::Editor {
             if (LoadGltfAsset(asset_path)) {
                 CreateEntitiesFromGltfAsset(
                     asset_path, m_pending_gltf_position);
+            }
+        }
+        if (!m_pending_obj_asset_path.empty()) {
+            auto asset_path = std::move(m_pending_obj_asset_path);
+            m_pending_obj_asset_path.clear();
+            if (LoadObjAsset(asset_path)) {
+                CreateEntitiesFromObjAsset(
+                    asset_path, m_pending_obj_position);
             }
         }
         if (m_editor_font_change_pending) {
@@ -1964,6 +1984,32 @@ namespace Stratium::Editor {
                             QueueGltfFromAsset(asset_path, placement_position);
                         }
                     }
+                } else if (const ImGuiPayload* payload =
+                               ImGui::AcceptDragDropPayload(
+                                   "STRATIUM_OBJ_ASSET")) {
+                    if (!m_engine.IsPaused()) {
+                        SetLastError(
+                            "Pause simulation before placing a 3D model.");
+                    } else if (m_scene_mode != SceneMode::ThreeD) {
+                        SetLastError(
+                            "OBJ models can only be placed in a 3D scene.");
+                    } else if (payload->DataSize > 1 &&
+                               static_cast<const char*>(payload->Data)
+                                       [payload->DataSize - 1] == '\0') {
+                        const std::string asset_path{
+                            static_cast<const char*>(payload->Data),
+                            static_cast<std::size_t>(payload->DataSize - 1)};
+                        glm::vec3 placement_position;
+                        if (!compute_placement_position(
+                                glm::vec3{0.0f}, {0.0f, 1.0f, 0.0f},
+                                0.5f, false,
+                                placement_position)) {
+                            SetLastError(
+                                "Could not place the OBJ model: invalid viewport ray or ground-plane intersection.");
+                        } else {
+                            QueueObjFromAsset(asset_path, placement_position);
+                        }
+                    }
                 }
                 ImGui::EndDragDropTarget();
             }
@@ -2152,15 +2198,17 @@ namespace Stratium::Editor {
                             [](unsigned char character) {
                                 return static_cast<char>(std::tolower(character));
                             });
-                        if ((extension == ".png" || extension == ".glb") &&
+                        if ((extension == ".png" || extension == ".glb" ||
+                             extension == ".obj") &&
                             ImGui::BeginDragDropSource()) {
                             const auto relative_path =
                                 path.lexically_relative(m_asset_root)
                                     .generic_string();
-                            const char* payload_type =
-                                extension == ".png"
-                                    ? "STRATIUM_SPRITE_ASSET"
-                                    : "STRATIUM_GLTF_ASSET";
+                            const char* payload_type = extension == ".png"
+                                ? "STRATIUM_SPRITE_ASSET"
+                                : extension == ".glb"
+                                    ? "STRATIUM_GLTF_ASSET"
+                                    : "STRATIUM_OBJ_ASSET";
                             ImGui::SetDragDropPayload(
                                 payload_type, relative_path.c_str(),
                                 relative_path.size() + 1);
@@ -3163,22 +3211,27 @@ namespace Stratium::Editor {
             ? Detail::AssetKind::Image
             : extension == ".glb"
                 ? Detail::AssetKind::GltfBinary
-                : extension == ".ttf"
-                    ? Detail::AssetKind::TrueTypeFont
-                    : extension == ".lua"
-                        ? Detail::AssetKind::LuaScript
-                        : extension == ".wav" || extension == ".ogg"
-                            ? Detail::AssetKind::Audio
-                            : extension == ".json"
-                                ? Detail::AssetKind::JsonData
-                                : extension == ".stratium"
-                                    ? Detail::AssetKind::Scene
-                                    : Detail::AssetKind::Unsupported;
+                : extension == ".obj"
+                    ? Detail::AssetKind::ObjModel
+                    : extension == ".mtl"
+                        ? Detail::AssetKind::ObjMaterialLibrary
+                        : extension == ".ttf"
+                            ? Detail::AssetKind::TrueTypeFont
+                            : extension == ".lua"
+                                ? Detail::AssetKind::LuaScript
+                                : extension == ".wav" || extension == ".ogg"
+                                    ? Detail::AssetKind::Audio
+                                    : extension == ".json"
+                                        ? Detail::AssetKind::JsonData
+                                        : extension == ".stratium"
+                                            ? Detail::AssetKind::Scene
+                                            : Detail::AssetKind::Unsupported;
         m_asset_inspection_summary =
             std::string{"Type: "} + Detail::GetAssetKindName(asset_kind) +
             "\nSize: " +
             std::to_string(file_size) + " bytes";
-        if (extension != ".png" && extension != ".glb") {
+        if (extension != ".png" && extension != ".glb" &&
+            extension != ".obj") {
             return;
         }
 
@@ -3223,7 +3276,7 @@ namespace Stratium::Editor {
                     std::string{"Could not decode PNG dimensions: "} +
                     SDL_GetError();
             }
-        } else {
+        } else if (extension == ".glb") {
             std::string parse_error;
             const auto validate_mesh =
                 [](Detail::ImportedGltfMesh&&, std::string&) { return true; };
@@ -3234,6 +3287,63 @@ namespace Stratium::Editor {
                     "\nImport validation: passed";
             } else {
                 decode_error = "GLB import validation failed: " + parse_error;
+            }
+        } else {
+            std::string parse_error;
+            std::size_t mesh_count = 0;
+            const auto resolve_material =
+                [this](
+                    std::string_view material_path,
+                    std::vector<std::byte>& material_bytes,
+                    std::string& error) {
+                    const auto material_asset =
+                        m_engine.GetAssets().Load(material_path);
+                    if (!material_asset) {
+                        error =
+                            "Could not load OBJ material library '" +
+                            std::string{material_path} + "': " +
+                            m_engine.GetAssets().GetLastError();
+                        return false;
+                    }
+                    const auto* material_data =
+                        m_engine.GetAssets().Get(material_asset);
+                    if (!material_data) {
+                        error =
+                            "Loaded OBJ material library could not be accessed.";
+                        if (!m_engine.GetAssets().Unload(material_asset)) {
+                            error +=
+                                " Asset cleanup failed: " +
+                                m_engine.GetAssets().GetLastError();
+                        }
+                        return false;
+                    }
+                    const auto material_bytes_view =
+                        material_data->GetBytes();
+                    material_bytes.assign(
+                        material_bytes_view.begin(),
+                        material_bytes_view.end());
+                    if (!m_engine.GetAssets().Unload(material_asset)) {
+                        error =
+                            "Could not release OBJ material library: " +
+                            m_engine.GetAssets().GetLastError();
+                        return false;
+                    }
+                    return true;
+                };
+            const auto validate_mesh =
+                [&mesh_count](
+                    Detail::ImportedObjMesh&&, std::string&) {
+                    ++mesh_count;
+                    return true;
+                };
+            if (Detail::ParseObjMeshes(
+                    relative_path.generic_string(), bytes, resolve_material,
+                    validate_mesh, parse_error)) {
+                m_asset_inspection_summary +=
+                    "\nImport validation: passed (" +
+                    std::to_string(mesh_count) + " material part(s))";
+            } else {
+                decode_error = "OBJ import validation failed: " + parse_error;
             }
         }
         const bool unloaded = assets.Unload(asset);
@@ -4067,6 +4177,7 @@ namespace Stratium::Editor {
 
         ResolveBuiltInMeshes();
         m_gltf_resolution_pending = true;
+        m_obj_resolution_pending = true;
         m_sprite_resolution_pending = true;
         m_script_engine.Shutdown();
         m_lua_available = m_script_engine.Initialize(m_engine.GetWorld());
@@ -4136,6 +4247,8 @@ namespace Stratium::Editor {
                 mesh_3d->mesh = ResolveMeshAsset(mesh_3d->asset_id, SceneMode::ThreeD);
                 if (mesh_3d->asset_id.starts_with(GltfAssetPrefix)) {
                     m_gltf_resolution_pending = true;
+                } else if (mesh_3d->asset_id.starts_with("obj://")) {
+                    m_obj_resolution_pending = true;
                 }
             }
         }

@@ -97,10 +97,16 @@ namespace Stratium::Editor {
             std::string asset_path, const glm::vec3& placement_position);
         void QueueGltfFromAsset(
             std::string asset_path, const glm::vec3& placement_position);
+        void QueueObjFromAsset(
+            std::string asset_path, const glm::vec3& placement_position);
         bool LoadGltfAsset(std::string_view asset_path);
+        bool LoadObjAsset(std::string_view asset_path);
         void CreateEntitiesFromGltfAsset(
             std::string_view asset_path, const glm::vec3& placement_position);
+        void CreateEntitiesFromObjAsset(
+            std::string_view asset_path, const glm::vec3& placement_position);
         void ResolveGltfMeshes();
+        void ResolveObjMeshes();
         void InspectSelectedAsset();
         Graphics::TextureHandle LoadSpriteTexture(
             std::string_view asset_path);
@@ -170,6 +176,8 @@ namespace Stratium::Editor {
         std::string m_pending_sprite_asset_path;
         std::string m_pending_gltf_asset_path;
         glm::vec3 m_pending_gltf_position{0.0f};
+        std::string m_pending_obj_asset_path;
+        glm::vec3 m_pending_obj_position{0.0f};
         std::string m_asset_inspection_summary;
         std::string m_asset_inspection_error;
         glm::vec3 m_pending_sprite_position{0.0f};
@@ -179,11 +187,14 @@ namespace Stratium::Editor {
         std::string m_play_snapshot;
         std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
         std::unordered_map<std::string, Graphics::MeshHandle> m_gltf_meshes;
+        std::unordered_map<std::string, Graphics::MeshHandle> m_obj_meshes;
         std::unordered_map<std::string, Graphics::TextureHandle> m_gltf_textures;
         std::unordered_map<std::string, Graphics::TextureHandle>
             m_gltf_mesh_textures;
         std::unordered_map<std::string, bool> m_gltf_mesh_alpha_blending;
+        std::unordered_map<std::string, bool> m_obj_mesh_alpha_blending;
         std::vector<std::string> m_loaded_gltf_assets;
+        std::vector<std::string> m_loaded_obj_assets;
         ECS::Entity m_selected_entity;
         ECS::Entity m_entity_to_delete;
         ECS::Entity m_entity_to_duplicate;
@@ -217,6 +228,7 @@ namespace Stratium::Editor {
         bool m_snap_enabled = false;
         bool m_sprite_resolution_pending = false;
         bool m_gltf_resolution_pending = false;
+        bool m_obj_resolution_pending = false;
         bool m_editor_font_change_pending = false;
         bool m_transform_dragging = false;
         ThemePreference m_theme_preference = ThemePreference::System;

@@ -11,6 +11,8 @@ namespace Stratium::Editor::Detail {
     enum class AssetKind {
         Image,
         GltfBinary,
+        ObjModel,
+        ObjMaterialLibrary,
         TrueTypeFont,
         LuaScript,
         Audio,

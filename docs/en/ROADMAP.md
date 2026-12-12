@@ -65,14 +65,15 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ## Alpha editor and content goals
 
-These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases. Audio and JSON integration are complete; the other items are not implemented yet. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
+These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases. Audio, JSON, TOML, TTF, and basic OBJ integration are complete; JPEG/JPG and KTX2 are next. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
 
 - **Audio — complete:** The Editor recognizes WAV and OGG Vorbis assets and provides preview play/stop and volume controls in the Asset Inspector. Audio tests cover WAV/OGG decoding and playback, volume, stopping, and malformed OGG errors; the Editor GPU integration test verifies preview/stop.
 - **JSON data — complete:** SceneSerializer and Asset Catalog use versioned JSON while retaining legacy scene/catalog compatibility and migration. `JsonDataSerializer` serializes and deserializes arbitrary game-data payloads in a `stratium.data` v1 envelope; it rejects unknown versions and malformed/missing fields without modifying the output on failure.
 - **TOML configuration — complete:** The project startup scene is stored in `.stratium/project.toml`, and Editor theme/MSAA preferences in `editor.toml` under the user preferences directory. Both documents have format/version fields; missing files use defaults and malformed/unsupported files report errors. Legacy `.ini` settings remain readable, Editor preferences migrate to TOML, and new writes are atomic. Dear ImGui's layout file remains `layout.ini`.
 - **TrueType fonts — complete:** The Content Browser recognizes `.ttf` assets; the Asset Inspector can select/reload an Editor font or restore the built-in default. Paths are confined to project `assets/`, sources are validated before atlas loading and limited to 32 MiB, atlas changes run outside ImGui frames, and font lifetime/DPI scaling are handled.
-- **3D models:** Add OBJ import alongside existing glTF 2.0/GLB support. Initial scope is static meshes; define supported geometry, normals/UVs, OBJ/MTL material limits, and malformed-file behavior.
-- **2D images/textures:** Add JPEG/JPG and KTX2 alongside existing PNG support. Define supported GPU formats and KTX2 transcode/fallback behavior; verify memory/resource cleanup and Content Browser preview.
+- **3D models — basic OBJ support complete:** The Content Browser recognizes `.obj`/`.mtl`; static polygon faces are triangulated, positive/negative indices and normals/UVs are supported, along with basic MTL `Kd`, `d`, and `Tr`. The Asset Inspector validates OBJ data on the CPU, and imported models can be placed in a scene and restored after reopening. Limits are 128 MiB per OBJ, 16 MiB per MTL, 1 MiB per line, and 5 million elements; MTL texture maps are explicitly rejected. Object/group splitting, animation, and advanced materials are unsupported.
+- **2D images/textures — JPEG/JPG next:** Add JPEG/JPG alongside PNG and verify asset recognition, decoding, preview, error reporting, and resource lifetime.
+- **2D images/textures — KTX2 after JPEG/JPG:** Define supported GPU formats and transcode/fallback behavior; verify memory/resource cleanup and Content Browser preview.
 
 **Alpha acceptance gate:** Each format is identified correctly in the Content Browser; valid assets load/preview or work in scenes; malformed and unsupported content reports actionable errors; project/scene data passes versioning and migration tests.
 

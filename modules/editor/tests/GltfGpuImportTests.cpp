@@ -41,6 +41,47 @@ namespace Stratium::Editor::Detail {
             editor.ResolveGltfMeshes();
         }
 
+        static bool LoadObjAsset(Editor& editor, std::string_view path)
+        {
+            return editor.LoadObjAsset(path);
+        }
+
+        static void CreateEntitiesFromObjAsset(
+            Editor& editor, std::string_view path,
+            const glm::vec3& placement_position = glm::vec3{0.0f})
+        {
+            editor.CreateEntitiesFromObjAsset(path, placement_position);
+        }
+
+        static void ResolveObjMeshes(Editor& editor)
+        {
+            editor.ResolveObjMeshes();
+        }
+
+        static std::size_t ObjMeshCount(const Editor& editor)
+        {
+            return editor.m_obj_meshes.size();
+        }
+
+        static bool IsObjAlphaBlended(
+            const Editor& editor, std::string_view mesh_asset_id)
+        {
+            const auto found = editor.m_obj_mesh_alpha_blending.find(
+                std::string{mesh_asset_id});
+            return found != editor.m_obj_mesh_alpha_blending.end() &&
+                   found->second;
+        }
+
+        static Graphics::MeshHandle GetObjMesh(
+            const Editor& editor, std::string_view mesh_asset_id)
+        {
+            const auto found =
+                editor.m_obj_meshes.find(std::string{mesh_asset_id});
+            return found == editor.m_obj_meshes.end()
+                ? Graphics::MeshHandle{}
+                : found->second;
+        }
+
         static void ConfigureProject(Editor& editor, const std::filesystem::path& root)
         {
             editor.m_project_root = root;
@@ -348,6 +389,23 @@ namespace {
         }
     }
 
+    void WriteText(
+        const std::filesystem::path& path, std::string_view contents)
+    {
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            throw std::runtime_error(
+                "Could not create fixture file: " + path.string());
+        }
+        file.write(
+            contents.data(), static_cast<std::streamsize>(contents.size()));
+        if (!file) {
+            throw std::runtime_error(
+                "Could not write fixture file: " + path.string());
+        }
+    }
+
     void TestImportRollbackAndSceneReopen()
     {
         TemporaryDirectory temporary_directory;
@@ -362,6 +420,19 @@ namespace {
         WriteBytes(
             asset_root / "models" / "blended.glb",
             BuildTexturedGlb(false, true));
+        WriteText(
+            asset_root / "models" / "painted.obj",
+            "mtllib painted.mtl\n"
+            "v 0 0 0\n"
+            "v 1 0 0\n"
+            "v 0 1 0\n"
+            "usemtl painted\n"
+            "f -3 -2 -1\n");
+        WriteText(
+            asset_root / "models" / "painted.mtl",
+            "newmtl painted\n"
+            "Kd 0.8 0.2 0.1\n"
+            "Tr 0.25\n");
         std::filesystem::copy_file(
             std::filesystem::path{STRATIUM_TEST_PROJECT_ROOT} /
                 "assets" / "models" / "TrafficCone.glb",
@@ -399,10 +470,12 @@ namespace {
             "Could not reserve a texture handle before rollback test.");
 
         std::string saved_scene;
+        std::string saved_obj_scene;
         Graphics::MeshHandle imported_mesh;
         Graphics::TextureHandle imported_texture;
         Graphics::MeshHandle imported_blended_mesh;
         Graphics::TextureHandle imported_blended_texture;
+        Graphics::MeshHandle imported_obj_mesh;
         {
             EditorInstance editor{
                 engine, temporary_directory.Path() / "preferences"};
@@ -506,6 +579,47 @@ namespace {
                     serialize_error);
 
             Check(
+                EditorTestAccess::EditorIntegrationTestAccess::LoadObjAsset(
+                    editor, "models/painted.obj"),
+                "OBJ/MTL import failed: " + editor.GetLastError());
+            Check(
+                EditorTestAccess::EditorIntegrationTestAccess::ObjMeshCount(
+                    editor) == 1 &&
+                    EditorTestAccess::EditorIntegrationTestAccess::
+                        IsObjAlphaBlended(
+                            editor, "obj://models/painted.obj#0"),
+                "OBJ import should cache its mesh and MTL opacity.");
+            EditorTestAccess::EditorIntegrationTestAccess::
+                CreateEntitiesFromObjAsset(
+                    editor, "models/painted.obj", {0.0f, 0.0f, 0.5f});
+            imported_obj_mesh =
+                EditorTestAccess::EditorIntegrationTestAccess::GetObjMesh(
+                    editor, "obj://models/painted.obj#0");
+            Check(renderer.IsMeshValid(imported_obj_mesh),
+                "Imported OBJ GPU mesh should be valid.");
+            bool found_obj_component = false;
+            for (const auto entity :
+                 engine.GetWorld().GetRegistry().GetAliveEntities()) {
+                const auto* mesh = engine.GetWorld().GetRegistry()
+                                       .TryGet<Graphics::MeshRender>(entity);
+                if (mesh &&
+                    mesh->asset_id == "obj://models/painted.obj#0") {
+                    found_obj_component =
+                        mesh->mesh.index == imported_obj_mesh.index &&
+                        mesh->mesh.generation ==
+                            imported_obj_mesh.generation &&
+                        mesh->alpha_blended;
+                }
+            }
+            Check(found_obj_component,
+                "OBJ entity should use its cached mesh and opacity mode.");
+            Check(
+                SceneSerializer::Serialize(
+                    engine.GetWorld(), saved_obj_scene, serialize_error),
+                "Could not serialize the imported OBJ scene: " +
+                    serialize_error);
+
+            Check(
                 EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
                     editor, "models/TrafficCone.glb"),
                 "The real project GLB sample failed to import: " +
@@ -523,15 +637,21 @@ namespace {
             "Editor destruction should release imported BLEND meshes.");
         Check(!renderer.IsTextureValid(imported_blended_texture),
             "Editor destruction should release imported BLEND textures.");
+        Check(!renderer.IsMeshValid(imported_obj_mesh),
+            "Editor destruction should release imported OBJ meshes.");
 
         std::string scene_error;
         Check(
             SceneSerializer::Deserialize(
                 engine.GetWorld(), saved_scene, scene_error),
             "Could not restore serialized GLB scene: " + scene_error);
+        Check(
+            SceneSerializer::Deserialize(
+                engine.GetWorld(), saved_obj_scene, scene_error),
+            "Could not restore serialized OBJ scene: " + scene_error);
         const auto entities = engine.GetWorld().GetRegistry().GetAliveEntities();
-        Check(entities.size() == 2,
-            "Scene reopen should restore the opaque and blended model entities.");
+        Check(entities.size() == 3,
+            "Scene reopen should restore GLB and OBJ model entities.");
         for (const auto entity : entities) {
             Check(
                 !engine.GetWorld().GetRegistry()
@@ -545,10 +665,19 @@ namespace {
                 engine, temporary_directory.Path() / "preferences"};
             EditorTestAccess::EditorIntegrationTestAccess::ResolveGltfMeshes(
                 reopened_editor);
+            EditorTestAccess::EditorIntegrationTestAccess::ResolveObjMeshes(
+                reopened_editor);
             bool found_blended_mesh = false;
+            bool found_obj_mesh = false;
             for (const auto entity : entities) {
                 const auto& mesh = engine.GetWorld().GetRegistry()
                                        .Get<Graphics::MeshRender>(entity);
+                if (mesh.asset_id == "obj://models/painted.obj#0") {
+                    Check(renderer.IsMeshValid(mesh.mesh),
+                        "Scene reopen should rebuild the imported OBJ mesh.");
+                    found_obj_mesh = mesh.alpha_blended;
+                    continue;
+                }
                 Check(renderer.IsMeshValid(mesh.mesh),
                     "Scene reopen should rebuild the imported GPU mesh.");
                 Check(renderer.IsTextureValid(mesh.texture),
@@ -559,6 +688,8 @@ namespace {
             }
             Check(found_blended_mesh,
                 "Scene reopen should restore the imported BLEND material mode.");
+            Check(found_obj_mesh,
+                "Scene reopen should restore the OBJ MTL opacity mode.");
 
             constexpr std::array sample_counts{
                 SDL_GPU_SAMPLECOUNT_1, SDL_GPU_SAMPLECOUNT_2,

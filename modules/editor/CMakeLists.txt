@@ -6,6 +6,8 @@ add_library(StratiumEngine.Editor.UI STATIC
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
     src/GltfImport.cpp
+    src/ObjAssetParser.cpp
+    src/ObjImport.cpp
     include/StratiumEngine/Editor/Editor.hpp
 )
 add_library(Stratium::Editor ALIAS StratiumEngine.Editor.UI)
@@ -180,5 +182,20 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Font.Tests
         COMMAND StratiumEngine.Editor.Font.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.Obj.Tests
+        tests/ObjAssetParserTests.cpp
+        src/ObjAssetParser.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.Obj.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_features(StratiumEngine.Editor.Obj.Tests PRIVATE cxx_std_20)
+    target_link_libraries(
+        StratiumEngine.Editor.Obj.Tests PRIVATE Stratium::Graphics)
+    add_test(
+        NAME StratiumEngine.Editor.Obj.Tests
+        COMMAND StratiumEngine.Editor.Obj.Tests
     )
 endif()

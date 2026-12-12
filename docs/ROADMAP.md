@@ -66,14 +66,15 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ## Alpha sürüm için Editor ve içerik hedefleri
 
-Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alpha sürüm kapsamına eklendi. Audio ve JSON entegrasyonları tamamlandı; diğer maddeler henüz uygulanmış özellikler değildir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
+Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alpha sürüm kapsamına eklendi. Audio, JSON, TOML, TTF ve temel OBJ entegrasyonları tamamlandı; JPEG/JPG ve KTX2 sıradaki işlerdir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
 
 - **Ses — tamamlandı:** Editor WAV ve OGG Vorbis asset'lerini tanır; Asset Inspector'dan önizleme başlatma/durdurma ve volume ayarı sunar. Audio testleri WAV/OGG decode ve oynatmayı, volume, durdurmayı ve bozuk OGG hatasını kapsar; Editor GPU entegrasyon testi preview/stop akışını doğrular.
 - **JSON verisi — tamamlandı:** SceneSerializer ve Asset Catalog sürümlü JSON kullanır; eski sahne ve catalog biçimleri uyumluluk/migration kapsamında korunur. Genel oyun verisi için `JsonDataSerializer`, `stratium.data` v1 envelope'ı içinde serbest biçimli JSON payload'larını serialize/deserialize eder; bilinmeyen sürüm ve bozuk/eksik alanları reddeder, hata durumunda hedef veriyi değiştirmez.
 - **TOML konfigürasyonu — tamamlandı:** Proje başlangıç sahnesi `.stratium/project.toml` içinde, Editor tema/MSAA tercihleri kullanıcı dizinindeki `editor.toml` içinde saklanır. Her iki dosya da format/sürüm alanları taşır; eksik dosyalarda varsayılanlar kullanılır, bozuk/uyumsuz dosyalar açık hatayla reddedilir. `.ini` ayarları okunur, Editor tercihleri TOML'a taşınır ve yeni yazımlar atomiktir. Dear ImGui yerleşim dosyası `layout.ini` olarak kalır.
 - **TrueType font — tamamlandı:** Content Browser `.ttf` asset'lerini tanır; Asset Inspector'dan Editor fontu olarak seçme/yenileme ve varsayılan fonta dönme sunulur. Font yolu proje `assets/` köküyle sınırlandırılır, kaynak yüklemeden önce doğrulanır, 32 MiB ile sınırlıdır; atlas güncellemeleri ImGui frame'i dışında uygulanır, kaynak yaşam döngüsü ve DPI ölçeklemesi korunur.
-- **3D model:** Mevcut glTF 2.0/GLB'ye ek OBJ import'u. İlk kapsam statik mesh'tir; desteklenen geometri, normals/UV, OBJ/MTL materyal sınırları ve hatalı dosya davranışı ayrıca tanımlanmalı.
-- **2D görsel/texture:** Mevcut PNG'ye JPEG/JPG ve KTX2 ekle. KTX2 için desteklenen GPU formatları ve transcode/fallback politikası, bellek/kaynak temizliği ve Content Browser önizlemesi doğrulanmalı.
+- **3D model — temel OBJ desteği tamamlandı:** Content Browser `.obj`/`.mtl` dosyalarını tanır; statik polygon yüzleri üçgenlere dönüştürülür, pozitif/negatif indeksler, normals/UV ve temel MTL `Kd`, `d`, `Tr` değerleri desteklenir. Asset Inspector CPU import doğrulaması yapar, OBJ sahneye bırakılıp yeniden açılabilir. Import 128 MiB OBJ, 16 MiB MTL, 1 MiB satır ve 5 milyon eleman sınırlarına tabidir; MTL texture map'leri açıkça reddedilir. Object/group ayrımı, animasyon ve gelişmiş materyaller desteklenmez.
+- **2D görsel/texture — sıradaki JPEG/JPG:** Mevcut PNG'ye JPEG/JPG desteği ekle ve içerik tanıma, decode, preview ve hata/kaynak yaşam döngüsünü doğrula.
+- **2D görsel/texture — JPEG/JPG sonrasında KTX2:** Desteklenen GPU formatlarını ve transcode/fallback politikasını belirle; bellek/kaynak temizliği ve Content Browser önizlemesini doğrula.
 
 **Alpha kabul kapısı:** Her format Content Browser'da doğru tanınır; geçerli örnek yüklenir/önizlenir veya sahnede kullanılır; hatalı ve desteklenmeyen içerik açık hata üretir; proje/sahne verisi sürüm ve migration testlerinden geçer.
 

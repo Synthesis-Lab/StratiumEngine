@@ -57,6 +57,12 @@ namespace Stratium::Editor::Detail {
             if (extension == ".glb") {
                 return AssetKind::GltfBinary;
             }
+            if (extension == ".obj") {
+                return AssetKind::ObjModel;
+            }
+            if (extension == ".mtl") {
+                return AssetKind::ObjMaterialLibrary;
+            }
             if (extension == ".ttf") {
                 return AssetKind::TrueTypeFont;
             }
@@ -612,6 +618,10 @@ namespace Stratium::Editor::Detail {
             return "PNG image";
         case AssetKind::GltfBinary:
             return "glTF 2.0 binary model";
+        case AssetKind::ObjModel:
+            return "Wavefront OBJ model";
+        case AssetKind::ObjMaterialLibrary:
+            return "Wavefront MTL material library";
         case AssetKind::TrueTypeFont:
             return "TrueType font";
         case AssetKind::LuaScript:

@@ -60,6 +60,8 @@ namespace {
         const auto catalog_path = directory / ".stratium" / "asset_catalog.v1";
         WriteFile(asset_root / "folder name" / "Hero.PNG", "png");
         WriteFile(asset_root / "model.glb", "glb-data");
+        WriteFile(asset_root / "model.OBJ", "obj-data");
+        WriteFile(asset_root / "materials" / "simple.MTL", "mtl-data");
         WriteFile(asset_root / "fonts" / "interface.ttf", "font-data");
         WriteFile(asset_root / "audio" / "theme.WAV", "wav-data");
         WriteFile(asset_root / "audio" / "ambience.ogg", "ogg-data");
@@ -70,9 +72,9 @@ namespace {
         std::string error;
         Check(catalog.Refresh(asset_root, catalog_path, error),
             "first catalog scan should succeed");
-        Check(catalog.GetEntries().size() == 7,
+        Check(catalog.GetEntries().size() == 9,
             "catalog should index regular files recursively");
-        Check(catalog.GetChanges().size() == 7,
+        Check(catalog.GetChanges().size() == 9,
             "initial scan should report all files as added");
 
         const auto* image = catalog.Find("folder name/Hero.PNG");
@@ -84,6 +86,12 @@ namespace {
         Check(catalog.Find("audio/theme.WAV")->kind == AssetKind::Audio &&
                   catalog.Find("audio/ambience.ogg")->kind == AssetKind::Audio,
             "WAV and OGG files should be recognized as audio assets");
+        Check(catalog.Find("model.OBJ")->kind == AssetKind::ObjModel,
+            "OBJ model detection should be case-insensitive");
+        Check(
+            catalog.Find("materials/simple.MTL")->kind ==
+                AssetKind::ObjMaterialLibrary,
+            "MTL material libraries should be recognized");
         Check(catalog.Find("data/profile.json")->kind == AssetKind::JsonData,
             "JSON game data files should be recognized");
         Check(catalog.Find("fonts/interface.ttf")->kind == AssetKind::TrueTypeFont,

@@ -170,7 +170,8 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 - Editor entegrasyon regresyonu dilimi: Vulkan test hedefi yeni sahne ve sahne yükleme için kaydet/at/iptal kararlarını; Play/Stop sırasında edit World snapshot'ı, dirty durumu ve scene mode geri yüklemesini doğrular. Debug/Release entegrasyon testi ve CTest **16/16** geçti. Fare/klavye ile gerçek ImGui etkileşimi otomatikleştirilmedi.
 - ECS deferred işlemleri: `DeferredCommands` iterasyon sırasında güvenli biçimde komut kuyruğa alır ve Registry iterasyonu bittikten sonra batch olarak uygular. Flush sırasında eklenen komutlar sonraki batch'te kalır; iteration sırasında Flush ve reentrant Flush reddedilir. Komut hataları yukarı taşınır ve kalan komutlar kuyrukta korunur; daha önce uygulanmış işlemler rollback edilmez. ECS testleri bu davranışları kapsar.
 - Lua component lifecycle aşaması tamamlandı: Debug/Release LuaJIT ve Debug Lua 5.4 yapılandırmalarında build ve CTest **16/16** geçti. İki Lua backend'inde script'in kendi entity'sini `on_save` veya `on_reload` içinde silmesi güvenli biçimde sınanıyor; Debug Vulkan GLB entegrasyon hedefi ve 120-frame Editor smoke testi de geçti.
-- Alpha Audio, JSON ve TOML hedeflerine ek olarak TTF Editor font desteği tamamlandı. Kalan alpha içerik işleri OBJ, JPEG ve KTX2 desteğidir.
+- OBJ alpha dilimi tamamlandı: `.obj`/`.mtl` katalog türleri, CPU parser/Inspector doğrulaması, Content Browser drag-drop, statik mesh GPU import/cache ve scene reopen çözümlemesi eklendi. Polygon yüzler triangulate edilir; pozitif/negatif indeksler, UV/normals ve MTL `Kd`/`d`/`Tr` desteklenir; MTL texture map'leri reddedilir. Sınırlar: OBJ 128 MiB, MTL 16 MiB, satır 1 MiB, 5 milyon element. Debug/Release tam CTest **20/20**, Editor/parser/katalog hedefleri ve iki yapılandırmada Vulkan GLB/OBJ import/scene workflow entegrasyonu geçti; JPEG/JPG sıradaki, KTX2 ondan sonra.
+- Alpha Audio, JSON, TOML, TTF ve temel OBJ hedefleri tamamlandı. Kalan alpha içerik sırası JPEG/JPG, ardından KTX2 desteğidir.
 - `git diff --check` ve dokümantasyon içi yerel Markdown link kontrolü son değişikliklerde temiz geçti.
 - Render penceresi smoke test komutları [Derleme ve test](BUILDING.md) içinde; API örnekleri [Kullanım kılavuzu](USER_GUIDE.md) içinde bulunur.
 
@@ -178,7 +179,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 Editör MVP'si ve temel 2D sprite/GLB statik model yerleştirme akışları mevcuttur; bu, üretime hazır veya tam özellikli bir oyun editörü değildir. Kesin mevcut özellikler ve sınırlar [Editör entegrasyon durumu](EDITOR_PREPARATION.md), sıralı hedefler [Yol haritası](ROADMAP.md) belgesindedir.
 
-Önerilen yakın işler: allocator tabanlı bellek kotası, debugger araçları ve daha kapsamlı Input/Physics/Audio API'lerini değerlendirmek. Alpha format hedeflerinden Audio, JSON, TOML ve TTF tamamlandı; sıradaki içerik işleri OBJ, JPEG ve KTX2 desteğidir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
+Önerilen yakın işler: allocator tabanlı bellek kotası, debugger araçları ve daha kapsamlı Input/Physics/Audio API'lerini değerlendirmek. Alpha format hedeflerinden Audio, JSON, TOML, TTF ve temel OBJ tamamlandı; sıradaki işler sırasıyla JPEG/JPG ve KTX2 desteğidir. Her yeni oturumda `git status --short` kontrol edilmeli; çalışma ağacı değişiklikleri commit edilmiş varsayılmamalıdır.
 
 ### Önemli dosya yolları
 
@@ -346,6 +347,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 - Editor workflow integration regressions cover New/Load Scene save/discard/cancel decisions and restoration of the edit World snapshot, dirty state, and scene mode on Play/Stop. Debug/Release integration tests and CTest **16/16** passed. Real ImGui mouse/keyboard automation remains manual.
 - ECS deferred operations now queue structural work during Registry iteration and flush it in stable batches afterward. Commands added during flush remain for the next batch; flush during iteration and reentrant flush are rejected. Exceptions propagate and preserve later commands, but already executed operations are not rolled back; ECS unit tests cover these semantics.
 - The Lua component lifecycle increment is complete: Debug/Release LuaJIT and Debug Lua 5.4 builds passed, with CTest **16/16** in all three configurations. Both Lua backends cover self-destruction during `on_save`/`on_reload`; the Debug Vulkan GLB integration target and 120-frame Editor smoke test also passed.
+- The OBJ alpha slice adds `.obj`/`.mtl` catalog types, CPU parser/Inspector validation, Content Browser drag-and-drop, static mesh GPU import/cache, and scene-reopen resolution. Polygon faces are triangulated; positive/negative indices, UVs/normals, and MTL `Kd`/`d`/`Tr` are supported, while MTL texture maps are rejected. Limits are 128 MiB per OBJ, 16 MiB per MTL, 1 MiB per line, and 5 million elements. Debug/Release CTest passed **20/20**, and the Vulkan GLB/OBJ import and scene workflow integration passed in both configurations. JPEG/JPG is next, followed by KTX2.
 - `git diff --check` and local Markdown-link checks were clean for the latest changes.
 - See [Building and testing](BUILDING.md) for render smoke-test commands and [Learning and user guide](USER_GUIDE.md) for API examples.
 
@@ -353,7 +355,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 The editor MVP and basic 2D sprite/static GLB placement workflows exist; this is not a production-ready or full-featured game editor. The [Editor integration status](EDITOR_PREPARATION.md) documents exact capabilities and limitations, while the [Roadmap](ROADMAP.md) tracks prioritized work.
 
-Recommended near-term work: consider allocator-based memory quotas, debugger tooling, and broader Input/Physics/Audio APIs. Audio, JSON, TOML, and TTF alpha goals are complete; OBJ, JPEG, and KTX2 remain. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
+Recommended near-term work: consider allocator-based memory quotas, debugger tooling, and broader Input/Physics/Audio APIs. Audio, JSON, TOML, TTF, and basic OBJ alpha goals are complete; JPEG/JPG and KTX2 remain in that order. At each new session, inspect `git status --short`; do not assume working-tree changes have been committed.
 
 ### Key file paths
 
