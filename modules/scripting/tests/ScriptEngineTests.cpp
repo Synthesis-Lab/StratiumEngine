@@ -5,6 +5,7 @@
 #include "StratiumEngine/Input/InputManager.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "../src/LuaHeapAllocator.hpp"
 
 #include <cstdlib>
@@ -95,6 +96,118 @@ namespace {
         Check(world.EntityCount() == 0, "Lua entity destruction should update World");
         scripting.Shutdown();
         Check(!scripting.IsInitialized(), "script engine should shut down cleanly");
+    }
+
+    void TestGameplayFacingBindings()
+    {
+        const auto temporary_directory =
+            std::filesystem::temp_directory_path() /
+            ("StratiumLuaGameplay-" +
+             std::to_string(std::chrono::steady_clock::now()
+                                .time_since_epoch()
+                                .count()));
+        const auto scripts_directory =
+            temporary_directory / "assets" / "scripts";
+        std::filesystem::create_directories(scripts_directory);
+        {
+            std::ofstream file(scripts_directory / "gameplay.lua", std::ios::binary);
+            file << R"(
+                local Stratium = require("stratium")
+                function on_start(self)
+                    local parent = Stratium.Entity.create("Parent")
+                    local mover = Stratium.Entity.create("Mover")
+                    assert(Stratium.Transform.set_position(
+                        parent, Stratium.Math.vec3(0, 0, 0)))
+                    assert(Stratium.Transform.set_position(
+                        mover, Stratium.Math.vec3(0, 0, 0)))
+                    assert(Stratium.ECS.set_parent(mover, parent))
+                    assert(Stratium.ECS.get_parent(mover) == parent)
+                    assert(Stratium.Transform.translate(
+                        mover, Stratium.Math.vec3(1, 2, 3)))
+                    local position = Stratium.Transform.get_position(mover)
+                    assert(position.x == 1 and position.y == 2 and position.z == 3)
+
+                    local quarter_turn = Stratium.Math.quat(
+                        0.70710678, 0, 0, 0.70710678)
+                    assert(Stratium.Transform.rotate(mover, quarter_turn))
+                    local rotation = Stratium.Transform.get_rotation(mover)
+                    assert(math.abs(rotation.w - 0.70710678) < 0.0001)
+                    assert(math.abs(rotation.z - 0.70710678) < 0.0001)
+                    assert(Stratium.Math.dot(
+                        Stratium.Math.vec3(1, 0, 0),
+                        Stratium.Math.vec3(0, 1, 0)) == 0)
+                    assert(Stratium.Math.length(
+                        Stratium.Math.vec3(3, 4, 0)) == 5)
+                    assert(not pcall(
+                        Stratium.Math.normalize,
+                        Stratium.Math.vec3(0, 0, 0)))
+
+                    assert(Stratium.Graphics.is_visible(self) == true)
+                    assert(Stratium.Graphics.set_visible(self, false))
+                    assert(Stratium.Graphics.is_visible(self) == false)
+                    assert(Stratium.Graphics.set_layer(self, 7))
+                    assert(Stratium.Graphics.set_tint(
+                        self, Stratium.Math.vec4(0.25, 0.5, 0.75, 1)))
+                    assert(not Stratium.Graphics.set_tint(
+                        self, Stratium.Math.vec4(2, 0, 0, 1)))
+                    assert(not Stratium.Graphics.set_visible(mover, true))
+                    assert(not Stratium.Graphics.is_available())
+                    local created, message = Stratium.Graphics.create_quad(
+                        self, Stratium.Math.vec4(1, 1, 1, 1), 0)
+                    assert(not created and message == "Renderer is unavailable.")
+                    local loaded, asset_error =
+                        Stratium.Graphics.create_sprite(
+                            self, "assets/sprites/player.png", 0)
+                    assert(not loaded and asset_error == "AssetManager is unavailable.")
+                end
+            )";
+            Check(static_cast<bool>(file),
+                "gameplay Lua fixture should be writable");
+        }
+
+        Stratium::World world;
+        const auto sprite = world.CreateEntity("Sprite");
+        world.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(sprite);
+        world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
+            sprite, Stratium::LuaScriptComponent{
+                        "assets/scripts/gameplay.lua", true});
+
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world),
+            "script engine should initialize for gameplay API tests");
+        Check(scripting.StartScripts(temporary_directory / "assets"),
+            "gameplay script should start");
+        const auto script_error = scripting.GetScriptError(sprite);
+        if (!script_error.empty()) {
+            std::cerr << "Gameplay script error: " << script_error << '\n';
+        }
+        Check(script_error.empty(),
+            "gameplay script should complete its API assertions");
+        Stratium::ECS::Entity mover{};
+        for (const auto entity : world.GetRegistry().GetAliveEntities()) {
+            if (world.GetEntityName(entity) == "Mover") {
+                mover = entity;
+                break;
+            }
+        }
+        const auto* transform = world.TryGetTransform(mover);
+        Check(transform && transform->GetLocalPosition().x == 1.0f &&
+                  transform->GetLocalPosition().y == 2.0f &&
+                  transform->GetLocalPosition().z == 3.0f,
+            "Lua translation should update the entity transform");
+        const auto* renderable =
+            world.GetRegistry().TryGet<Stratium::Graphics::MeshRender2D>(sprite);
+        Check(renderable && !renderable->visible && renderable->layer == 7 &&
+                  renderable->tint.x == 0.25f &&
+                  renderable->tint.y == 0.5f &&
+                  renderable->tint.z == 0.75f &&
+                  renderable->tint.w == 1.0f,
+            "Lua graphics bindings should update the existing sprite component");
+        scripting.Shutdown();
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(temporary_directory, cleanup_error);
+        Check(!cleanup_error,
+            "temporary gameplay Lua fixture should be removed");
     }
 
     void TestEntityIsolatedLifecycleReloadAndInstructionBudget()
@@ -1027,6 +1140,7 @@ int main()
 {
     TestLuaHeapAllocatorAccountingAndLimit();
     TestWorldBindingsAndRestrictedLibraries();
+    TestGameplayFacingBindings();
     TestScriptErrorsAndLifecycle();
     TestLuaQuotaFailuresAreContextualAndRecoverable();
     TestEntityIsolatedLifecycleReloadAndInstructionBudget();

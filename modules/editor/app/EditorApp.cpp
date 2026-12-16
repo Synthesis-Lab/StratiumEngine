@@ -188,10 +188,15 @@ namespace {
             ImGuiChildFlags_Borders);
         ImGui::TextUnformatted("GET STARTED");
         ImGui::Separator();
+        ImGui::TextDisabled("Project name");
+        ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputText(
-            "Project name", state.create_name.data(), state.create_name.size());
+            "##project_name", state.create_name.data(), state.create_name.size());
+        ImGui::TextDisabled("Location");
+        ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputText(
-            "Location", state.create_parent.data(), state.create_parent.size());
+            "##project_location", state.create_parent.data(),
+            state.create_parent.size());
         if (ImGui::Button("Choose location...", {-1.0f, 32.0f * scale})) {
             choose_folder(state, window, 1);
         }
@@ -214,8 +219,10 @@ namespace {
         ImGui::Spacing();
         ImGui::TextUnformatted("IMPORT");
         ImGui::Separator();
+        ImGui::TextDisabled("Project folder");
+        ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputText(
-            "Project folder", state.import_path.data(),
+            "##import_project_folder", state.import_path.data(),
             state.import_path.size());
         if (ImGui::Button("Choose project...", {-1.0f, 32.0f * scale})) {
             choose_folder(state, window, 2);
@@ -234,8 +241,10 @@ namespace {
         ImGui::Spacing();
         ImGui::TextUnformatted("SCAN A FOLDER");
         ImGui::Separator();
+        ImGui::TextDisabled("Folder to scan");
+        ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputText(
-            "Folder to scan", state.scan_path.data(), state.scan_path.size());
+            "##folder_to_scan", state.scan_path.data(), state.scan_path.size());
         if (ImGui::Button("Choose folder...", {-1.0f, 32.0f * scale})) {
             choose_folder(state, window, 3);
         }
@@ -257,7 +266,9 @@ namespace {
         const char* theme = state.preferences.theme == "light"
                                 ? "Stratium Light"
                                 : "Stratium Dark";
-        if (ImGui::BeginCombo("Theme", theme)) {
+        ImGui::TextDisabled("Theme");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo("##theme", theme)) {
             for (const auto* option : {"Stratium Dark", "Stratium Light"}) {
                 const std::string value =
                     std::string{option} == "Stratium Light" ? "light" : "dark";
@@ -271,9 +282,10 @@ namespace {
         }
         int scale_percentage =
             static_cast<int>(state.preferences.ui_scale * 100.0f + 0.5f);
+        ImGui::TextDisabled("UI scale");
         ImGui::SetNextItemWidth(-1.0f);
         if (ImGui::SliderInt(
-                "UI scale", &scale_percentage, 75, 150, "%d%%")) {
+                "##ui_scale", &scale_percentage, 75, 150, "%d%%")) {
             state.preferences.ui_scale =
                 static_cast<float>(scale_percentage) / 100.0f;
             apply_hub_appearance(state);
@@ -287,16 +299,28 @@ namespace {
         ImGui::BeginChild("HubProjectList", {0.0f, 0.0f});
         const float list_width = ImGui::GetContentRegionAvail().x;
         const bool compact_cards = list_width < 440.0f * scale;
-        const float sort_width = std::min(190.0f * scale, list_width * 0.34f);
-        const float search_width = list_width - sort_width - 8.0f * scale;
-        ImGui::SetNextItemWidth(search_width);
-        ImGui::InputTextWithHint(
-            "##project_search", "Search projects...", state.search.data(),
-            state.search.size());
-        ImGui::SameLine();
         const char* sort_options[] = {"Name", "Recently opened", "Favorites first"};
-        ImGui::SetNextItemWidth(sort_width);
-        ImGui::Combo("Sort", &state.sort_mode, sort_options, 3);
+        if (list_width < 560.0f * scale) {
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint(
+                "##project_search", "Search projects...", state.search.data(),
+                state.search.size());
+            ImGui::TextDisabled("Sort projects");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::Combo("##project_sort", &state.sort_mode, sort_options, 3);
+        } else {
+            const float sort_width =
+                std::min(190.0f * scale, list_width * 0.34f);
+            const float search_width =
+                std::max(1.0f, list_width - sort_width - 8.0f * scale);
+            ImGui::SetNextItemWidth(search_width);
+            ImGui::InputTextWithHint(
+                "##project_search", "Search projects...", state.search.data(),
+                state.search.size());
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(sort_width);
+            ImGui::Combo("##project_sort", &state.sort_mode, sort_options, 3);
+        }
         ImGui::Separator();
         auto projects = library.projects();
         std::sort(

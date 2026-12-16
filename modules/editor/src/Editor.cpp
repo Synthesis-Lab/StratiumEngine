@@ -183,33 +183,6 @@ namespace Stratium::Editor {
                 : fallback;
         }
 
-        std::string EncodePathForUrl(const std::filesystem::path& path)
-        {
-            const auto utf8_path = path.generic_u8string();
-            const std::string_view bytes{
-                reinterpret_cast<const char*>(utf8_path.data()),
-                utf8_path.size()};
-            constexpr char Hex[] = "0123456789ABCDEF";
-            std::string encoded;
-            encoded.reserve(bytes.size());
-            for (const unsigned char byte : bytes) {
-                const bool unreserved =
-                    (byte >= 'a' && byte <= 'z') ||
-                    (byte >= 'A' && byte <= 'Z') ||
-                    (byte >= '0' && byte <= '9') ||
-                    byte == '-' || byte == '_' || byte == '.' ||
-                    byte == '~' || byte == '/' || byte == ':';
-                if (unreserved) {
-                    encoded.push_back(static_cast<char>(byte));
-                } else {
-                    encoded.push_back('%');
-                    encoded.push_back(Hex[byte >> 4]);
-                    encoded.push_back(Hex[byte & 0x0F]);
-                }
-            }
-            return encoded;
-        }
-
         bool IsPathInside(
             const std::filesystem::path& root,
             const std::filesystem::path& candidate,
@@ -766,7 +739,7 @@ namespace Stratium::Editor {
                 m_engine.IsPaused() && !m_play_session_active;
             if (ImGui::MenuItem("New Scene", nullptr, false, can_edit_scene)) {
                 m_show_new_scene_confirmation = true;
-                ImGui::OpenPopup("Create New Scene?");
+                m_open_new_scene_popup_pending = true;
             }
             if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, can_edit_scene)) {
                 SaveScene();
@@ -878,17 +851,6 @@ namespace Stratium::Editor {
             }
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Project")) {
-            if (ImGui::MenuItem("Open Project in VS Code")) {
-                OpenInVSCode(m_project_root);
-            }
-            if (ImGui::MenuItem(
-                    "Open Selected Asset in VS Code", nullptr, false,
-                    !m_selected_asset_path.empty())) {
-                OpenInVSCode(m_selected_asset_path);
-            }
-            ImGui::EndMenu();
-        }
         if (ImGui::BeginMenu("Help")) {
             ImGui::TextUnformatted("Stratium Engine Editor");
             ImGui::TextUnformatted("2D / 3D scene tools");
@@ -896,6 +858,10 @@ namespace Stratium::Editor {
         }
         ImGui::EndMainMenuBar();
 
+        if (m_open_new_scene_popup_pending) {
+            ImGui::OpenPopup("Create New Scene?");
+            m_open_new_scene_popup_pending = false;
+        }
         if (m_show_new_scene_confirmation) {
             ImGui::SetNextWindowSize({360.0f, 0.0f});
             if (ImGui::BeginPopupModal(
@@ -970,6 +936,13 @@ namespace Stratium::Editor {
     {
         ImGui::Begin("Toolbar");
         const bool paused = m_engine.IsPaused();
+        ImGui::BeginDisabled(!paused || m_play_session_active);
+        if (ImGui::Button("New Scene")) {
+            m_show_new_scene_confirmation = true;
+            m_open_new_scene_popup_pending = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
         if (!m_play_session_active) {
             if (ImGui::Button("\ue13b  Play")) {
                 StartPlaySession();
@@ -1013,8 +986,8 @@ namespace Stratium::Editor {
         ImGui::SameLine();
         const char* tool_names[] = {"Move (W)", "Rotate (E)", "Scale (R)"};
         int tool_index = static_cast<int>(m_transform_tool);
-        ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::Combo("Tool", &tool_index, tool_names, 3)) {
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::Combo("##transform_tool", &tool_index, tool_names, 3)) {
             m_transform_tool = static_cast<TransformTool>(tool_index);
             m_transform_dragging = false;
         }
@@ -1037,7 +1010,10 @@ namespace Stratium::Editor {
             MarkSceneChanged();
         }
         ImGui::SameLine();
-        if (ImGui::BeginMenu("Create")) {
+        if (ImGui::Button("Create")) {
+            ImGui::OpenPopup("CreateEntityPopup");
+        }
+        if (ImGui::BeginPopup("CreateEntityPopup")) {
             const bool two_dimensional =
                 m_engine.GetWorld().get_scene_type() ==
                 World::scene_type::two_dimensional;
@@ -1047,12 +1023,7 @@ namespace Stratium::Editor {
             if (ImGui::MenuItem("3D Cube", nullptr, false, !two_dimensional)) {
                 CreatePrimitive(SceneMode::ThreeD);
             }
-            ImGui::EndMenu();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Delete") &&
-            m_engine.GetWorld().IsAlive(m_selected_entity)) {
-            m_entity_to_delete = m_selected_entity;
+            ImGui::EndPopup();
         }
         ImGui::EndDisabled();
         if (!m_engine.IsPaused()) {
@@ -1061,14 +1032,30 @@ namespace Stratium::Editor {
         ImGui::TextDisabled("Right-click an entity for actions; Ctrl+D duplicates.");
         ImGui::Separator();
 
-        const auto entities = m_engine.GetWorld().GetRegistry().GetAliveEntities();
-        for (const auto entity : entities) {
-            const auto* transform = m_engine.GetWorld().TryGetTransform(entity);
-            if (transform && transform->GetParent()) {
-                continue;
+        const float delete_row_height =
+            ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().WindowPadding.y;
+        if (ImGui::BeginChild(
+                "EntityTree", {0.0f, -delete_row_height},
+                ImGuiChildFlags_None)) {
+            const auto entities =
+                m_engine.GetWorld().GetRegistry().GetAliveEntities();
+            for (const auto entity : entities) {
+                const auto* transform =
+                    m_engine.GetWorld().TryGetTransform(entity);
+                if (transform && transform->GetParent()) {
+                    continue;
+                }
+                DrawEntityNode(entity, entities);
             }
-            DrawEntityNode(entity, entities);
         }
+        ImGui::EndChild();
+        ImGui::BeginDisabled(
+            !m_engine.IsPaused() ||
+            !m_engine.GetWorld().IsAlive(m_selected_entity));
+        if (ImGui::Button("Delete selected", {-1.0f, 0.0f})) {
+            m_entity_to_delete = m_selected_entity;
+        }
+        ImGui::EndDisabled();
         if (m_entity_to_delete) {
             const auto& registry = m_engine.GetWorld().GetRegistry();
             if (registry.Has<RigidBody>(m_entity_to_delete) ||
@@ -2233,22 +2220,12 @@ namespace Stratium::Editor {
         ImGui::TextDisabled(
             "%s", relative_directory == "." ? "/" :
                       relative_directory.generic_string().c_str());
-        if (ImGui::Button("Open Project")) {
-            OpenInVSCode(m_project_root);
-        }
         const auto browsed_from_assets =
             m_asset_directory.lexically_relative(m_asset_root);
         const bool browsing_assets =
             !browsed_from_assets.empty() &&
             !browsed_from_assets.is_absolute() &&
             *browsed_from_assets.begin() != "..";
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!browsing_assets);
-        if (ImGui::Button("New Lua Script")) {
-            CreateLuaScriptAsset();
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
         std::string selected_lua_extension =
             m_selected_asset_path.extension().string();
         std::transform(
@@ -2257,6 +2234,168 @@ namespace Stratium::Editor {
             [](unsigned char character) {
                 return static_cast<char>(std::tolower(character));
             });
+        const auto selected_relative_path =
+            m_selected_asset_path.lexically_relative(m_project_root);
+        const bool selected_path_in_project =
+            !selected_relative_path.empty() &&
+            !selected_relative_path.is_absolute() &&
+            *selected_relative_path.begin() != "..";
+        const bool has_selected_entry =
+            selected_path_in_project && m_selected_asset_path != m_project_root;
+
+        auto start_file_operation = [this](FileOperation operation) {
+            m_file_operation = operation;
+            m_file_operation_error.clear();
+            m_file_operation_name.fill('\0');
+            if (operation == FileOperation::Rename &&
+                !m_selected_asset_path.empty()) {
+                const auto filename =
+                    m_selected_asset_path.filename().string();
+                std::snprintf(
+                    m_file_operation_name.data(), m_file_operation_name.size(),
+                    "%s", filename.c_str());
+            }
+        };
+        auto copy_selected_path = [this, has_selected_entry](bool cut) {
+            if (!has_selected_entry) {
+                return;
+            }
+            m_file_clipboard_path = m_selected_asset_path;
+            m_file_clipboard_cut = cut;
+            m_file_operation_error.clear();
+        };
+        auto request_delete = [this, has_selected_entry] {
+            if (has_selected_entry) {
+                m_show_file_delete_confirmation = true;
+                m_open_file_delete_popup_pending = true;
+            }
+        };
+        auto paste_clipboard = [this, relative_directory] {
+            if (m_file_clipboard_path.empty()) {
+                return;
+            }
+            const auto source_relative =
+                m_file_clipboard_path.lexically_relative(m_project_root);
+            if (source_relative.empty() || source_relative.is_absolute() ||
+                *source_relative.begin() == "..") {
+                m_file_operation_error =
+                    "Clipboard entry is outside the project.";
+                return;
+            }
+            const auto source_name = m_file_clipboard_path.filename();
+            auto destination_relative = relative_directory / source_name;
+            if (m_file_clipboard_cut &&
+                source_relative.parent_path() == relative_directory) {
+                m_file_operation_error =
+                    "The selected entry is already in this folder.";
+                return;
+            }
+            std::error_code file_error;
+            if (std::filesystem::exists(
+                    m_project_root / destination_relative, file_error)) {
+                const bool source_is_directory =
+                    std::filesystem::is_directory(
+                        m_file_clipboard_path, file_error);
+                const auto extension =
+                    !source_is_directory && m_file_clipboard_path.has_extension()
+                        ? m_file_clipboard_path.extension()
+                        : std::filesystem::path{};
+                const auto stem =
+                    !source_is_directory && m_file_clipboard_path.has_extension()
+                        ? m_file_clipboard_path.stem().string()
+                        : source_name.string();
+                if (file_error) {
+                    m_file_operation_error =
+                        "Could not inspect clipboard entry: " +
+                        file_error.message();
+                    return;
+                }
+                bool found_unused_name = false;
+                for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
+                    const auto copy_name =
+                        stem + " copy" +
+                        (suffix == 1 ? std::string{} :
+                                       " " + std::to_string(suffix)) +
+                        extension.string();
+                    destination_relative = relative_directory / copy_name;
+                    if (!std::filesystem::exists(
+                            m_project_root / destination_relative, file_error)) {
+                        found_unused_name = !file_error;
+                        break;
+                    }
+                    if (file_error) {
+                        break;
+                    }
+                }
+                if (!found_unused_name) {
+                    m_file_operation_error =
+                        "Could not choose an unused paste filename.";
+                    return;
+                }
+            }
+            if (file_error) {
+                m_file_operation_error =
+                    "Could not inspect paste destination: " +
+                    file_error.message();
+                return;
+            }
+            std::string error;
+            const bool succeeded = m_file_clipboard_cut
+                ? m_file_system.rename(
+                      source_relative, destination_relative, error)
+                : m_file_system.copy(
+                      source_relative, destination_relative, error);
+            if (!succeeded) {
+                m_file_operation_error = "Could not paste entry: " + error;
+                return;
+            }
+            m_selected_asset_path = m_project_root / destination_relative;
+            m_file_operation_error.clear();
+            if (m_file_clipboard_cut) {
+                m_file_clipboard_path.clear();
+                m_file_clipboard_cut = false;
+            }
+            RefreshAssetCatalog();
+        };
+
+        if (ImGui::BeginMenu("New")) {
+            if (ImGui::MenuItem("File", "Ctrl+Shift+N")) {
+                start_file_operation(FileOperation::CreateFile);
+            }
+            if (ImGui::MenuItem("Folder")) {
+                start_file_operation(FileOperation::CreateDirectory);
+            }
+            ImGui::BeginDisabled(!browsing_assets);
+            if (ImGui::MenuItem("Lua Script")) {
+                CreateLuaScriptAsset();
+            }
+            ImGui::EndDisabled();
+            ImGui::EndMenu();
+        }
+        ImGui::SameLine();
+        if (ImGui::BeginMenu("Edit")) {
+            if (ImGui::MenuItem("Cut", "Ctrl+X", false, has_selected_entry)) {
+                copy_selected_path(true);
+            }
+            if (ImGui::MenuItem("Copy", "Ctrl+C", false, has_selected_entry)) {
+                copy_selected_path(false);
+            }
+            const bool can_paste = !m_file_clipboard_path.empty();
+            if (ImGui::MenuItem("Paste", "Ctrl+V", false, can_paste)) {
+                paste_clipboard();
+            }
+            if (ImGui::MenuItem(
+                    "Rename", "F2", false,
+                    has_selected_entry && m_engine.IsPaused())) {
+                start_file_operation(FileOperation::Rename);
+            }
+            if (ImGui::MenuItem(
+                    "Delete", "Delete", false, has_selected_entry)) {
+                request_delete();
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::SameLine();
         ImGui::BeginDisabled(
             !m_engine.IsPaused() || !m_lua_available ||
             !browsing_assets || selected_lua_extension != ".lua");
@@ -2264,6 +2403,79 @@ namespace Stratium::Editor {
             RunSelectedLuaAsset();
         }
         ImGui::EndDisabled();
+
+        if (m_file_operation != FileOperation::None) {
+            const char* placeholder =
+                m_file_operation == FileOperation::Rename
+                    ? "New name"
+                    : m_file_operation == FileOperation::CreateDirectory
+                        ? "Folder name"
+                        : "File name";
+            const bool commit_requested = ImGui::InputTextWithHint(
+                "##file_operation_name", placeholder,
+                m_file_operation_name.data(), m_file_operation_name.size(),
+                ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SameLine();
+            const bool commit =
+                commit_requested || ImGui::Button("Create / Rename");
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                m_file_operation = FileOperation::None;
+                m_file_operation_error.clear();
+            } else if (commit) {
+                const std::filesystem::path name{
+                    m_file_operation_name.data()};
+                if (name.empty() || name.filename() != name ||
+                    name == "." || name == ".." ||
+                    name.has_root_name() || name.has_root_directory()) {
+                    m_file_operation_error =
+                        "Enter a single file or folder name.";
+                } else {
+                    const auto source_relative =
+                        m_selected_asset_path.lexically_relative(m_project_root);
+                    const auto destination_relative =
+                        m_file_operation == FileOperation::Rename
+                            ? source_relative.parent_path() / name
+                            : relative_directory / name;
+                    std::string error;
+                    bool succeeded = false;
+                    if (m_file_operation == FileOperation::Rename) {
+                        succeeded = m_file_system.rename(
+                            source_relative, destination_relative, error);
+                    } else if (m_file_operation ==
+                               FileOperation::CreateDirectory) {
+                        succeeded = m_file_system.create_directory(
+                            destination_relative, error);
+                    } else {
+                        std::error_code file_error;
+                        const bool already_exists = std::filesystem::exists(
+                            m_project_root / destination_relative, file_error);
+                        if (already_exists || file_error) {
+                            error = file_error
+                                ? "Could not inspect destination: " +
+                                      file_error.message()
+                                : "An entry with that name already exists.";
+                        } else {
+                            succeeded = m_file_system.write_text(
+                                destination_relative, {}, error);
+                        }
+                    }
+                    if (!succeeded) {
+                        m_file_operation_error =
+                            "File operation failed: " + error;
+                    } else {
+                        m_selected_asset_path =
+                            m_project_root / destination_relative;
+                        m_file_operation = FileOperation::None;
+                        m_file_operation_error.clear();
+                        RefreshAssetCatalog();
+                    }
+                }
+            }
+        }
+        if (!m_file_operation_error.empty()) {
+            ImGui::TextWrapped("%s", m_file_operation_error.c_str());
+        }
         if (ImGui::BeginChild("ProjectEntries", {0.0f, 0.0f}, ImGuiChildFlags_Borders)) {
             std::vector<FileSystem::directory_entry> entries;
             std::string listing_error;
@@ -2283,6 +2495,31 @@ namespace Stratium::Editor {
                         is_directory ? (label + "/").c_str() : label.c_str(),
                         is_selected,
                         ImGuiSelectableFlags_AllowDoubleClick);
+                    if (ImGui::BeginPopupContextItem("FileEntryActions")) {
+                        m_selected_asset_path = path;
+                        if (ImGui::MenuItem("Cut")) {
+                            m_file_clipboard_path = path;
+                            m_file_clipboard_cut = true;
+                        }
+                        if (ImGui::MenuItem("Copy")) {
+                            m_file_clipboard_path = path;
+                            m_file_clipboard_cut = false;
+                        }
+                        if (ImGui::MenuItem(
+                                "Paste", nullptr, false,
+                                !m_file_clipboard_path.empty())) {
+                            paste_clipboard();
+                        }
+                        if (ImGui::MenuItem("Rename", nullptr, false,
+                                            m_engine.IsPaused())) {
+                            start_file_operation(FileOperation::Rename);
+                        }
+                        if (ImGui::MenuItem("Delete")) {
+                            m_show_file_delete_confirmation = true;
+                            m_open_file_delete_popup_pending = true;
+                        }
+                        ImGui::EndPopup();
+                    }
                     if (clicked) {
                         if (path != m_selected_asset_path) {
                             StopAudioPreview();
@@ -2299,8 +2536,6 @@ namespace Stratium::Editor {
                                    ImGui::IsMouseDoubleClicked(0)) {
                             if (path.extension() == ".stratium") {
                                 LoadScene(path);
-                            } else {
-                                OpenInVSCode(path);
                             }
                         }
                         const auto asset_relative =
@@ -2360,6 +2595,63 @@ namespace Stratium::Editor {
             }
         }
         ImGui::EndChild();
+        if (ImGui::IsWindowFocused(
+                ImGuiFocusedFlags_RootAndChildWindows) &&
+            !ImGui::GetIO().WantTextInput) {
+            if (ImGui::IsKeyPressed(ImGuiKey_X) &&
+                ImGui::GetIO().KeyCtrl && has_selected_entry) {
+                copy_selected_path(true);
+            } else if (ImGui::IsKeyPressed(ImGuiKey_C) &&
+                       ImGui::GetIO().KeyCtrl && has_selected_entry) {
+                copy_selected_path(false);
+            } else if (ImGui::IsKeyPressed(ImGuiKey_V) &&
+                       ImGui::GetIO().KeyCtrl && !m_file_clipboard_path.empty()) {
+                paste_clipboard();
+            } else if (ImGui::IsKeyPressed(ImGuiKey_F2) &&
+                       has_selected_entry && m_engine.IsPaused()) {
+                start_file_operation(FileOperation::Rename);
+            } else if (ImGui::IsKeyPressed(ImGuiKey_Delete) &&
+                       has_selected_entry) {
+                request_delete();
+            } else if (ImGui::IsKeyPressed(ImGuiKey_N) &&
+                       ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift) {
+                start_file_operation(FileOperation::CreateFile);
+            }
+        }
+        if (m_open_file_delete_popup_pending) {
+            ImGui::OpenPopup("Delete File System Entry?");
+            m_open_file_delete_popup_pending = false;
+        }
+        if (m_show_file_delete_confirmation &&
+            ImGui::BeginPopupModal(
+                "Delete File System Entry?",
+                &m_show_file_delete_confirmation,
+                ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped(
+                "Delete '%s' and its contents? This cannot be undone.",
+                m_selected_asset_path.filename().string().c_str());
+            if (ImGui::Button("Delete")) {
+                std::string error;
+                const auto relative_path =
+                    m_selected_asset_path.lexically_relative(m_project_root);
+                if (!m_file_system.remove_recursive(relative_path, error)) {
+                    m_file_operation_error =
+                        "Could not delete entry: " + error;
+                } else {
+                    StopAudioPreview();
+                    m_selected_asset_path.clear();
+                    RefreshAssetCatalog();
+                }
+                m_show_file_delete_confirmation = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                m_show_file_delete_confirmation = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
         ImGui::End();
 
         ImGui::Begin("Asset Inspector");
@@ -2754,29 +3046,6 @@ namespace Stratium::Editor {
         m_pending_scene_path.clear();
     }
 
-    bool Editor::OpenInVSCode(const std::filesystem::path& path)
-    {
-        std::error_code filesystem_error;
-        const auto canonical_path = std::filesystem::weakly_canonical(
-            path, filesystem_error);
-        if (filesystem_error) {
-            SetLastError(
-                "Could not resolve path for VS Code: " +
-                filesystem_error.message());
-            return false;
-        }
-        const std::string url =
-            "vscode://file/" + EncodePathForUrl(canonical_path);
-        if (!SDL_OpenURL(url.c_str())) {
-            SetLastError(
-                "Could not open VS Code. Install VS Code and enable its "
-                "vscode:// URL handler: " + std::string{SDL_GetError()});
-            return false;
-        }
-        PushOutput("Opened in VS Code: " + canonical_path.string());
-        return true;
-    }
-
     void Editor::CreateLuaScriptAsset()
     {
         const auto asset_root = m_asset_root;
@@ -2847,7 +3116,6 @@ namespace Stratium::Editor {
         m_selected_asset_path = script_path;
         InspectSelectedAsset();
         PushOutput("Created Lua script asset: " + asset_path);
-        OpenInVSCode(script_path);
     }
 
     void Editor::RunSelectedLuaAsset()

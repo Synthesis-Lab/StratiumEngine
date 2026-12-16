@@ -6,7 +6,7 @@ The Editor is the primary workflow for creating and running Stratium projects. I
 
 The Editor opens at the project hub rather than creating a scene automatically. Create a project or import an existing project directory containing `.stratium/project.toml` (legacy `project.ini` is also recognized). Removing a project from the hub removes only its library entry; project files are not deleted.
 
-New projects start with a 2D scene containing **Camera**, **Light**, and **Quad** entities. Use **File > New Scene** to create a separate 2D or 3D scene. The 3D template contains **Camera**, **Light**, and **Cube**. Scene type is stored in the scene file, and 2D and 3D renderable components cannot be mixed in one scene.
+New projects start with a 2D scene containing **Camera**, **Light**, and **Quad** entities. Use **File > New Scene** or the **New Scene** toolbar button, then choose 2D or 3D before creating the scene. The 3D template contains **Camera**, **Light**, and **Cube**. Scene type is stored in the scene file, and 2D and 3D renderable components cannot be mixed in one scene.
 
 ## Workspace panels
 
@@ -16,11 +16,17 @@ New projects start with a 2D scene containing **Camera**, **Light**, and **Quad*
 | **Game** | During Play, render the runtime scene through its primary camera. A primary camera is required. |
 | **Hierarchy** | Create entities and scene-matching primitives, then select, duplicate, or delete entities. |
 | **Inspector** | Edit entity names, Transform, render components, Camera, Light, and Lua Script settings. |
-| **File System** | Browse files under the project root and inspect or open supported assets. Paths outside the project are not exposed. |
+| **File System** | Browse and manage files under the project root, and inspect supported assets. Paths outside the project are rejected. |
 | **Audio** | Preview supported WAV and OGG assets. |
 | **Debugger** | Review runtime diagnostics and script errors. |
 
 Scene editing and Game preview are separate panels. Play runs the runtime world; Stop restores the saved edit-scene snapshot. Save is available in edit mode. Undo/redo is disabled for scenes containing Physics bodies or unsupported serialized components.
+
+## File System actions
+
+The File System panel provides **New > File**, **New > Folder**, and **New > Lua Script**, plus **Edit > Cut/Copy/Paste/Rename/Delete**. Cut, copy, and paste work for files and directories; pasting into an occupied name creates a numbered copy. Delete asks for confirmation and removes a folder's contents. Keyboard shortcuts are `Ctrl+Shift+N` (new file), `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `F2`, and `Delete`. Double-click folders to navigate; double-click a `.stratium` scene to load it. Other files are selected for inspection without opening an external editor.
+
+The File System API rejects paths outside the project. Symbolic links are not listed, and directory copy rejects symbolic links rather than following them.
 
 ## Scenes and components
 

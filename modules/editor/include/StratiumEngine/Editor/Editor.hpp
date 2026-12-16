@@ -49,6 +49,13 @@ namespace Stratium::Editor {
             Light
         };
 
+        enum class FileOperation {
+            None,
+            CreateFile,
+            CreateDirectory,
+            Rename
+        };
+
         Editor(
             Engine& engine, std::filesystem::path preferences_directory,
             std::filesystem::path project_root = {},
@@ -99,7 +106,6 @@ namespace Stratium::Editor {
         bool ConfirmLoadScene(bool save_current_scene);
         void CancelNewSceneConfirmation();
         void CancelLoadSceneConfirmation();
-        bool OpenInVSCode(const std::filesystem::path& path);
         void DuplicateSelectedEntity();
         void CreateLuaScriptAsset();
         void RunSelectedLuaAsset();
@@ -200,7 +206,10 @@ namespace Stratium::Editor {
         glm::vec3 m_pending_sprite_position{0.0f};
         std::string m_pending_scene_path;
         std::string m_asset_browser_error;
+        std::string m_file_operation_error;
         std::vector<std::string> m_scene_asset_diagnostics;
+        std::filesystem::path m_file_clipboard_path;
+        std::array<char, 256> m_file_operation_name{};
         std::string m_play_snapshot;
         std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
         std::unordered_map<std::string, Graphics::MeshHandle> m_gltf_meshes;
@@ -240,6 +249,10 @@ namespace Stratium::Editor {
         bool m_play_session_active = false;
         bool m_play_saved_dirty = false;
         bool m_show_new_scene_confirmation = false;
+        bool m_open_new_scene_popup_pending = false;
+        bool m_show_file_delete_confirmation = false;
+        bool m_open_file_delete_popup_pending = false;
+        bool m_file_clipboard_cut = false;
         bool m_game_view_active = false;
         bool m_show_load_scene_confirmation = false;
         bool m_layout_initialized = false;
@@ -270,6 +283,7 @@ namespace Stratium::Editor {
         ImFont* m_mono_editor_font = nullptr;
         SceneMode m_scene_mode = SceneMode::TwoD;
         SceneMode m_pending_new_scene_mode = SceneMode::TwoD;
+        FileOperation m_file_operation = FileOperation::None;
 
         void ResolveBuiltInMeshes();
         bool ensure_builtin_meshes();

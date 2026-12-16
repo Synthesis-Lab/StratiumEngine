@@ -42,6 +42,64 @@ namespace Stratium::FileSystem {
                 });
         }
 
+        bool copy_entry(
+                const std::filesystem::path& source,
+                const std::filesystem::path& destination, std::string& error)
+        {
+                std::error_code filesystem_error;
+                const auto status = std::filesystem::symlink_status(
+                    source, filesystem_error);
+                if (filesystem_error) {
+                    error = "Could not inspect source entry: " +
+                            filesystem_error.message();
+                    return false;
+                }
+                if (std::filesystem::is_symlink(status)) {
+                    error = "Symbolic links cannot be copied.";
+                    return false;
+                }
+                if (std::filesystem::is_regular_file(status)) {
+                    if (!std::filesystem::copy_file(
+                            source, destination,
+                            std::filesystem::copy_options::none,
+                            filesystem_error) ||
+                        filesystem_error) {
+                        error = "Could not copy file: " +
+                                filesystem_error.message();
+                        return false;
+                    }
+                    return true;
+                }
+                if (!std::filesystem::is_directory(status)) {
+                    error = "Only files and directories can be copied.";
+                    return false;
+                }
+                if (!std::filesystem::create_directory(
+                        destination, filesystem_error) ||
+                    filesystem_error) {
+                    error = "Could not create copied directory: " +
+                            filesystem_error.message();
+                    return false;
+                }
+                for (std::filesystem::directory_iterator iterator(
+                         source, filesystem_error),
+                     end;
+                     !filesystem_error && iterator != end;
+                     iterator.increment(filesystem_error)) {
+                    if (!copy_entry(
+                            iterator->path(),
+                            destination / iterator->path().filename(), error)) {
+                        return false;
+                    }
+                }
+                if (filesystem_error) {
+                    error = "Could not read source directory: " +
+                            filesystem_error.message();
+                    return false;
+                }
+                return true;
+        }
+
     } // namespace
 
     bool file_system::initialize(
@@ -298,6 +356,48 @@ namespace Stratium::FileSystem {
         return true;
     }
 
+    bool file_system::copy(
+        const std::filesystem::path& relative_path,
+        const std::filesystem::path& new_relative_path,
+        std::string& error) const
+    {
+        std::filesystem::path source;
+        std::filesystem::path destination;
+        if (!resolve_path(relative_path, source, error) ||
+            !resolve_path(new_relative_path, destination, error)) {
+            return false;
+        }
+        if (source == m_root_directory || destination == m_root_directory) {
+            error = "The file-system root cannot be copied.";
+            return false;
+        }
+        if (source == destination || path_is_within(source, destination)) {
+            error = "A directory cannot be copied into itself or a child directory.";
+            return false;
+        }
+        std::error_code filesystem_error;
+        if (std::filesystem::exists(destination, filesystem_error)) {
+            error = "Copy destination already exists.";
+            return false;
+        }
+        if (filesystem_error) {
+            error = "Could not inspect copy destination: " +
+                    filesystem_error.message();
+            return false;
+        }
+        if (!copy_entry(source, destination, error)) {
+            std::error_code cleanup_error;
+            std::filesystem::remove_all(destination, cleanup_error);
+            if (cleanup_error) {
+                error += " Partial copy cleanup failed: " +
+                         cleanup_error.message();
+            }
+            return false;
+        }
+        error.clear();
+        return true;
+    }
+
     bool file_system::remove(
         const std::filesystem::path& relative_path, std::string& error) const
     {
@@ -315,6 +415,38 @@ namespace Stratium::FileSystem {
             error = filesystem_error
                 ? "Could not remove entry: " + filesystem_error.message()
                 : "File-system entry does not exist or is not empty.";
+            return false;
+        }
+        error.clear();
+        return true;
+    }
+
+    bool file_system::remove_recursive(
+        const std::filesystem::path& relative_path, std::string& error) const
+    {
+        std::filesystem::path path;
+        if (!resolve_path(relative_path, path, error)) {
+            return false;
+        }
+        if (path == m_root_directory) {
+            error = "The file-system root cannot be removed.";
+            return false;
+        }
+        const auto requested_path = m_root_directory / relative_path;
+        std::error_code filesystem_error;
+        const auto requested_status =
+            std::filesystem::symlink_status(requested_path, filesystem_error);
+        if (filesystem_error) {
+            error = "Could not inspect entry to remove: " +
+                    filesystem_error.message();
+            return false;
+        }
+        const auto remove_target = std::filesystem::is_symlink(requested_status)
+            ? requested_path
+            : path;
+        std::filesystem::remove_all(remove_target, filesystem_error);
+        if (filesystem_error) {
+            error = "Could not remove entry: " + filesystem_error.message();
             return false;
         }
         error.clear();

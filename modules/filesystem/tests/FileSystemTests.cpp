@@ -75,6 +75,50 @@ namespace {
               "filesystem should remove a file under its root");
     }
 
+    void test_copy_and_recursive_remove()
+    {
+        temporary_directory directory;
+        Stratium::FileSystem::file_system file_system;
+        std::string error;
+        check(file_system.initialize(directory.path() / "project", error),
+              "filesystem should initialize before copy tests");
+        check(file_system.create_directory("assets/source/nested", error),
+              "filesystem should create a nested copy source");
+        {
+            std::ofstream file(
+                file_system.root_directory() / "assets/source/nested/data.bin",
+                std::ios::binary);
+            const char bytes[]{'\0', '\x12', '\xFF'};
+            file.write(bytes, sizeof(bytes));
+            check(static_cast<bool>(file), "binary source should be writable");
+        }
+        check(file_system.copy("assets/source", "assets/copy", error),
+              "filesystem should copy nested directories and binary files");
+        std::ifstream copied(
+            file_system.root_directory() / "assets/copy/nested/data.bin",
+            std::ios::binary);
+        const std::string bytes{
+            std::istreambuf_iterator<char>{copied},
+            std::istreambuf_iterator<char>{}};
+        check(bytes == std::string{"\0\x12\xFF", 3},
+              "directory copy should preserve binary file contents");
+        copied.close();
+        check(!file_system.copy("assets/source", "assets/source/child", error),
+              "copying a directory into itself must be rejected");
+        check(!file_system.copy("assets/source", "assets/copy", error),
+              "copying over an existing entry must be rejected");
+        const bool removed =
+            file_system.remove_recursive("assets/copy", error);
+        if (!removed) {
+            std::cerr << "remove_recursive error: " << error << '\n';
+        }
+        check(removed,
+              "filesystem should recursively remove a copied directory");
+        check(!std::filesystem::exists(
+                  file_system.root_directory() / "assets/copy"),
+              "recursive remove should remove the selected directory");
+    }
+
     void test_escape_and_root_removal_are_rejected()
     {
         temporary_directory directory;
@@ -100,6 +144,7 @@ namespace {
 int main()
 {
     test_rooted_file_operations();
+    test_copy_and_recursive_remove();
     test_escape_and_root_removal_are_rejected();
     std::cout << "FileSystem tests passed.\n";
     return EXIT_SUCCESS;

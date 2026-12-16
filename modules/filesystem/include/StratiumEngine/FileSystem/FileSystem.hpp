@@ -39,7 +39,14 @@ namespace Stratium::FileSystem {
             const std::filesystem::path& relative_path,
             const std::filesystem::path& new_relative_path,
             std::string& error) const;
+        bool copy(
+            const std::filesystem::path& relative_path,
+            const std::filesystem::path& new_relative_path,
+            std::string& error) const;
         bool remove(
+            const std::filesystem::path& relative_path,
+            std::string& error) const;
+        bool remove_recursive(
             const std::filesystem::path& relative_path,
             std::string& error) const;
 

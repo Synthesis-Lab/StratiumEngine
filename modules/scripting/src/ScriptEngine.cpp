@@ -6,6 +6,8 @@
 #include "StratiumEngine/Core/RigidBody.hpp"
 #include "StratiumEngine/Core/RigidBody2D.hpp"
 #include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Graphics/MeshRender.hpp"
+#include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
 #include "StratiumEngine/Input/InputManager.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
@@ -18,6 +20,7 @@
 #include <lua.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -688,7 +691,18 @@ namespace Stratium::Scripting {
                 });
             module.set_function(
                 "has_transform", [this](ECS::Entity entity) {
-                    return m_world->TryGetTransform(entity) != nullptr;
+                    return m_world->IsAlive(entity) &&
+                           m_world->TryGetTransform(entity) != nullptr;
+                });
+            module.set_function(
+                "get_parent", [this](ECS::Entity entity) -> sol::object {
+                    if (!m_world->IsAlive(entity)) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    const auto* transform = m_world->TryGetTransform(entity);
+                    return transform && transform->GetParent()
+                        ? sol::make_object(m_lua, transform->GetParent())
+                        : sol::make_object(m_lua, sol::nil);
                 });
             module.set_function(
                 "set_parent", [this](ECS::Entity child, ECS::Entity parent) {
@@ -729,6 +743,20 @@ namespace Stratium::Scripting {
                         transform = &m_world->AddTransform(entity);
                     }
                     transform->SetLocalPosition(position);
+                    return true;
+                });
+            module.set_function(
+                "translate",
+                [this](ECS::Entity entity, const glm::vec3& offset) {
+                    if (!m_world->IsAlive(entity) || !IsFinite(offset)) {
+                        return false;
+                    }
+                    auto* transform = m_world->TryGetTransform(entity);
+                    if (!transform) {
+                        transform = &m_world->AddTransform(entity);
+                    }
+                    transform->SetLocalPosition(
+                        transform->GetLocalPosition() + offset);
                     return true;
                 });
             module.set_function(
@@ -783,6 +811,32 @@ namespace Stratium::Scripting {
                     transform->SetLocalRotation(glm::normalize(rotation));
                     return true;
                 });
+            module.set_function(
+                "rotate",
+                [this](ECS::Entity entity, const glm::quat& rotation) {
+                    if (!m_world->IsAlive(entity) ||
+                        !std::isfinite(rotation.w) ||
+                        !std::isfinite(rotation.x) ||
+                        !std::isfinite(rotation.y) ||
+                        !std::isfinite(rotation.z)) {
+                        return false;
+                    }
+                    const float length_squared =
+                        rotation.w * rotation.w + rotation.x * rotation.x +
+                        rotation.y * rotation.y + rotation.z * rotation.z;
+                    if (!std::isfinite(length_squared) ||
+                        length_squared <= std::numeric_limits<float>::epsilon()) {
+                        return false;
+                    }
+                    auto* transform = m_world->TryGetTransform(entity);
+                    if (!transform) {
+                        transform = &m_world->AddTransform(entity);
+                    }
+                    const auto result =
+                        transform->GetLocalRotation() * glm::normalize(rotation);
+                    transform->SetLocalRotation(glm::normalize(result));
+                    return true;
+                });
             return module;
         }
 
@@ -807,6 +861,43 @@ namespace Stratium::Scripting {
                             "Quaternion values must be finite and non-zero.");
                     }
                     return glm::normalize(glm::quat{w, x, y, z});
+                });
+            module.set_function("vec4", [](float x, float y, float z, float w) {
+                return glm::vec4{x, y, z, w};
+            });
+            module.set_function(
+                "dot", [](const glm::vec3& left, const glm::vec3& right) {
+                    return glm::dot(left, right);
+                });
+            module.set_function(
+                "cross", [](const glm::vec3& left, const glm::vec3& right) {
+                    return glm::cross(left, right);
+                });
+            module.set_function("length", [](const glm::vec3& value) {
+                return glm::length(value);
+            });
+            module.set_function(
+                "normalize", [](const glm::vec3& value) {
+                    const float length = glm::length(value);
+                    if (!IsFinite(value) || !std::isfinite(length) ||
+                        length <= std::numeric_limits<float>::epsilon()) {
+                        throw sol::error(
+                            "Cannot normalize a non-finite or zero vector.");
+                    }
+                    return value / length;
+                });
+            module.set_function(
+                "distance", [](const glm::vec3& left, const glm::vec3& right) {
+                    return glm::distance(left, right);
+                });
+            module.set_function(
+                "lerp",
+                [](const glm::vec3& start, const glm::vec3& end, float amount) {
+                    if (!IsFinite(start) || !IsFinite(end) ||
+                        !std::isfinite(amount)) {
+                        throw sol::error("Lerp arguments must be finite.");
+                    }
+                    return glm::mix(start, end, amount);
                 });
             return module;
         }
@@ -1148,7 +1239,283 @@ namespace Stratium::Scripting {
                 return m_services.graphics &&
                        m_services.graphics->IsInitialized();
             });
+            module.set_function(
+                "create_quad",
+                [this](
+                    ECS::Entity entity, const glm::vec4& tint,
+                    std::int32_t layer) {
+                    if (!IsValidTint(tint) || !m_world->IsAlive(entity)) {
+                        return std::tuple{
+                            false,
+                            std::string{"Entity and tint must be valid."}};
+                    }
+                    if (m_world->get_scene_type() !=
+                        World::scene_type::two_dimensional) {
+                        return std::tuple{
+                            false,
+                            std::string{"Quads can only be created in 2D scenes."}};
+                    }
+                    Graphics::MeshHandle quad;
+                    std::string error;
+                    if (!EnsureScriptQuad(quad, error)) {
+                        return std::tuple{false, std::move(error)};
+                    }
+                    auto& registry = m_world->GetRegistry();
+                    if (registry.Has<Graphics::MeshRender>(entity)) {
+                        return std::tuple{
+                            false,
+                            std::string{
+                                "Entity already has a 3D render component."}};
+                    }
+                    auto* renderable =
+                        registry.TryGet<Graphics::MeshRender2D>(entity);
+                    if (!renderable) {
+                        renderable =
+                            &registry.Emplace<Graphics::MeshRender2D>(entity);
+                    }
+                    if (!m_world->TryGetTransform(entity)) {
+                        m_world->AddTransform(entity);
+                    }
+                    renderable->mesh = quad;
+                    renderable->layer = layer;
+                    renderable->visible = true;
+                    renderable->asset_id = "stratium://primitives/quad-2d";
+                    renderable->texture = {};
+                    renderable->texture_asset_id.clear();
+                    renderable->tint = tint;
+                    return std::tuple{true, std::string{}};
+                });
+            module.set_function(
+                "create_sprite",
+                [this](
+                    ECS::Entity entity, const std::string& asset_id,
+                    std::int32_t layer) {
+                    if (!m_world->IsAlive(entity)) {
+                        return std::tuple{
+                            false, std::string{"Entity is not alive."}};
+                    }
+                    if (!m_services.assets ||
+                        !m_services.assets->IsInitialized()) {
+                        return std::tuple{
+                            false, std::string{"AssetManager is unavailable."}};
+                    }
+                    if (!m_services.graphics ||
+                        !m_services.graphics->IsInitialized()) {
+                        return std::tuple{
+                            false, std::string{"Renderer is unavailable."}};
+                    }
+                    if (m_world->get_scene_type() !=
+                        World::scene_type::two_dimensional) {
+                        return std::tuple{
+                            false,
+                            std::string{
+                                "Sprites can only be created in 2D scenes."}};
+                    }
+                    std::filesystem::path absolute_path;
+                    std::string relative_path;
+                    std::string error;
+                    if (!ResolveProjectAsset(
+                            asset_id, {".png", ".jpg", ".jpeg", ".ktx2"},
+                            MaximumScriptAudioAssetBytes, absolute_path,
+                            relative_path, error)) {
+                        return std::tuple{false, std::move(error)};
+                    }
+                    auto& registry = m_world->GetRegistry();
+                    if (registry.Has<Graphics::MeshRender>(entity)) {
+                        return std::tuple{
+                            false,
+                            std::string{
+                                "Entity already has a 3D render component."}};
+                    }
+                    Graphics::TextureHandle texture;
+                    if (const auto found =
+                            m_script_textures.find(relative_path);
+                        found != m_script_textures.end() &&
+                        m_services.graphics->IsTextureValid(found->second)) {
+                        texture = found->second;
+                    } else {
+                        const auto asset = m_services.assets->Load(relative_path);
+                        if (!asset) {
+                            return std::tuple{
+                                false, m_services.assets->GetLastError()};
+                        }
+                        const auto* data = m_services.assets->Get(asset);
+                        if (!data) {
+                            const bool unloaded =
+                                m_services.assets->Unload(asset);
+                            return std::tuple{
+                                false,
+                                std::string{
+                                    "AssetManager returned an invalid image."} +
+                                    (unloaded
+                                         ? std::string{}
+                                         : " Cleanup failed: " +
+                                               m_services.assets->GetLastError())};
+                        }
+                        auto extension =
+                            std::filesystem::path{relative_path}.extension().string();
+                        std::transform(
+                            extension.begin(), extension.end(), extension.begin(),
+                            [](unsigned char character) {
+                                return static_cast<char>(std::tolower(character));
+                            });
+                        texture = extension == ".jpg" || extension == ".jpeg"
+                            ? m_services.graphics->CreateTextureFromJPEG(
+                                  data->GetBytes())
+                            : extension == ".ktx2"
+                                ? m_services.graphics->CreateTextureFromKTX2(
+                                      data->GetBytes())
+                                : m_services.graphics->CreateTextureFromPNG(
+                                      data->GetBytes());
+                        const auto renderer_error =
+                            m_services.graphics->GetLastError();
+                        if (!m_services.assets->Unload(asset)) {
+                            if (texture &&
+                                !m_services.graphics->DestroyTexture(texture)) {
+                                error = "; GPU cleanup failed: " +
+                                        m_services.graphics->GetLastError();
+                            }
+                            return std::tuple{
+                                false,
+                                "Could not release sprite asset: " +
+                                    m_services.assets->GetLastError() + error};
+                        }
+                        if (!m_services.graphics->IsTextureValid(texture)) {
+                            return std::tuple{
+                                false,
+                                "Could not create sprite texture: " +
+                                    renderer_error};
+                        }
+                        m_script_textures.insert_or_assign(
+                            relative_path, texture);
+                    }
+                    Graphics::MeshHandle quad;
+                    if (!EnsureScriptQuad(quad, error)) {
+                        return std::tuple{false, std::move(error)};
+                    }
+                    auto* renderable =
+                        registry.TryGet<Graphics::MeshRender2D>(entity);
+                    if (!renderable) {
+                        renderable =
+                            &registry.Emplace<Graphics::MeshRender2D>(entity);
+                    }
+                    if (!m_world->TryGetTransform(entity)) {
+                        m_world->AddTransform(entity);
+                    }
+                    renderable->mesh = quad;
+                    renderable->layer = layer;
+                    renderable->visible = true;
+                    renderable->asset_id = "stratium://primitives/quad-2d";
+                    renderable->texture = texture;
+                    renderable->texture_asset_id = std::move(relative_path);
+                    renderable->tint = glm::vec4{1.0f};
+                    return std::tuple{true, std::string{}};
+                });
+            module.set_function(
+                "is_visible", [this](ECS::Entity entity) -> sol::object {
+                    if (!m_world->IsAlive(entity)) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    const auto* sprite =
+                        m_world->GetRegistry().TryGet<Graphics::MeshRender2D>(
+                            entity);
+                    if (sprite) {
+                        return sol::make_object(m_lua, sprite->visible);
+                    }
+                    const auto* mesh =
+                        m_world->GetRegistry().TryGet<Graphics::MeshRender>(
+                            entity);
+                    return mesh
+                        ? sol::make_object(m_lua, mesh->visible)
+                        : sol::make_object(m_lua, sol::nil);
+                });
+            module.set_function(
+                "set_visible", [this](ECS::Entity entity, bool visible) {
+                    if (!m_world->IsAlive(entity)) {
+                        return false;
+                    }
+                    auto& registry = m_world->GetRegistry();
+                    if (auto* sprite =
+                            registry.TryGet<Graphics::MeshRender2D>(entity)) {
+                        sprite->visible = visible;
+                        return true;
+                    }
+                    if (auto* mesh =
+                            registry.TryGet<Graphics::MeshRender>(entity)) {
+                        mesh->visible = visible;
+                        return true;
+                    }
+                    return false;
+                });
+            module.set_function(
+                "set_layer", [this](ECS::Entity entity, std::int32_t layer) {
+                    if (!m_world->IsAlive(entity)) {
+                        return false;
+                    }
+                    auto* sprite =
+                        m_world->GetRegistry().TryGet<Graphics::MeshRender2D>(
+                            entity);
+                    if (!sprite) {
+                        return false;
+                    }
+                    sprite->layer = layer;
+                    return true;
+                });
+            module.set_function(
+                "set_tint",
+                [this](ECS::Entity entity, const glm::vec4& tint) {
+                    if (!m_world->IsAlive(entity) || !IsFinite(tint) ||
+                        glm::any(glm::lessThan(tint, glm::vec4{0.0f})) ||
+                        glm::any(glm::greaterThan(tint, glm::vec4{1.0f}))) {
+                        return false;
+                    }
+                    auto* sprite =
+                        m_world->GetRegistry().TryGet<Graphics::MeshRender2D>(
+                            entity);
+                    if (!sprite) {
+                        return false;
+                    }
+                    sprite->tint = tint;
+                    return true;
+                });
             return module;
+        }
+
+        bool EnsureScriptQuad(
+            Graphics::MeshHandle& mesh, std::string& error)
+        {
+            if (!m_services.graphics ||
+                !m_services.graphics->IsInitialized()) {
+                error = "Renderer is unavailable.";
+                return false;
+            }
+            if (!m_services.graphics->IsMeshValid(m_script_quad_mesh)) {
+                constexpr std::array<Graphics::Vertex2D, 6> vertices{{
+                    {{-50.0f, -50.0f}, {1.0f}, {0.0f, 0.0f}},
+                    {{50.0f, -50.0f}, {1.0f}, {1.0f, 0.0f}},
+                    {{50.0f, 50.0f}, {1.0f}, {1.0f, 1.0f}},
+                    {{-50.0f, -50.0f}, {1.0f}, {0.0f, 0.0f}},
+                    {{50.0f, 50.0f}, {1.0f}, {1.0f, 1.0f}},
+                    {{-50.0f, 50.0f}, {1.0f}, {0.0f, 1.0f}}
+                }};
+                m_script_quad_mesh =
+                    m_services.graphics->CreateMesh2D(vertices);
+            }
+            if (!m_services.graphics->IsMeshValid(m_script_quad_mesh)) {
+                error = "Could not create the script 2D quad: " +
+                        m_services.graphics->GetLastError();
+                return false;
+            }
+            mesh = m_script_quad_mesh;
+            error.clear();
+            return true;
+        }
+
+        static bool IsValidTint(const glm::vec4& tint)
+        {
+            return IsFinite(tint) &&
+                   !glm::any(glm::lessThan(tint, glm::vec4{0.0f})) &&
+                   !glm::any(glm::greaterThan(tint, glm::vec4{1.0f}));
         }
 
         sol::table CreateStratiumModule()
@@ -1189,6 +1556,14 @@ namespace Stratium::Scripting {
                 "x", &glm::vec3::x,
                 "y", &glm::vec3::y,
                 "z", &glm::vec3::z);
+            m_lua.new_usertype<glm::vec4>(
+                "Vec4",
+                sol::constructors<
+                    glm::vec4(), glm::vec4(float, float, float, float)>(),
+                "x", &glm::vec4::x,
+                "y", &glm::vec4::y,
+                "z", &glm::vec4::z,
+                "w", &glm::vec4::w);
             m_lua.new_usertype<glm::quat>(
                 "Quat",
                 sol::constructors<
@@ -1445,6 +1820,12 @@ namespace Stratium::Scripting {
         {
             return std::isfinite(value.x) && std::isfinite(value.y) &&
                    std::isfinite(value.z);
+        }
+
+        static bool IsFinite(const glm::vec4& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) &&
+                   std::isfinite(value.z) && std::isfinite(value.w);
         }
 
         static Uint8 ParseMouseButton(const std::string& name)
@@ -1955,6 +2336,8 @@ namespace Stratium::Scripting {
         ScriptServices m_services;
         std::filesystem::path m_asset_root;
         std::unordered_map<std::string, Audio::SoundHandle> m_audio_sounds;
+        std::unordered_map<std::string, Graphics::TextureHandle> m_script_textures;
+        Graphics::MeshHandle m_script_quad_mesh;
         std::unordered_map<std::uint64_t, std::unique_ptr<RuntimeInstance>>
             m_instances;
         std::unordered_set<std::uint64_t> m_destroying_entities;
