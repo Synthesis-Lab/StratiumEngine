@@ -30,6 +30,14 @@ install_manifest.txt
 # Visual Studio Code
 .vscode/
 
+# Code::Blocks
+*.cbp
+*.layout
+
+# AI agent temporary files
+*.copilot
+*.junie
+
 # General binary and temporary files
 *.o
 *.so

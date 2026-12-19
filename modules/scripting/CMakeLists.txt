@@ -124,7 +124,7 @@ else()
 
     file(GLOB _stratium_lua54_sources CONFIGURE_DEPENDS
         "${lua54_SOURCE_DIR}/*.c")
-    list(FILTER _stratium_lua54_sources EXCLUDE REGEX "/(lua|luac)\\.c$")
+    list(FILTER _stratium_lua54_sources EXCLUDE REGEX "/(lua|luac|onelua)\\.c$")
     add_library(StratiumEngine.Lua54 STATIC ${_stratium_lua54_sources})
     target_include_directories(StratiumEngine.Lua54 PUBLIC "${lua54_SOURCE_DIR}")
     target_compile_definitions(StratiumEngine.Lua54 PRIVATE LUA_USE_WINDOWS)

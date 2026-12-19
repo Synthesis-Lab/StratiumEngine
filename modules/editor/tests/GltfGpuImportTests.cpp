@@ -4,6 +4,7 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/SceneComponents.hpp"
+#include "../../audio/tests/AudioTestFixtures.hpp"
 #include "ImageTestFixtures.hpp"
 
 #include <array>
@@ -19,10 +20,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#ifndef STRATIUM_TEST_PROJECT_ROOT
-#error "STRATIUM_TEST_PROJECT_ROOT must be defined"
-#endif
 
 namespace Stratium::Editor::Detail {
 
@@ -317,7 +314,8 @@ namespace {
     }
 
     std::vector<std::byte> BuildTexturedGlb(
-        bool append_unsupported_primitive, bool blend_material = false)
+        bool append_unsupported_primitive, bool blend_material = false,
+        std::size_t additional_supported_primitives = 0)
     {
         std::string json =
             "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,"
@@ -328,6 +326,12 @@ namespace {
             json +=
                 ",{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
                 "\"material\":1}";
+        } else {
+            for (std::size_t i = 0; i < additional_supported_primitives; ++i) {
+                json +=
+                    ",{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
+                    "\"material\":0}";
+            }
         }
         json +=
             "]}],\"materials\":[{\"alphaMode\":\"" +
@@ -440,6 +444,9 @@ namespace {
         WriteBytes(
             asset_root / "models" / "blended.glb",
             BuildTexturedGlb(false, true));
+        WriteBytes(
+            asset_root / "models" / "TrafficCone.glb",
+            BuildTexturedGlb(false, false, 2));
         WriteText(
             asset_root / "models" / "painted.obj",
             "mtllib painted.mtl\n"
@@ -455,11 +462,6 @@ namespace {
             "Tr 0.25\n");
         WriteBytes(asset_root / "sprite.JPG", jpeg_fixture);
         WriteBytes(asset_root / "texture.ktx2", ktx_fixture);
-        std::filesystem::copy_file(
-            std::filesystem::path{STRATIUM_TEST_PROJECT_ROOT} /
-                "assets" / "models" / "TrafficCone.glb",
-            asset_root / "models" / "TrafficCone.glb");
-
         Engine engine;
         Graphics::RendererConfig renderer_config;
         renderer_config.window_title = "Stratium GLB GPU integration test";
@@ -666,12 +668,12 @@ namespace {
             Check(
                 EditorTestAccess::EditorIntegrationTestAccess::LoadGltfAsset(
                     editor, "models/TrafficCone.glb"),
-                "The real project GLB sample failed to import: " +
+                "The multi-part GLB fixture failed to import: " +
                     editor.GetLastError());
             Check(
                 EditorTestAccess::EditorIntegrationTestAccess::MeshCount(editor) >
                     2,
-                "The real project GLB should contribute static mesh parts.");
+                "The multi-part GLB fixture should contribute static mesh parts.");
         }
         Check(!renderer.IsMeshValid(imported_mesh),
             "Editor destruction should release imported GLB meshes.");
@@ -953,13 +955,8 @@ namespace {
 
         const auto audio_directory = project_root / "assets" / "audio";
         std::filesystem::create_directories(audio_directory);
-        const auto ogg_fixture =
-            std::filesystem::path{STRATIUM_TEST_PROJECT_ROOT} /
-            "modules" / "audio" / "tests" / "fixtures" / "tone.ogg";
         const auto preview_path = audio_directory / "tone.ogg";
-        std::filesystem::copy_file(
-            ogg_fixture, preview_path,
-            std::filesystem::copy_options::overwrite_existing);
+        Stratium::Audio::TestFixtures::WriteToneOgg(preview_path);
         EditorTestAccess::EditorIntegrationTestAccess::SetSelectedAssetPath(
             editor, preview_path);
         const bool preview_started =

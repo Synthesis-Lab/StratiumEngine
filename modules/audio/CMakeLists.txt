@@ -26,10 +26,10 @@ if(BUILD_TESTING)
     add_executable(StratiumEngine.Audio.Tests
         tests/AudioEngineTests.cpp
     )
-    target_compile_definitions(StratiumEngine.Audio.Tests PRIVATE
-        STRATIUM_AUDIO_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    target_link_libraries(StratiumEngine.Audio.Tests PRIVATE
+        Stratium::Audio
+        vorbisenc
     )
-    target_link_libraries(StratiumEngine.Audio.Tests PRIVATE Stratium::Audio)
     stratium_copy_mingw_runtime(StratiumEngine.Audio.Tests)
     add_test(NAME StratiumEngine.Audio.Tests COMMAND StratiumEngine.Audio.Tests)
 endif()

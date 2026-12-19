@@ -1,4 +1,5 @@
 #include "StratiumEngine/Audio/AudioEngine.hpp"
+#include "AudioTestFixtures.hpp"
 
 #include <cmath>
 #include <chrono>
@@ -174,8 +175,10 @@ namespace {
                                 .count()));
         std::filesystem::create_directories(temporary_directory);
         const auto wav_path = temporary_directory / "tone.wav";
+        const auto ogg_path = temporary_directory / "tone.ogg";
         const auto malformed_path = temporary_directory / "malformed.ogg";
         WriteSilentWave(wav_path);
+        Stratium::Audio::TestFixtures::WriteToneOgg(ogg_path);
         {
             std::ofstream file{malformed_path, std::ios::binary};
             file << "not an ogg stream";
@@ -193,10 +196,7 @@ namespace {
         const auto wav = audio.LoadSound(wav_path.string());
         Check(static_cast<bool>(wav),
             "valid WAV assets should load: " + audio.GetLastError());
-        const auto ogg = audio.LoadSound(
-            (std::filesystem::path{STRATIUM_AUDIO_TEST_FIXTURE_DIR} /
-             "tone.ogg")
-                .string());
+        const auto ogg = audio.LoadSound(ogg_path.string());
         Check(static_cast<bool>(ogg),
             "valid OGG Vorbis assets should load: " + audio.GetLastError());
         Check(audio.SetVolume(ogg, 0.25f),

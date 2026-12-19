@@ -380,7 +380,7 @@ namespace Stratium::Scripting {
                 const auto result = CallProtected(current.on_save, entity);
                 if (FinishInvocation(entity)) {
                     m_last_error = ContextualError(
-                        current, "hot-reload/on_save",
+                        replacement->asset_id, entity, "hot-reload/on_save",
                         "Lua entity was destroyed during on_save.");
                     return false;
                 }
@@ -1491,12 +1491,12 @@ namespace Stratium::Scripting {
             }
             if (!m_services.graphics->IsMeshValid(m_script_quad_mesh)) {
                 constexpr std::array<Graphics::Vertex2D, 6> vertices{{
-                    {{-50.0f, -50.0f}, {1.0f}, {0.0f, 0.0f}},
-                    {{50.0f, -50.0f}, {1.0f}, {1.0f, 0.0f}},
-                    {{50.0f, 50.0f}, {1.0f}, {1.0f, 1.0f}},
-                    {{-50.0f, -50.0f}, {1.0f}, {0.0f, 0.0f}},
-                    {{50.0f, 50.0f}, {1.0f}, {1.0f, 1.0f}},
-                    {{-50.0f, 50.0f}, {1.0f}, {0.0f, 1.0f}}
+                    {{-50.0f, -50.0f}, glm::vec4{1.0f}, {0.0f, 0.0f}},
+                    {{50.0f, -50.0f}, glm::vec4{1.0f}, {1.0f, 0.0f}},
+                    {{50.0f, 50.0f}, glm::vec4{1.0f}, {1.0f, 1.0f}},
+                    {{-50.0f, -50.0f}, glm::vec4{1.0f}, {0.0f, 0.0f}},
+                    {{50.0f, 50.0f}, glm::vec4{1.0f}, {1.0f, 1.0f}},
+                    {{-50.0f, 50.0f}, glm::vec4{1.0f}, {0.0f, 1.0f}}
                 }};
                 m_script_quad_mesh =
                     m_services.graphics->CreateMesh2D(vertices);

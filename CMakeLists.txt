@@ -89,6 +89,11 @@ set(SDLIMAGE_WEBP OFF CACHE BOOL "" FORCE)
 set(SDLIMAGE_XCF OFF CACHE BOOL "" FORCE)
 set(SDLIMAGE_XPM OFF CACHE BOOL "" FORCE)
 set(SDLIMAGE_XV OFF CACHE BOOL "" FORCE)
+if(DEFINED BUILD_SHARED_LIBS)
+    set(_stratium_build_shared_libs "${BUILD_SHARED_LIBS}")
+    set(_stratium_restore_build_shared_libs ON)
+endif()
+set(BUILD_SHARED_LIBS OFF)
 FetchContent_Declare(
     SDL3_image
     GIT_REPOSITORY https://github.com/libsdl-org/SDL_image.git
@@ -96,6 +101,13 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(SDL3_image)
+if(_stratium_restore_build_shared_libs)
+    set(BUILD_SHARED_LIBS "${_stratium_build_shared_libs}")
+else()
+    unset(BUILD_SHARED_LIBS)
+endif()
+unset(_stratium_build_shared_libs)
+unset(_stratium_restore_build_shared_libs)
 
 set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -116,6 +128,9 @@ set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+if(MSVC)
+    set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+endif()
 
 FetchContent_Declare(
     JoltPhysics
