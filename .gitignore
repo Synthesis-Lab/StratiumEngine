@@ -1,12 +1,13 @@
-### StratiumEngine .gitignore (C++/CMake/Ninja/VS/CLion/VSCode)
-# Build artifacts and intermediate files
-build/
-out/
-cmake-build-*/
+# Stratium Engine
+
+# CMake and build output
+/build/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
 compile_commands.json
 Testing/
 CTestTestfile.cmake
@@ -14,110 +15,95 @@ CTestCostData.txt
 install_manifest.txt
 .run/
 
-# Ninja
+# Ninja and CMake logs
 .ninja*
 *.ninja_deps
 *.ninja_log
+Makefile
 
-# Visual Studio CMake
-.vs/
-*.VC.db
-*.VC.opendb
-
-# CLion
-.idea/
-
-# Visual Studio Code
-.vscode/
-
-# Code::Blocks
-*.cbp
-*.layout
-
-# AI agent temporary files
-*.copilot
-*.junie
-
-# General binary and temporary files
+# Windows native build artifacts
 *.o
-*.so
-*.dll
-*.exe
+*.obj
 *.pdb
 *.ilk
-*.log
-*.tmp
-*.cache
-*.user
-*.suo
-*.db
-*.ipch
-*.pch
-*.exp
 *.lib
+*.dll
+*.exe
+*.exp
 *.manifest
 *.tlog
 *.lastbuildstate
 *.idb
-*.sdf
-*.opensdf
-*.opendb
 *.iobj
 *.ipdb
+*.pch
+*.ipch
 *.rsp
 *.tlb
 *.tli
 *.tlh
-*.bak
-*.swp
-*.swo
-*.DS_Store
-*.directory
-*.pyc
-__pycache__/
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.VC.db-shm
+*.VC.db-wal
 
-# Binary assets
-*.png
-*.jpg
-*.jpeg
-*.bmp
-*.gif
-*.glb
-*.gltf
-*.fbx
-*.obj
-*.ogg
-*.wav
-*.mp3
-*.flac
+# IDE and editor state
+/.vs/
+/.idea/
+/.vscode/
+*.suo
+*.user
+*.sln.docstates
+*.opendb
+*.cbp
+*.layout
+imgui.ini
+/layout.ini
 
-# Test and coverage files
-coverage*
+# Stratium project and editor state
+/.stratium/
+/assets/
+
+# Tests and coverage
+/coverage/
+/coverage*/
 *.gcda
 *.gcno
 *.gcov
 
-# Package managers
-node_modules/
+# Temporary and system files
+*.a
+*.d
+*.log
+*.tmp
+*.temp
+*.cache
+*.bak
+*.swp
+*.swo
+*~
+*.orig
+~$*
+.DS_Store
+Thumbs.db
+Desktop.ini
+__pycache__/
+*.pyc
+
+# Package manager caches
+/node_modules/
 *.nupkg
 *.snupkg
 
-# Other temporary files
-~$*
-*~
-*.orig
-
-# GitHub configuration files
-.github/
-
-# Stratium Engine specific files
-!resources/StratiumIcon.png
-!resources/StratiumIcon.ico
-!resources/StratiumReadme.png
-!docs/media/Stratium2DPhysics.gif
-!docs/media/Stratium3DPhysics.gif
-.stratium/
-imgui.ini
-
-# Game assets remain local project content and are not committed with the engine.
-assets/
+# AI agent instructions are intentionally shared
+!/.github/
+/.github/*
+!/.github/copilot-instructions.md
+!/.copilot/
+/.copilot/*
+!/.copilot/README.md
+!/.junie/
+/.junie/*
+!/.junie/guidelines.md
