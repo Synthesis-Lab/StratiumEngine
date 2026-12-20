@@ -2,7 +2,6 @@
 
 #include "StratiumEngine/Assets/AnimationSampler.hpp"
 #include "StratiumEngine/Assets/AssetManager.hpp"
-#include "StratiumEngine/Assets/GltfImporter.hpp"
 #include "StratiumEngine/Assets/ModelAsset.hpp"
 #include "StratiumEngine/Audio/AudioEngine.hpp"
 #include "StratiumEngine/Core/LuaScriptComponent.hpp"
@@ -13,11 +12,14 @@
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
-#include "StratiumEngine/Graphics/SceneComponents.hpp"
-#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
 #include "LuaHeapAllocator.hpp"
+#include "ScriptEngineAssetsBindings.hpp"
+#include "ScriptEngineAudioBindings.hpp"
+#include "ScriptEngineGraphicsBindings.hpp"
+#include "ScriptEngineModelState.hpp"
+#include "ScriptEnginePhysicsBindings.hpp"
 #include "ScriptEngineSystemBindings.hpp"
 #include "ScriptEngineWorldBindings.hpp"
 
@@ -47,6 +49,12 @@
 #include <vector>
 
 namespace Stratium::Scripting {
+    using Detail::ModelInstance;
+    using Detail::ModelInstanceMap;
+    using Detail::ModelPrimitiveInstance;
+    using Detail::ModelResource;
+    using Detail::ModelResourceMap;
+
     namespace {
 
         constexpr std::size_t MaximumScriptBytes = 1024u * 1024u;
@@ -54,10 +62,7 @@ namespace Stratium::Scripting {
         constexpr std::size_t LuaEnvironmentReserveBytes = 256u * 1024u;
         constexpr int InstructionHookGranularity = 1000;
         constexpr std::uint64_t MaximumInstructionsPerCall = 200'000;
-        constexpr std::uintmax_t MaximumScriptReadableAssetBytes = 1024u * 1024u;
         constexpr std::uintmax_t MaximumScriptAudioAssetBytes = 128u * 1024u * 1024u;
-        constexpr std::uintmax_t MaximumScriptModelAssetBytes =
-            256u * 1024u * 1024u;
         constexpr auto HotReloadPollInterval = std::chrono::milliseconds{250};
 
         thread_local std::uint64_t InstructionsRemaining = 0;
@@ -138,33 +143,6 @@ namespace Stratium::Scripting {
             sol::protected_function on_collision;
             std::string error;
             bool enabled = false;
-        };
-
-        struct ModelResource {
-            std::string source_asset_id;
-            Assets::ModelAsset asset;
-            std::vector<Graphics::TextureHandle> textures;
-        };
-
-        struct ModelPrimitiveInstance {
-            std::uint32_t node_index = Assets::InvalidModelIndex;
-            std::uint32_t primitive_index = Assets::InvalidModelIndex;
-            ECS::Entity entity;
-            Graphics::MeshHandle mesh;
-            bool needs_deformation = false;
-        };
-
-        struct ModelInstance {
-            std::uint64_t resource_id = 0;
-            ECS::Entity root;
-            std::vector<ECS::Entity> node_entities;
-            std::vector<ECS::Entity> owned_entities;
-            std::vector<ModelPrimitiveInstance> primitives;
-            std::optional<std::uint32_t> animation_index;
-            float animation_time = 0.0f;
-            bool looping = true;
-            bool playing = false;
-            bool reset_pose = false;
         };
 
         bool Initialize(
@@ -939,738 +917,79 @@ namespace Stratium::Scripting {
 
         sol::table CreateAudioModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function(
-                "play", [this](const std::string& asset_id) {
-                    std::string error;
-                    const auto handle = LoadAudioSound(asset_id, error);
-                    if (!handle) {
-                        return std::tuple{false, std::move(error)};
-                    }
-                    if (!m_services.audio->Play(handle)) {
-                        return std::tuple{
-                            false, m_services.audio->GetLastError()};
-                    }
-                    return std::tuple{true, std::string{}};
-                });
-            module.set_function(
-                "stop", [this](const std::string& asset_id) {
+            return Detail::CreateAudioModule(
+                m_lua, m_services.audio,
+                [this](const std::string& asset_id, std::string& error) {
+                    return LoadAudioSound(asset_id, error);
+                },
+                [this](const std::string& asset_id) {
                     const auto found = m_audio_sounds.find(asset_id);
-                    if (!m_services.audio || found == m_audio_sounds.end()) {
-                        return std::tuple{
-                            false, std::string{"Sound is not loaded by Lua."}};
-                    }
-                    const bool stopped = m_services.audio->Stop(found->second);
-                    return std::tuple{
-                        stopped,
-                        stopped ? std::string{}
-                                : m_services.audio->GetLastError()};
+                    return found == m_audio_sounds.end()
+                        ? Audio::SoundHandle{}
+                        : found->second;
                 });
-            module.set_function(
-                "is_playing", [this](const std::string& asset_id) {
-                    const auto found = m_audio_sounds.find(asset_id);
-                    return m_services.audio && found != m_audio_sounds.end() &&
-                           m_services.audio->IsPlaying(found->second);
-                });
-            module.set_function(
-                "set_volume",
-                [this](const std::string& asset_id, float volume) {
-                    const auto found = m_audio_sounds.find(asset_id);
-                    if (!m_services.audio || found == m_audio_sounds.end()) {
-                        return std::tuple{
-                            false, std::string{"Sound is not loaded by Lua."}};
-                    }
-                    if (!std::isfinite(volume) || volume < 0.0f ||
-                        volume > 1.0f) {
-                        return std::tuple{
-                            false, std::string{
-                                       "Sound volume must be between 0 and 1."}};
-                    }
-                    const bool changed =
-                        m_services.audio->SetVolume(found->second, volume);
-                    return std::tuple{
-                        changed,
-                        changed ? std::string{}
-                                : m_services.audio->GetLastError()};
-                });
-            module.set_function(
-                "set_master_volume", [this](float volume) {
-                    if (!m_services.audio) {
-                        return std::tuple{
-                            false, std::string{"Audio module is unavailable."}};
-                    }
-                    if (!std::isfinite(volume) || volume < 0.0f ||
-                        volume > 1.0f) {
-                        return std::tuple{
-                            false, std::string{
-                                       "Master volume must be between 0 and 1."}};
-                    }
-                    const bool changed =
-                        m_services.audio->SetMasterVolume(volume);
-                    return std::tuple{
-                        changed,
-                        changed ? std::string{}
-                                : m_services.audio->GetLastError()};
-                });
-            return module;
         }
 
         sol::table CreatePhysicsModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function(
-                "set_linear_velocity_2d",
-                [this](ECS::Entity entity, const glm::vec2& velocity) {
-                    if (!m_services.physics_2d || !m_world->IsAlive(entity) ||
-                        !std::isfinite(velocity.x) ||
-                        !std::isfinite(velocity.y)) {
-                        return false;
-                    }
-                    const auto* body =
-                        m_world->GetRegistry().TryGet<RigidBody2D>(entity);
-                    return body && body->GetHandle() &&
-                           m_services.physics_2d->SetLinearVelocity(
-                               body->GetHandle(), velocity);
+            return Detail::CreatePhysicsModule(
+                m_lua, m_world, m_services.physics, m_services.physics_2d,
+                [this](Physics::BodyHandle handle) {
+                    return FindEntity(handle);
+                },
+                [this](Physics::Body2DHandle handle) {
+                    return FindEntity(handle);
                 });
-            module.set_function(
-                "set_linear_velocity_3d",
-                [this](ECS::Entity entity, const glm::vec3& velocity) {
-                    if (!m_services.physics || !m_world->IsAlive(entity) ||
-                        !IsFinite(velocity)) {
-                        return false;
-                    }
-                    const auto* body =
-                        m_world->GetRegistry().TryGet<RigidBody>(entity);
-                    return body && body->GetHandle() &&
-                           m_services.physics->SetLinearVelocity(
-                               body->GetHandle(), velocity);
-                });
-            module.set_function(
-                "apply_impulse_2d",
-                [this](ECS::Entity entity, const glm::vec2& impulse) {
-                    if (!m_services.physics_2d || !m_world->IsAlive(entity) ||
-                        !std::isfinite(impulse.x) ||
-                        !std::isfinite(impulse.y)) {
-                        return false;
-                    }
-                    const auto* body =
-                        m_world->GetRegistry().TryGet<RigidBody2D>(entity);
-                    return body && body->GetHandle() &&
-                           m_services.physics_2d->ApplyLinearImpulse(
-                               body->GetHandle(), impulse);
-                });
-            module.set_function(
-                "apply_impulse_3d",
-                [this](ECS::Entity entity, const glm::vec3& impulse) {
-                    if (!m_services.physics || !m_world->IsAlive(entity) ||
-                        !IsFinite(impulse)) {
-                        return false;
-                    }
-                    const auto* body =
-                        m_world->GetRegistry().TryGet<RigidBody>(entity);
-                    return body && body->GetHandle() &&
-                           m_services.physics->AddImpulse(
-                               body->GetHandle(), impulse);
-                });
-            module.set_function(
-                "get_body_state", [this](ECS::Entity entity) -> sol::object {
-                    if (!m_world->IsAlive(entity)) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    if (m_services.physics) {
-                        const auto* body =
-                            m_world->GetRegistry().TryGet<RigidBody>(entity);
-                        if (body && body->GetHandle()) {
-                            const auto state = m_services.physics->GetBodyState(
-                                body->GetHandle());
-                            if (state) {
-                                auto result = m_lua.create_table();
-                                result["dimension"] = "3d";
-                                result["position"] = state->position;
-                                result["rotation"] = state->rotation;
-                                result["velocity"] = state->linear_velocity;
-                                result["active"] = state->is_active;
-                                return sol::make_object(m_lua, result);
-                            }
-                        }
-                    }
-                    if (m_services.physics_2d) {
-                        const auto* body =
-                            m_world->GetRegistry().TryGet<RigidBody2D>(entity);
-                        if (body && body->GetHandle()) {
-                            const auto state =
-                                m_services.physics_2d->GetBodyState(
-                                    body->GetHandle());
-                            if (state) {
-                                auto result = m_lua.create_table();
-                                result["dimension"] = "2d";
-                                result["position"] = state->position;
-                                result["angle"] = state->angle;
-                                result["velocity"] = state->linear_velocity;
-                                result["angular_velocity"] =
-                                    state->angular_velocity;
-                                result["active"] = state->is_active;
-                                return sol::make_object(m_lua, result);
-                            }
-                        }
-                    }
-                    return sol::make_object(m_lua, sol::nil);
-                });
-            module.set_function(
-                "raycast_3d",
-                [this](
-                    const glm::vec3& origin, const glm::vec3& direction,
-                    float max_distance)
-                    -> std::tuple<sol::object, std::string> {
-                    if (!m_services.physics) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "3D Physics is unavailable."};
-                    }
-                    const auto hit = m_services.physics->RayCast(
-                        origin, direction, max_distance);
-                    if (!hit) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            m_services.physics->GetLastError()};
-                    }
-                    const auto entity = FindEntity(hit->body);
-                    if (!entity) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "Ray hit a body that is not attached to an entity."};
-                    }
-                    auto result = m_lua.create_table();
-                    result["entity"] = entity;
-                    result["position"] = hit->position;
-                    result["distance"] = hit->distance;
-                    return {sol::make_object(m_lua, result), {}};
-                });
-            module.set_function(
-                "raycast_2d",
-                [this](
-                    const glm::vec2& origin, const glm::vec2& direction,
-                    float max_distance)
-                    -> std::tuple<sol::object, std::string> {
-                    if (!m_services.physics_2d) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "2D Physics is unavailable."};
-                    }
-                    const auto hit = m_services.physics_2d->RayCast(
-                        origin, direction, max_distance);
-                    if (!hit) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            m_services.physics_2d->GetLastError()};
-                    }
-                    const auto entity = FindEntity(hit->body);
-                    if (!entity) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "Ray hit a body that is not attached to an entity."};
-                    }
-                    auto result = m_lua.create_table();
-                    result["entity"] = entity;
-                    result["position"] = hit->position;
-                    result["normal"] = hit->normal;
-                    result["distance"] = hit->distance;
-                    return {sol::make_object(m_lua, result), {}};
-                });
-            return module;
         }
 
         sol::table CreateAssetsModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function(
-                "read_text",
-                [this](const std::string& asset_id)
-                    -> std::tuple<sol::object, std::string> {
-                    std::filesystem::path path;
-                    std::string relative_path;
-                    std::string error;
-                    if (!ResolveProjectAsset(
-                            asset_id, {".json", ".toml", ".txt", ".csv"},
-                            MaximumScriptReadableAssetBytes, path,
-                            relative_path, error)) {
-                        return {sol::make_object(m_lua, sol::nil), error};
-                    }
-                    if (!m_services.assets ||
-                        !m_services.assets->IsInitialized()) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "AssetManager is unavailable."};
-                    }
-                    const auto handle = m_services.assets->Load(relative_path);
-                    if (!handle) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            m_services.assets->GetLastError()};
-                    }
-                    const auto* asset = m_services.assets->Get(handle);
-                    if (!asset) {
-                        m_services.assets->Unload(handle);
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "AssetManager returned an invalid asset handle."};
-                    }
-                    std::string contents = asset->content;
-                    if (!m_services.assets->Unload(handle)) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            m_services.assets->GetLastError()};
-                    }
-                    return {
-                        sol::make_object(m_lua, std::move(contents)), {}};
-                });
-            module.set_function(
-                "load_model",
-                [this](const std::string& asset_id)
-                    -> std::tuple<sol::object, std::string> {
-                    if (!m_services.assets ||
-                        !m_services.assets->IsInitialized()) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "AssetManager is unavailable."};
-                    }
-                    std::filesystem::path absolute_path;
-                    std::string relative_path;
-                    std::string error;
-                    if (!ResolveProjectAsset(
-                            asset_id, {".gltf", ".glb"},
-                            MaximumScriptModelAssetBytes, absolute_path,
-                            relative_path, error)) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            std::move(error)};
-                    }
-                    Assets::ModelAsset asset;
-                    if (!Assets::ImportGltfModel(
-                            *m_services.assets, relative_path, asset, error)) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            std::move(error)};
-                    }
-                    if (m_next_model_resource_id == 0) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "Model resource handle capacity is exhausted."};
-                    }
-
-                    const auto resource_id = m_next_model_resource_id++;
-                    ModelResource resource;
-                    resource.source_asset_id = asset_id;
-                    resource.asset = std::move(asset);
-                    resource.textures.resize(resource.asset.textures.size());
-                    const auto [resource_iterator, inserted] =
-                        m_model_resources.emplace(resource_id, std::move(resource));
-                    if (!inserted) {
-                        return {
-                            sol::make_object(m_lua, sol::nil),
-                            "Could not allocate a unique model resource handle."};
-                    }
-
-                    auto result = m_lua.create_table();
-                    result["handle"] = resource_id;
-                    result["source"] = asset_id;
-                    result["primitive_count"] =
-                        resource_iterator->second.asset.primitives.size();
-                    result["texture_count"] =
-                        resource_iterator->second.asset.textures.size();
-                    auto animations = m_lua.create_table();
-                    for (std::size_t index = 0;
-                         index < resource_iterator->second.asset.animations.size();
-                         ++index) {
-                        const auto& animation =
-                            resource_iterator->second.asset.animations[index];
-                        auto animation_info = m_lua.create_table();
-                        animation_info["index"] = index + 1;
-                        animation_info["name"] = animation.name;
-                        animation_info["channel_count"] = animation.channels.size();
-                        animations[index + 1] = animation_info;
-                    }
-                    result["animations"] = animations;
-                    return {sol::make_object(m_lua, result), {}};
-                });
-            return module;
+            Detail::ProjectAssetResolver resolve_asset =
+                [this](
+                    const std::string& asset_id,
+                    std::initializer_list<std::string_view> extensions,
+                    std::uintmax_t maximum_bytes,
+                    std::filesystem::path& path, std::string& relative_path,
+                    std::string& error) {
+                    return ResolveProjectAsset(
+                        asset_id, extensions, maximum_bytes, path,
+                        relative_path, error);
+                };
+            return Detail::CreateAssetsModule(
+                m_lua, m_services.assets, std::move(resolve_asset),
+                m_model_resources, m_next_model_resource_id);
         }
 
         sol::table CreateGraphicsModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("is_available", [this] {
-                return m_services.graphics &&
-                       m_services.graphics->IsInitialized();
-            });
-            module.set_function(
-                "create_quad",
+            Detail::GraphicsBindingContext context;
+            context.world = m_world;
+            context.assets = m_services.assets;
+            context.renderer = m_services.graphics;
+            context.model_resources = &m_model_resources;
+            context.model_instances = &m_model_instances;
+            context.script_textures = &m_script_textures;
+            context.resolve_project_asset =
                 [this](
-                    ECS::Entity entity, const glm::vec4& tint,
-                    std::int32_t layer) {
-                    if (!IsValidTint(tint) || !m_world->IsAlive(entity)) {
-                        return std::tuple{
-                            false,
-                            std::string{"Entity and tint must be valid."}};
-                    }
-                    if (m_world->get_scene_type() !=
-                        World::scene_type::two_dimensional) {
-                        return std::tuple{
-                            false,
-                            std::string{"Quads can only be created in 2D scenes."}};
-                    }
-                    Graphics::MeshHandle quad;
-                    std::string error;
-                    if (!EnsureScriptQuad(quad, error)) {
-                        return std::tuple{false, std::move(error)};
-                    }
-                    auto& registry = m_world->GetRegistry();
-                    if (registry.Has<Graphics::MeshRender>(entity)) {
-                        return std::tuple{
-                            false,
-                            std::string{
-                                "Entity already has a 3D render component."}};
-                    }
-                    auto* renderable =
-                        registry.TryGet<Graphics::MeshRender2D>(entity);
-                    if (!renderable) {
-                        renderable =
-                            &registry.Emplace<Graphics::MeshRender2D>(entity);
-                    }
-                    if (!m_world->TryGetTransform(entity)) {
-                        m_world->AddTransform(entity);
-                    }
-                    renderable->mesh = quad;
-                    renderable->layer = layer;
-                    renderable->visible = true;
-                    renderable->asset_id = "stratium://primitives/quad-2d";
-                    renderable->texture = {};
-                    renderable->texture_asset_id.clear();
-                    renderable->tint = tint;
-                    return std::tuple{true, std::string{}};
-                });
-            module.set_function(
-                "create_sprite",
-                [this](
-                    ECS::Entity entity, const std::string& asset_id,
-                    std::int32_t layer) {
-                    if (!m_world->IsAlive(entity)) {
-                        return std::tuple{
-                            false, std::string{"Entity is not alive."}};
-                    }
-                    if (!m_services.assets ||
-                        !m_services.assets->IsInitialized()) {
-                        return std::tuple{
-                            false, std::string{"AssetManager is unavailable."}};
-                    }
-                    if (!m_services.graphics ||
-                        !m_services.graphics->IsInitialized()) {
-                        return std::tuple{
-                            false, std::string{"Renderer is unavailable."}};
-                    }
-                    if (m_world->get_scene_type() !=
-                        World::scene_type::two_dimensional) {
-                        return std::tuple{
-                            false,
-                            std::string{
-                                "Sprites can only be created in 2D scenes."}};
-                    }
-                    std::filesystem::path absolute_path;
-                    std::string relative_path;
-                    std::string error;
-                    if (!ResolveProjectAsset(
-                            asset_id, {".png", ".jpg", ".jpeg", ".ktx2"},
-                            MaximumScriptAudioAssetBytes, absolute_path,
-                            relative_path, error)) {
-                        return std::tuple{false, std::move(error)};
-                    }
-                    auto& registry = m_world->GetRegistry();
-                    if (registry.Has<Graphics::MeshRender>(entity)) {
-                        return std::tuple{
-                            false,
-                            std::string{
-                                "Entity already has a 3D render component."}};
-                    }
-                    Graphics::TextureHandle texture;
-                    if (const auto found =
-                            m_script_textures.find(relative_path);
-                        found != m_script_textures.end() &&
-                        m_services.graphics->IsTextureValid(found->second)) {
-                        texture = found->second;
-                    } else {
-                        const auto asset = m_services.assets->Load(relative_path);
-                        if (!asset) {
-                            return std::tuple{
-                                false, m_services.assets->GetLastError()};
-                        }
-                        const auto* data = m_services.assets->Get(asset);
-                        if (!data) {
-                            const bool unloaded =
-                                m_services.assets->Unload(asset);
-                            return std::tuple{
-                                false,
-                                std::string{
-                                    "AssetManager returned an invalid image."} +
-                                    (unloaded
-                                         ? std::string{}
-                                         : " Cleanup failed: " +
-                                               m_services.assets->GetLastError())};
-                        }
-                        auto extension =
-                            std::filesystem::path{relative_path}.extension().string();
-                        std::transform(
-                            extension.begin(), extension.end(), extension.begin(),
-                            [](unsigned char character) {
-                                return static_cast<char>(std::tolower(character));
-                            });
-                        texture = extension == ".jpg" || extension == ".jpeg"
-                            ? m_services.graphics->CreateTextureFromJPEG(
-                                  data->GetBytes())
-                            : extension == ".ktx2"
-                                ? m_services.graphics->CreateTextureFromKTX2(
-                                      data->GetBytes())
-                                : m_services.graphics->CreateTextureFromPNG(
-                                      data->GetBytes());
-                        const auto renderer_error =
-                            m_services.graphics->GetLastError();
-                        if (!m_services.assets->Unload(asset)) {
-                            if (texture &&
-                                !m_services.graphics->DestroyTexture(texture)) {
-                                error = "; GPU cleanup failed: " +
-                                        m_services.graphics->GetLastError();
-                            }
-                            return std::tuple{
-                                false,
-                                "Could not release sprite asset: " +
-                                    m_services.assets->GetLastError() + error};
-                        }
-                        if (!m_services.graphics->IsTextureValid(texture)) {
-                            return std::tuple{
-                                false,
-                                "Could not create sprite texture: " +
-                                    renderer_error};
-                        }
-                        m_script_textures.insert_or_assign(
-                            relative_path, texture);
-                    }
-                    Graphics::MeshHandle quad;
-                    if (!EnsureScriptQuad(quad, error)) {
-                        return std::tuple{false, std::move(error)};
-                    }
-                    auto* renderable =
-                        registry.TryGet<Graphics::MeshRender2D>(entity);
-                    if (!renderable) {
-                        renderable =
-                            &registry.Emplace<Graphics::MeshRender2D>(entity);
-                    }
-                    if (!m_world->TryGetTransform(entity)) {
-                        m_world->AddTransform(entity);
-                    }
-                    renderable->mesh = quad;
-                    renderable->layer = layer;
-                    renderable->visible = true;
-                    renderable->asset_id = "stratium://primitives/quad-2d";
-                    renderable->texture = texture;
-                    renderable->texture_asset_id = std::move(relative_path);
-                    renderable->tint = glm::vec4{1.0f};
-                    return std::tuple{true, std::string{}};
-                });
-            module.set_function(
-                "is_visible", [this](ECS::Entity entity) -> sol::object {
-                    if (!m_world->IsAlive(entity)) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    const auto* sprite =
-                        m_world->GetRegistry().TryGet<Graphics::MeshRender2D>(
-                            entity);
-                    if (sprite) {
-                        return sol::make_object(m_lua, sprite->visible);
-                    }
-                    const auto* mesh =
-                        m_world->GetRegistry().TryGet<Graphics::MeshRender>(
-                            entity);
-                    return mesh
-                        ? sol::make_object(m_lua, mesh->visible)
-                        : sol::make_object(m_lua, sol::nil);
-                });
-            module.set_function(
-                "set_visible", [this](ECS::Entity entity, bool visible) {
-                    if (!m_world->IsAlive(entity)) {
-                        return false;
-                    }
-                    auto& registry = m_world->GetRegistry();
-                    if (auto* sprite =
-                            registry.TryGet<Graphics::MeshRender2D>(entity)) {
-                        sprite->visible = visible;
-                        return true;
-                    }
-                    if (auto* mesh =
-                            registry.TryGet<Graphics::MeshRender>(entity)) {
-                        mesh->visible = visible;
-                        return true;
-                    }
-                    return false;
-                });
-            module.set_function(
-                "set_layer", [this](ECS::Entity entity, std::int32_t layer) {
-                    if (!m_world->IsAlive(entity)) {
-                        return false;
-                    }
-                    auto* sprite =
-                        m_world->GetRegistry().TryGet<Graphics::MeshRender2D>(
-                            entity);
-                    if (!sprite) {
-                        return false;
-                    }
-                    sprite->layer = layer;
-                    return true;
-                });
-            module.set_function(
-                "set_tint",
-                [this](ECS::Entity entity, const glm::vec4& tint) {
-                    if (!m_world->IsAlive(entity) || !IsFinite(tint) ||
-                        glm::any(glm::lessThan(tint, glm::vec4{0.0f})) ||
-                        glm::any(glm::greaterThan(tint, glm::vec4{1.0f}))) {
-                        return false;
-                    }
-                    auto* sprite =
-                        m_world->GetRegistry().TryGet<Graphics::MeshRender2D>(
-                            entity);
-                    if (!sprite) {
-                        return false;
-                    }
-                    sprite->tint = tint;
-                    return true;
-                });
-            module.set_function(
-                "sprite_play", [this](ECS::Entity entity, bool loop) {
-                    auto* sheet =
-                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
-                            entity);
-                    if (!sheet) {
-                        return false;
-                    }
-                    sheet->playing = true;
-                    sheet->loop = loop;
-                    return true;
-                });
-            module.set_function(
-                "sprite_pause", [this](ECS::Entity entity) {
-                    auto* sheet =
-                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
-                            entity);
-                    if (!sheet) {
-                        return false;
-                    }
-                    sheet->playing = false;
-                    return true;
-                });
-            module.set_function(
-                "sprite_set_frame",
-                [this](ECS::Entity entity, std::uint32_t frame) {
-                    auto* sheet =
-                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
-                            entity);
-                    if (!sheet || sheet->frame_count == 0 ||
-                        frame >= sheet->frame_count) {
-                        return false;
-                    }
-                    sheet->current_frame = frame;
-                    sheet->elapsed_seconds = 0.0f;
-                    return true;
-                });
-            module.set_function(
-                "sprite_state", [this](ECS::Entity entity) -> sol::object {
-                    const auto* sheet =
-                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
-                            entity);
-                    if (!sheet) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    auto result = m_lua.create_table();
-                    result["frame"] = sheet->current_frame;
-                    result["frame_count"] = sheet->frame_count;
-                    result["fps"] = sheet->frames_per_second;
-                    result["playing"] = sheet->playing;
-                    result["loop"] = sheet->loop;
-                    result["ping_pong"] = sheet->ping_pong;
-                    return sol::make_object(m_lua, result);
-                });
-            module.set_function(
-                "create_model",
-                [this](ECS::Entity root, std::uint64_t resource_id) {
-                    std::string error;
-                    if (!CreateModelInstance(root, resource_id, error)) {
-                        return std::tuple{false, std::move(error)};
-                    }
-                    return std::tuple{true, std::string{}};
-                });
-            module.set_function(
-                "play_animation",
-                [this](ECS::Entity root, std::uint32_t animation_number,
-                       bool loop) {
-                    const auto found =
-                        m_model_instances.find(MakeEntityKey(root));
-                    if (found == m_model_instances.end()) {
-                        return std::tuple{
-                            false, std::string{"Entity has no imported model."}};
-                    }
-                    const auto resource =
-                        m_model_resources.find(found->second.resource_id);
-                    if (resource == m_model_resources.end() ||
-                        animation_number == 0 ||
-                        animation_number > resource->second.asset.animations.size()) {
-                        return std::tuple{
-                            false, std::string{"Model animation index is invalid."}};
-                    }
-                    found->second.animation_index = animation_number - 1;
-                    found->second.animation_time = 0.0f;
-                    found->second.looping = loop;
-                    found->second.playing = true;
-                    found->second.reset_pose = false;
-                    return std::tuple{true, std::string{}};
-                });
-            module.set_function(
-                "pause_animation", [this](ECS::Entity root) {
-                    const auto found =
-                        m_model_instances.find(MakeEntityKey(root));
-                    if (found == m_model_instances.end()) {
-                        return false;
-                    }
-                    found->second.playing = false;
-                    return true;
-                });
-            module.set_function(
-                "stop_animation", [this](ECS::Entity root) {
-                    const auto found =
-                        m_model_instances.find(MakeEntityKey(root));
-                    if (found == m_model_instances.end()) {
-                        return false;
-                    }
-                    found->second.animation_index.reset();
-                    found->second.animation_time = 0.0f;
-                    found->second.playing = false;
-                    found->second.reset_pose = true;
-                    return true;
-                });
-            module.set_function(
-                "animation_state", [this](ECS::Entity root) -> sol::object {
-                    const auto found =
-                        m_model_instances.find(MakeEntityKey(root));
-                    if (found == m_model_instances.end()) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    auto result = m_lua.create_table();
-                    result["playing"] = found->second.playing;
-                    result["loop"] = found->second.looping;
-                    result["time"] = found->second.animation_time;
-                    if (found->second.animation_index) {
-                        result["index"] =
-                            *found->second.animation_index + 1;
-                    }
-                    return sol::make_object(m_lua, result);
-                });
-            return module;
+                    const std::string& asset_id,
+                    std::initializer_list<std::string_view> extensions,
+                    std::uintmax_t maximum_bytes,
+                    std::filesystem::path& path, std::string& relative_path,
+                    std::string& error) {
+                    return ResolveProjectAsset(
+                        asset_id, extensions, maximum_bytes, path,
+                        relative_path, error);
+                };
+            context.ensure_script_quad = [this](
+                Graphics::MeshHandle& mesh, std::string& error) {
+                return EnsureScriptQuad(mesh, error);
+            };
+            context.create_model_instance = [this](
+                ECS::Entity root, std::uint64_t resource_id,
+                std::string& error) {
+                return CreateModelInstance(root, resource_id, error);
+            };
+            return Detail::CreateGraphicsModule(m_lua, std::move(context));
         }
 
         bool BuildModelRenderVertices(
@@ -2438,13 +1757,6 @@ namespace Stratium::Scripting {
             return true;
         }
 
-        static bool IsValidTint(const glm::vec4& tint)
-        {
-            return IsFinite(tint) &&
-                   !glm::any(glm::lessThan(tint, glm::vec4{0.0f})) &&
-                   !glm::any(glm::greaterThan(tint, glm::vec4{1.0f}));
-        }
-
         sol::table CreateStratiumModule()
         {
             auto module = m_lua.create_table();
@@ -2762,24 +2074,6 @@ namespace Stratium::Scripting {
             }
             return m_world->DestroyEntity(entity);
         }
-
-        static bool IsFinite(const glm::vec2& value)
-        {
-            return std::isfinite(value.x) && std::isfinite(value.y);
-        }
-
-        static bool IsFinite(const glm::vec3& value)
-        {
-            return std::isfinite(value.x) && std::isfinite(value.y) &&
-                   std::isfinite(value.z);
-        }
-
-        static bool IsFinite(const glm::vec4& value)
-        {
-            return std::isfinite(value.x) && std::isfinite(value.y) &&
-                   std::isfinite(value.z) && std::isfinite(value.w);
-        }
-
 
         bool ResolveProjectAsset(
             const std::string& asset_id,
@@ -3263,8 +2557,8 @@ namespace Stratium::Scripting {
         std::filesystem::path m_asset_root;
         std::unordered_map<std::string, Audio::SoundHandle> m_audio_sounds;
         std::unordered_map<std::string, Graphics::TextureHandle> m_script_textures;
-        std::unordered_map<std::uint64_t, ModelResource> m_model_resources;
-        std::unordered_map<std::uint64_t, ModelInstance> m_model_instances;
+        ModelResourceMap m_model_resources;
+        ModelInstanceMap m_model_instances;
         Graphics::MeshHandle m_script_quad_mesh;
         std::unordered_map<std::uint64_t, std::unique_ptr<RuntimeInstance>>
             m_instances;

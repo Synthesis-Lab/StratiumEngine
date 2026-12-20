@@ -86,6 +86,14 @@ namespace {
             assert(not pcall(require, "ffi"))
 
             local Stratium = require("stratium")
+            local audio = require("stratium.audio")
+            local physics = require("stratium.physics")
+            local assets = require("stratium.assets")
+            local graphics = require("stratium.graphics")
+            assert(type(audio.play) == "function")
+            assert(type(physics.get_body_state) == "function")
+            assert(type(assets.read_text) == "function")
+            assert(type(graphics.is_available) == "function")
             local lua_math = require("stratium.math")
             assert(lua_math.dot(
                 lua_math.vec3(1.0, 2.0, 3.0),

@@ -138,6 +138,15 @@ message(STATUS "Stratium scripting runtime: ${STRATIUM_LUA_RUNTIME_NAME}")
 
 add_library(StratiumEngine.Scripting STATIC
     src/ScriptEngine.cpp
+    src/ScriptEngineAssetsBindings.cpp
+    src/ScriptEngineAssetsBindings.hpp
+    src/ScriptEngineAudioBindings.cpp
+    src/ScriptEngineAudioBindings.hpp
+    src/ScriptEngineGraphicsBindings.cpp
+    src/ScriptEngineGraphicsBindings.hpp
+    src/ScriptEngineModelState.hpp
+    src/ScriptEnginePhysicsBindings.cpp
+    src/ScriptEnginePhysicsBindings.hpp
     src/ScriptEngineSystemBindings.cpp
     src/ScriptEngineSystemBindings.hpp
     src/ScriptEngineWorldBindings.cpp
