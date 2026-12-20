@@ -1,0 +1,183 @@
+# Stratium Engine yol haritası (Türkçe)
+
+Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zamanlı strateji oyunlarına odaklı modüler bir C++20 oyun motorudur. Bu yol haritası mevcut temelleri ve sonraki geliştirme hedeflerini özetler; tamamlanmış bir ürün iddiası değildir.
+
+## Tamamlanan temel çalışmalar
+
+- **Core ve World:** Engine yaşam döngüsü, ECS Registry sahipliği ve entity yönetimi.
+- **Transform:** Local/world transform'lar, parent-child hiyerarşisi ve world matrix güncellemesi.
+- **Zamanlama:** Sabit zaman adımı, frame delta sınırı, fixed/update callback'leri ve Physics adımlaması.
+- **3D Graphics:** SDL_GPU/Vulkan mesh çizimi, perspektif kamera/viewport ve World içindeki `MeshRender` bileşenlerinin senkronizasyonu.
+- **Physics:** Jolt entegrasyonu; statik, dinamik ve kinematik body'lerin Transform ile senkronizasyonu.
+- **2D Graphics:** SDL_GPU/Vulkan renkli mesh pipeline'ı, alpha blending, orthographic camera ve ECS `MeshRender2D`/Transform/layer çizimi.
+- **2D Physics:** Box2D tabanlı sabit-adım dünya ve body-Transform senkronizasyonu.
+- **Audio ve Input:** miniaudio ile ses oynatma; SDL3 ile klavye, fare ve olay işleme.
+- **Assets başlangıç altyapısı:** Asset kök dizininden güvenli dosya yükleme, bellek içi cache ve generation-checked handle'lar.
+- **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
+- **Editör runtime temeli:** isimli entity'ler, sürümlü Transform/hiyerarşi ve kararlı mesh asset ID'leri, Engine Play/Pause, 2D/3D viewport çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
+- **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
+- **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
+- **Editör içerik akışları:** sahne/asset kalıcılığı, kaydedilmemiş değişiklik koruması, PNG Asset Inspector ve 2D sprite sürükle-bırak; VS Code harici editör bağlantısı.
+- **Editör sadeleştirmesi ve sahne türleri:** File System, Asset Inspector, Audio ve Debugger panelleri ayrıldı; Scene ve Game panelleri bağımsız hale getirildi. Yeni projeler Camera/Light/Quad içeren 2D sahneyle, yeni 3D sahneler Camera/Light/Cube ile başlar; 2D ve 3D renderable'lar aynı sahneye karıştırılamaz. SceneSerializer v7 scene type, Camera, Light ve Sprite Sheet metadata/oynatma durumunu saklar; 1–6 sürümleri okunabilir.
+- **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri, base-color faktörü ve gömülü PNG base-color texture/`MASK` alpha; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU kaynak çözümleme. Transparan materyaller opaklardan sonra, mesh origin derinliğine göre geriden öne çizilir. Tam glTF materyal/animasyon desteği değildir.
+- **Sahne/Physics kalıcılığı:** SceneSerializer v5, Lua Script asset referansları dahil sprite ve 2D/3D Physics ayarlarını saklar; v1-v4 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
+
+Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
+
+## Core-first öncelikler
+
+### 1. Runtime güvenilirlik tabanı (mevcut öncelik)
+
+- İlk kapı, `.github/workflows/windows.yml` içindeki `windows-debug` ve `windows-release` yapılandırma, build ve CTest adımlarının geçmesidir.
+- Kapı, kayıtlı CPU tabanlı CTest testlerini kapsar; SDL_GPU/Vulkan gerektiren Editor entegrasyon testleri otomatik CTest kapısına dahil değildir ve Vulkan destekli makinede ayrıca doğrulanır.
+- Güvenilirlik işleri, mevcut test ve hata verisinin gösterdiği ECS/Core yaşam döngüsü, scene serialization/migration, hata davranışı ve kaynak sahipliği regresyonlarından başlar.
+
+### 2. Editor bakım dondurması
+
+- Editor hedefi varsayılan CMake yapılandırmasında kalır; build edilebilir ve mevcut testleri çalıştırılabilir olmalıdır.
+- Yeni Editor özellikleri ertelenir. Yalnızca Core/runtime ilerlemesini engelleyen Editor bakım veya hata düzeltmeleri yapılır.
+
+### 3. Diğer ürün kapsamı ertelendi
+
+Editor özellikleri, Windows export ve platform genişletmesi runtime güvenilirlik çalışmaları tamamlanıp yeniden değerlendirilene kadar başlatılmaz. Aşağıdaki ürün hedefleri bu sırada ertelenmiş kapsamı gösterir; mevcut uygulama önceliği değildir.
+
+### Faz 1 — ECS/Core ve runtime güvenilirliği
+
+- ECS/World entity ve component yaşam döngüsünü, Registry iterasyonu çevresindeki yapısal değişiklik sınırlarını deterministik regresyon testleriyle doğrula; `Each` içindeki yapısal işlemleri mevcut `DeferredCommands` sözleşmesine göre ele al.
+- Scene serialization için geçerli kayıt/yükleme ve desteklenen eski sürüm migration'larını; bozuk veya desteklenmeyen girdilerin açık hata vermesini ve başarısız yüklemenin aktif World'ü değiştirmemesini doğrula.
+- Hata yolları ve kaynak sahipliğinde Asset handle generation/geçerliliği, başarısız yükleme sonrası temizleme ve Physics–Transform senkronizasyonunu mevcut API sınırlarında test et.
+
+**Çıkış koşulu:** `windows-debug` ve `windows-release` configure/build/CTest kapıları geçer; tespit edilen güvenilirlik boşlukları için hedefli, deterministik regresyon testleri geçer. GPU'ya bağlı kaynak/renderer kontrolleri ayrı Vulkan doğrulaması olarak raporlanır; otomatik CTest sonucu gibi sunulmaz.
+
+### Faz 2 — Modül olgunluğu, kanıta göre
+
+- Her takip işini tekrarlanabilir hata kayıtları, başarısız/flaky testler, kapsanmayan kritik sınırlar ve kullanıcı etkisine göre önceliklendir; sabit bir yeniden tasarım sırası varsayma.
+- Graphics: renderer/GPU kaynak yaşam döngüsü ve resize/render regresyonlarını; Physics: body–Transform senkronizasyonu ve yaşam döngüsünü; Assets/FileSystem: handle geçerliliği, kök dizin sınırları, hatalı içerik ve hata sonrası temizliği ölç.
+- Input/Audio: aygıttan bağımsız olay/işlem testleri ile hata/temizleme davranışını öncele; gerçek aygıt ve GPU doğrulamalarını otomatik CPU testlerinden ayrı kaydet.
+- Scripting: seçilen Lua backend'inin lifecycle, hata ve kaynak sınırı testlerini koru; backend'e özgü Debug/Release doğrulamasını ayrı yapılandırma gereksinimleriyle raporla.
+- Önce ECS/Core regresyonlarını kapat; kanıtlar modüller arası API sözleşmesi boşluğu gösterirse mimariyi değiştirmeden veya bağımlılık eklemeden önce dar kapsamlı bir öneri belgele.
+
+**Çıkış koşulu:** Önceliklendirilmiş modül boşluklarının tekrarlanabilir kabul testleri vardır, ilgili Windows CI kapıları yeşil kalır ve GPU/aygıt/backend'e özgü kalan sınırlamalar açıkça kaydedilir.
+
+### Faz 3 — Kapsamı yeniden değerlendirme kapısı
+
+- Editor özellikleri, oyun export'u veya platform genişletmesini başlatmadan önce Faz 1 çıkış koşulları ve o ana kadar seçilmiş modül regresyon kapıları iki Windows preset'inde geçmeli; sonuçlar ayrıca gözden geçirilmelidir.
+- Kapı geçilmezse runtime güvenilirlik/olgunlaştırma sürer. Geçilirse Windows export, daha geniş asset pipeline'ı, renderer aydınlatması ve batching/culling yeni kanıt ve kapasiteye göre ayrı ayrı sıralanır; bu otomatik bir özellik taahhüdü değildir.
+- Linux ve macOS mevcut resmi hedef değildir; bu roadmap destek sözü vermez. Platform çalışması ancak ayrı kapsam, CI/test ve bakım maliyeti kararıyla önerilebilir.
+
+## Ertelenen ürün özellikleri
+
+### 1. GLB ve 3D görsel iş akışını derinleştirme
+
+- GLB importer'ını gerçek varlıklar, hatalı/güvenilmeyen dosyalar, kaynak temizliği ve sahne tekrar açma senaryolarıyla otomatik test etmek.
+- Tamamlandı: GLB gömülü PNG base-color texture, UV0, `MASK`/temel `BLEND`, normal okuma ve eksik normallerin üçgenlerden üretilmesi; metallic/roughness faktörleri ve sabit yönlü ışıkla temel GGX/Cook-Torrance shading. Normal-map ve metallic-roughness texture'ları henüz desteklenmez ve açık hata verir. GPU import rollback'i, gerçek `TrafficCone.glb` import'u, scene reopen ve materyal çizimi için Vulkan entegrasyon testi vardır.
+- Skinning/animasyon, indeksli geometri ve harici URI buffer'ları için gereksinim ve kaynak yaşam döngüsü tasarlamak; sınırları kullanıcıya açıkça raporlamak.
+
+### 2. Editör iş akışlarını olgunlaştırma
+
+- **Tamamlandı:** Undo/redo, klavye kısayolları ve sahne düzenleme işlemlerinin geri alınabilir davranışı.
+- **Tamamlandı:** 2D/3D viewport seçimi ve ray tabanlı yerleştirme; GUI'den bağımsız koordinat/hit-test regresyonları.
+- **Tamamlandı (ilk dilim):** Dosya yolu tabanlı asset kataloğu, deterministik tarama ve import doğrulaması. GUID geçişi, import ayarları ve hot reload ayrı kapsamdır.
+- Tamamlandı: Vulkan Editor entegrasyon testleri Yeni Sahne ve Sahne Yükle için kaydet/at/iptal kararlarını; Play/Stop için edit sahnesi, dirty durumu ve 2D/3D scene mode snapshot geri yüklemesini doğrular. Gerçek GUI fare/klavye otomasyonu manuel doğrulama gerektirir.
+- **Tamamlandı:** Editor Scene için `1x (Kapalı)`, `2x`, `4x` ve `8x (Max)` MSAA; GPU desteği kontrol edilir, Scene rengi swapchain'e resolve edilir ve UI overlay tek örnekli pass'te çizilir.
+- **Tamamlandı (ilk dilim):** Camera bileşeninin 2D orthographic/3D perspective ayarları Game panelinde kullanılır; Light bileşeni Inspector ve scene serialization'a bağlıdır. İlk etkin scene Light şu anda 3D çizimi etkiler.
+- DPI/resize, GPU kaynak sahipliği ve scene save/load hata yolları için kalan regresyon/otomasyon testlerini genişletmek.
+
+### 3. 2D çizim ve performans
+
+- **Tamamlandı (ilk dilim):** PNG Sprite Sheet `.png.sprites.json` grid metadata'sı; frame/FPS/loop/ping-pong playback, Inspector kontrolleri, Lua play/pause/set-frame API'si, scene persistence ve tek GPU texture üzerinden UV frame seçimi. Named region/padding/spacing ve metadata hot reload sonraki dilimdedir.
+- Sprite batching, culling ve ihtiyaç duyulan ilave image importer'larını eklemek.
+- Frame interpolation, görünürlük/culling ve yüksek entity sayılı strateji sahnelerindeki darboğazları ölçmek.
+
+### 4. Lua scripting'i oyun geliştirmeye hazırlama
+
+Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allowlist tabanlı alt sistem bağlantıları LuaJIT ile Lua 5.4 üzerinde doğrulandı.
+
+- **Tamamlandı:** SceneSerializer v5 `LuaScriptComponent` asset ID'si ve enabled durumunu kaydeder; v1-v4 sahneleri geriye uyumludur.
+- **Tamamlandı:** Her entity için ayrı Lua environment; `on_start(self)`, sabit adım `on_tick(self, dt)`, kare başına `on_update(self, dt)` ve kapanış `on_destroy(self)` callback'leri.
+- **Tamamlandı:** `require("stratium")` yalnızca Entity, Transform ve Math alt modüllerini sunar. LuaJIT FFI ve dosya/sistem/debug erişimleri açılmaz; vektörler `glm::vec3` userdata ile taşınır.
+- **Tamamlandı:** Inspector'dan script ekleme/etkinleştirme ve Play sırasında dosya değişimi hot reload; `on_save`/`on_reload` ile isteğe bağlı state migration.
+- **Tamamlandı:** Script yükleme ve her callback için 200.000 instruction bütçesi; hata alan instance devre dışı kalır ve diğer entity script'leri çalışmayı sürdürür. Script asset'leri 1 MiB ile sınırlıdır.
+- **Tamamlandı:** LuaJIT ve Lua 5.4 backend'lerinde lifecycle, hot reload ve callback sırasında entity silinmesi test edildi.
+- **Tamamlandı:** Play sırasında eklenen, etkinleştirilen veya asset'i değiştirilen Lua Script component'ları senkronize edilir; eski instance `on_destroy` ile kapanır ve yenisi `on_start` ile başlar. Başlatma, tick, update ve durdurma callback sırası entity index'ine göre deterministiktir.
+- **Tamamlandı:** Core/ECS, Input, Audio, Physics, Assets ve Graphics için allowlist tabanlı Lua modülleri eklendi. Physics yalnızca body-state/raycast sorguları ve bounded begin/end collision event'leri sunar; Assets metin okuma ile sınırlıdır, Graphics yalnızca kullanılabilirlik sorgular, Editor Lua'ya açılmaz.
+- **Tamamlandı:** Lua `on_collision(self, event)` callback'i 2D/3D contact begin/end olaylarını entity bazında ve deterministik sırada iletir; event kuyruğu taşması açık hata olarak raporlanır.
+- `DeferredCommands`, Registry iterasyonu dışına yapısal işlemleri taşıyan batch tabanlı kuyruk olarak eklendi; script API şu an callback'leri Registry iterasyonu dışında çalıştırdığı için doğrudan World işlemlerini kullanır. Daha geniş yapısal API'ler eklenirken deferred komut kullanımı ve rollback davranışı ayrıca tasarlanmalı.
+
+#### Phase 2 — Lua runtime kaynak sınırları ve hata gözlemlenebilirliği (tamamlandı)
+
+- Lua entity'leri ayrı environment kullansa da aynı `lua_State`'i paylaşır. Bu nedenle ilk heap kotası entity başına değil, `ScriptEngine` Lua VM'i başına uygulanır; per-entity kota bu mimari değişmedikçe kapsam dışıdır.
+- Ölçülen boş VM/kütüphane taban çizgisi Lua 5.4'te 5.199/12.100 bayt, LuaJIT'te 12.916/25.012 bayttır. Başlatılmış bir script environment'i yaklaşık 52.645–64.754 bayt, dört environment 138.894–139.142 bayt kullanmıştır. Bu ölçümlere dayanarak her `ScriptEngine` VM'i için custom allocator ile 64 MiB üst sınır uygulanır. Lua heap'i dışındaki C++/Audio/Assets bellekleri bu kotaya dahil değildir.
+- Allocation/reallocation/free ve kota aşımı sayılır; yükleme, callback ve hot-reload hataları script asset'i, entity ve callback bağlamıyla Editor Output/Inspector'da gösterilir. Tekrarlanan hata tanıları deduplicate edilir.
+- Allocator sınırları/büyüme/küçülme/free, yükleme/callback/hot-reload hataları, instance izolasyonu, toparlanma ve temizleme testleri eklendi. 200.000 instruction budget korunur; ne o ne de heap kotası güvenlik sandbox'ı değildir.
+- **Phase 2 kabul kapısı geçti:** LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest matrislerinin her biri **22/22** geçti.
+- Kapsam dışı: Lua API yüzeyini genişletmek, per-entity heap kotası, native debugger ve güvenilmeyen Lua için güvenlik sandbox'ı. Debugger ayrı bir sonraki faz olarak değerlendirilebilir.
+
+## Ertelenen ürün aşamaları
+
+Editor-first proje merkezi ve çalışma alanı yenilemesi tamamlandı. Windows export ve platform desteği güvenilirlik kapısından sonra ayrıca değerlendirilecektir.
+
+### 1. Editor-first proje merkezi ve calisma alani yenilemesi — tamamlandi
+
+- Editor sahne yuklemeden proje merkezinde acilir. Proje olusturma/ice aktarma, gorunen adi duzenleme, favori, siralama, arama, secilen klasorde sinirli tarama ve dosyalari silmeden listeden kaldirma bulunur.
+- Kullanici dizinindeki proje kutuphanesi surumludur ve atomik yazilir. Import proje ayarlarini ve baslangic sahnesini dogrular; tarama yalnizca secilen klasor ve dogrudan alt klasorlerini inceler.
+- Proje acilinca ayarli baslangic sahnesi yuklenir ve mevcut Play/Stop calisma alanina gecilir. Pencere basligi `Stratium Engine` veya `<sahne> - <proje> - Stratium Engine` bicimindedir; `Editor` icermez.
+- Yalnizca `Stratium Dark` ve `Stratium Light` sunulur. Tema ve UI olcegi saklanir; eski sistem temasi tercihi Dark'a tasinir. Alpha arayuzu Ingilizcedir ve dil secicisi yoktur.
+- Inter, JetBrains Mono ve Lucide icon fontu, upstream lisanslariyla Editor executable'inin yanina dagitilir. Yeni identifier'lar `snake_case` kullanir; ilgisiz engine kodu ve mevcut API/kayit bicimleri topluca degistirilmemistir.
+- Proje kutuphanesi, ayar migration'i ve acilis/baslik davranisi icin odakli otomatik testler eklendi.
+
+**Kabul kapisi:** Proje, tercih ve baslik/acilis testleri gecer. GUI klasor secici ve GPU cizimi manuel smoke test gerektirir.
+
+### 2. Windows oyun export'u — güvenilirlik kapısı sonrası karar adayı
+
+Windows export'u yalnızca Faz 3 kapısında ayrıca onaylanırsa başlatılır; aşağıdaki maddeler onay durumunda geçerli kabul koşullarıdır.
+
+- Editor'dan proje yapilandirmasi, baslangic sahnesi ve gerekli asset/runtime bagimliliklarini dogrulayarak tasinabilir bir Windows oyun ciktisi uret.
+- Export pipeline'ini Editor UI'dan ayristir; hata durumunda hangi proje/asset/ayar sorun cikardi raporla ve eksik ciktiyi basarili gibi birakma.
+- Temiz dizine export, bagimlilik toplama, tekrar uretilebilir build ve Editor'dan bagimsiz acilisi dogrula.
+
+### 3. Linux Engine/Editor desteği — planlanmadı
+
+Linux şu an resmi geliştirme/doğrulama hedefi değildir ve destek sözü verilmez. Ancak ayrı bir kapsam kararıyla değerlendirilirse CMake/bağımlılıklar, SDL3/SDL_GPU/Vulkan, dosya yolları ve CI/test ortamı incelenmeli; GPU doğrulaması yalnızca uygun donanım/ortamda raporlanmalıdır.
+
+### 4. Linux oyun export'u — planlanmadı
+
+Linux export'u, Linux Engine desteği ayrıca onaylanmadan ele alınmaz. Onaylanması halinde runtime bağımlılıkları, asset paketleme, dosya izinleri, büyük/küçük harfe duyarlı yollar, temiz çıktı dizini ve launch doğrulaması için ayrı kabul koşulları tanımlanmalıdır.
+
+### Sürekli ECS kalıcılığı ve motor/platform kapsamı
+
+- Özel ECS component'leri için açık reflection/metadata ve scene serialization sözleşmesi belirlemek.
+- Modüller arası API'leri, yaşam döngüsü kurallarını ve örnekleri olgunlaştırmak.
+- Debug/Release yapılandırmaları ve otomatik testleri sürdürmek.
+- Windows resmi geliştirme/doğrulama hedefi olarak kalır. Linux/macOS desteği veya bunlar için export taahhüdü yoktur; her genişleme ayrı karar gerektirir.
+- Performans ölçümlerine göre bellek, yükleme ve render darboğazlarını iyileştirmek.
+
+## Alpha içerik kapsamı — mevcut durum
+
+Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve başlangıç kapsamındaki KTX2 entegrasyonları mevcut kapsamda tamamlanmıştır. Bu durum yeni Editor özelliği önceliği oluşturmaz; gelecekteki import/pipeline genişletmeleri güvenilirlik kapısından sonra değerlendirilir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
+
+- **Ses — tamamlandı:** Editor WAV ve OGG Vorbis asset'lerini tanır; Asset Inspector'dan önizleme başlatma/durdurma ve volume ayarı sunar. Audio testleri WAV/OGG decode ve oynatmayı, volume, durdurmayı ve bozuk OGG hatasını kapsar; Editor GPU entegrasyon testi preview/stop akışını doğrular.
+- **JSON verisi — tamamlandı:** SceneSerializer ve Asset Catalog sürümlü JSON kullanır; eski sahne ve catalog biçimleri uyumluluk/migration kapsamında korunur. Genel oyun verisi için `JsonDataSerializer`, `stratium.data` v1 envelope'ı içinde serbest biçimli JSON payload'larını serialize/deserialize eder; bilinmeyen sürüm ve bozuk/eksik alanları reddeder, hata durumunda hedef veriyi değiştirmez.
+- **TOML konfigürasyonu — tamamlandı:** Proje başlangıç sahnesi `.stratium/project.toml` içinde, Editor tema/MSAA tercihleri kullanıcı dizinindeki `editor.toml` içinde saklanır. Her iki dosya da format/sürüm alanları taşır; eksik dosyalarda varsayılanlar kullanılır, bozuk/uyumsuz dosyalar açık hatayla reddedilir. `.ini` ayarları okunur, Editor tercihleri TOML'a taşınır ve yeni yazımlar atomiktir. Dear ImGui yerleşim dosyası `layout.ini` olarak kalır.
+- **TrueType font — tamamlandı:** File System `.ttf` asset'lerini tanır; Asset Inspector'dan Editor fontu olarak seçme/yenileme ve varsayılan fonta dönme sunulur. Font yolu proje `assets/` köküyle sınırlandırılır, kaynak yüklemeden önce doğrulanır, 32 MiB ile sınırlıdır; atlas güncellemeleri ImGui frame'i dışında uygulanır, kaynak yaşam döngüsü ve DPI ölçeklemesi korunur.
+- **3D model — temel OBJ desteği tamamlandı:** File System `.obj`/`.mtl` dosyalarını tanır; statik polygon yüzleri üçgenlere dönüştürülür, pozitif/negatif indeksler, normals/UV ve temel MTL `Kd`, `d`, `Tr` değerleri desteklenir. Asset Inspector CPU import doğrulaması yapar, OBJ sahneye bırakılıp yeniden açılabilir. Import 128 MiB OBJ, 16 MiB MTL, 1 MiB satır ve 5 milyon eleman sınırlarına tabidir; MTL texture map'leri açıkça reddedilir. Object/group ayrımı, animasyon ve gelişmiş materyaller desteklenmez.
+- **2D görsel/texture — JPEG/JPG tamamlandı:** `.jpg`/`.jpeg` uzantıları büyük/küçük harf duyarsız tanınır; SDL_image/STB ile JPEG RGBA8'e decode edilip Asset Inspector'da doğrulanır, sprite olarak viewport'a bırakılabilir ve GPU'ya yüklenir. Kodlanmış görsel 128 MiB, boyutlar 16384/kenar ve toplamda 64 milyon piksel sınırına tabidir; bozuk dosya açık hata verir.
+- **2D görsel/texture — KTX2 tamamlandı (ilk kapsam):** 2D tek katmanlı `R8G8B8A8_UNORM`/`SRGB` KTX2 ve tanımlayıcı doğrulaması desteklenir; base mip RGBA8 olarak yüklenir, sRGB formatı GPU'da korunur. 128 MiB dosya, 16384 piksel kenar ve 64 milyon piksel sınırları uygulanır. Basis/ETC1S/UASTC ve diğer supercompression yöntemleri, GPU blok-compressed formatlar, array/cubemap/3D içerikler için transcode/fallback uygulanmaz; bunlar tanılayıcı hata ile reddedilir. Mipmap tablosu doğrulanır ancak yalnızca base mip kullanılır.
+
+**Alpha kabul kapısı:** Her format File System'de doğru tanınır; geçerli örnek yüklenir/önizlenir veya sahnede kullanılır; hatalı ve desteklenmeyen içerik açık hata üretir; proje/sahne verisi sürüm ve migration testlerinden geçer.
+
+## Uzun vadeli değerlendirme alanları
+
+- Breakpoint/debugger entegrasyonu ve script runtime bellek ölçümü/kotası.
+- Daha kapsamlı asset import/build pipeline'ı ve proje biçimi.
+- Strateji oyunları için yüksek entity sayılarında sistem ve render performansı.
+- macOS desteği taahhüt edilmemiştir; ihtiyaç doğarsa ayrı bir platform kararı ve teknik değerlendirme gerekir.
+- Gereksinim ve kullanım senaryosu oluştuğunda mobil desteği.
+
+Konsol, Web, DirectX ve Metal şu anki hedef kapsamına dahil değildir. 3D fizik için Jolt Physics, 2D fizik için Box2D kullanılacaktır; özel fizik motoru yazılması planlanmamaktadır. 2D/3D pipeline'ların bulunması, özelliklerinin veya üretim olgunluğunun eşit olduğu anlamına gelmez.
+
+## Yol haritası notları
+
+- Yol haritası garanti edilmiş teslim tarihleri içermez.
+- Yeni hedefler, tamamlanan prototiplerden ve ölçülen ihtiyaçlardan edinilen deneyime göre sıralanır.
+- Tamamlanmış bir temel modül, o modülün bütün üretim özelliklerinin hazır olduğu anlamına gelmez.
