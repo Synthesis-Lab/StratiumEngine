@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/EDITOR_GUIDE.md)
 
-The Editor is the primary workflow for creating and running Stratium projects. It currently targets Windows; Linux support and game export are not available yet.
+This guide documents the existing Editor for maintenance and historical reference. The Editor is frozen until Beta and is not the Alpha workflow: use the Lua-first [Runtime/Framework](LUA_GUIDE.md) to create and run a project without an Editor UI or game-specific C++ host. The Editor maintenance preset is regression-only.
 
 ## Start a project
 

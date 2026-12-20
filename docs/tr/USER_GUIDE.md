@@ -1,6 +1,18 @@
 # Öğrenme rehberi ve kullanım kılavuzu (Türkçe)
 
-Bu rehber motorun mevcut API yüzeyini küçük adımlarla tanıtır. Örneklerdeki `engine`, başlatılmış bir `Stratium::Engine` örneğini ifade eder. Motorun ilk geliştirme hedefi Windows'tur. Yapılandırma ve derleme için [Derleme ve test](BUILDING.md) belgesine bakın.
+Alpha'nın birincil kullanım yolu Lua ana girişli Runtime/Framework'tür: Editor kullanmadan veya oyuna özel C++ host yazmadan proje `main.lua` dosyasını çalıştırın. Bu rehber ayrıca embedding ve ileri seviye entegrasyonlar için düşük seviyeli C++ modül API'lerini anlatır; örneklerdeki `engine`, başlatılmış bir `Stratium::Engine` örneğidir. Resmî geliştirme/doğrulama hedefi Windows'tur. [Lua Runtime/Framework rehberinden](LUA_GUIDE.md) başlayın veya kurulum için [Derleme ve test](BUILDING.md) belgesine bakın.
+
+## Alpha Runtime/Framework hızlı başlangıç
+
+Bir proje `main.lua` giriş dosyası ve isteğe bağlı `assets/` dizininden oluşur. Runtime host motor servislerini başlatır ve isteğe bağlı `init()`, `update(dt)`, `draw()` ve `quit()` callback'lerini çağırır. Dahil edilen örneği şu komutlarla çalıştırın:
+
+```powershell
+cmake --preset windows-debug
+cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+```
+
+Sınırlı smoke run için `--frames=120` kullanın. Callback sözleşmesi ve güncel `stratium.*` modülleri [Lua rehberinde](LUA_GUIDE.md) açıklanır. Bu akış için C++ tarafından `Engine` veya `ScriptEngine` oluşturmanız gerekmez.
 
 ## 1. Modüller ve mimari
 
@@ -8,6 +20,7 @@ Motor modülleri `modules/` altında bağımsız CMake hedefleri olarak düzenle
 
 | Modül | Sorumluluk |
 |---|---|
+| Runtime | Core ile Scripting'i Core→Scripting bağımlılığı kurmadan bağlayan Lua uygulama host'u |
 | Core | Engine yaşam döngüsü, World koordinasyonu ve zamanlama |
 | ECS | Generation-checked entity'ler ve sparse-set component havuzları |
 | Graphics | Vulkan üzerinden SDL_GPU ile 2D/3D mesh çizimi |
@@ -17,7 +30,7 @@ Motor modülleri `modules/` altında bağımsız CMake hedefleri olarak düzenle
 | Assets | Kök dizin kısıtlı dosya yükleme ve bellek içi cache |
 | Scripting | sol2 üzerinden LuaJIT veya Lua 5.4 çalıştırma |
 
-Build ağacında modüller `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets` ve `Stratium::Scripting` hedefleriyle sunulur.
+Build ağacında modüller `Stratium::Runtime`, `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets` ve `Stratium::Scripting` hedefleriyle sunulur. Alpha uygulama katmanı olarak `Stratium::Runtime` önerilir; diğer C++ API'leri özel host ve düşük seviyeli entegrasyonlar için kullanılabilir.
 
 ## 2. Engine ve World
 
@@ -337,9 +350,9 @@ if (!Stratium::JsonDataSerializer::Deserialize(document, loaded, error)) {
 }
 ```
 
-## 11. Lua scripting
+## 11. ScriptEngine entegrasyonu (ileri seviye C++)
 
-`ScriptEngine`, sol2 ile seçilen Lua runtime'ını çalıştırır. Console ve entity başına Lua Script component'leri aynı allowlist tabanlı API'yi kullanır:
+Alpha Runtime host'u `main.lua` için `Engine` ve `ScriptEngine` yaşam döngüsünü zaten yönetir; uygulama callback'leri ve güncel `stratium.*` API'si için [Lua Runtime/Framework rehberini](LUA_GUIDE.md) kullanın. Daha düşük seviyeli kontrol gerektiğinde özel bir C++ host `ScriptEngine`'i doğrudan gömebilir:
 
 ```cpp
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
@@ -359,28 +372,7 @@ if (!scripts.Execute(R"(
 }
 ```
 
-Editor Inspector'da seçili `.lua` asset'ini entity'ye ekleyin; `Enabled` durumu ve asset referansı sahne sürüm 6'da kaydedilir. Play başladığında her entity için ayrı global ortam oluşturulur. `on_start(self)` bir kez, `on_tick(self, dt)` sabit simülasyon adımında, `on_update(self, dt)` her frame ve `on_destroy(self)` instance kapanırken çağrılır. Play sırasında component eklenir/etkinleştirilir veya asset'i değiştirilirse runtime bunu senkronize eder; önceki instance `on_destroy`, yenisi `on_start` alır. Script dosyası değiştiğinde Play sırasında hot reload uygulanır. State taşımak için isteğe bağlı `on_save(self)` bir tablo döndürür; yeni ortam `on_reload(self, state)` tanımlayabilir. Bu callback yoksa yeni script `on_start` ile başlatılır. Ayrıntılar için [Lua rehberine](LUA_GUIDE.md) bakın.
-
-Önerilen script iskeleti:
-
-```lua
-local Stratium = require("stratium")
-
-function on_start(self)
-end
-
-function on_tick(self, dt)
-end
-
-function on_update(self, dt)
-end
-```
-
-`stratium.core` çalışma durumu ve entity sayısını; `stratium.ecs` entity adını, aramayı, parent ilişkisini ve Transform varlığını; `stratium.entity`, `stratium.transform` ve `stratium.math` entity/Transform/vektör işlemlerini sağlar. `stratium.input` klavye, mouse, metin ve modifier durumlarını sorgular. `stratium.audio` proje içindeki WAV/OGG sesleri oynatıp durdurabilir ve ses düzeyini değiştirebilir; başarısız işlemler `(false, hata)` döndürür. `stratium.physics` body durumu ve 2D/3D raycast sorgularına ek olarak `on_collision(self, event)` callback'ini sunar; event tablosunda `type` (`"begin"`/`"end"`), `dimension` (`"2d"`/`"3d"`) ve `other` entity'si bulunur. Fizik oluşturma veya değiştirme API'si Lua'ya açılmaz.
-
-`stratium.assets.read_text(asset_id)` yalnızca `assets/` altındaki `.json`, `.toml`, `.txt` ve `.csv` dosyalarını, 1 MiB sınırıyla okur ve `(metin, hata)` döndürür. `stratium.graphics` yalnızca `is_available()` sorgusunu sağlar; render kaynaklarına erişim sunmaz. `stratium.editor` dahil diğer modüller allowlist dışında kalır. `require` ile yalnızca `stratium`, `stratium.core`, `stratium.ecs`, `stratium.entity`, `stratium.transform`, `stratium.math`, `stratium.input`, `stratium.audio`, `stratium.physics`, `stratium.assets` ve `stratium.graphics` yüklenebilir. Ana `stratium` tablosu da aynı modülleri alt tablolar olarak sunar.
-
-Her callback ve script yükleme 200.000 Lua instruction bütçesine, script dosyaları 1 MiB boyut sınırına tabidir. Her `ScriptEngine` VM'i, entity script'leri arasında paylaşılan 64 MiB Lua heap kotası uygular; native C++/Audio/Assets allocations bu kotaya dahil değildir. LuaJIT FFI, `io`, `os`, `debug`, `package`, `dofile`, `loadfile` ve dinamik `load` açılmaz. Instruction bütçesi ve heap kotası güvenlik sandbox'ı değildir; yalnızca güvenilen script'leri çalıştırın. Yükleme, callback ve hot-reload hataları asset/entity/callback bağlamıyla Editor Output ve Inspector'da gösterilir. `ScriptEngine` kapatılmadan önce bağlı `World` yaşamaya devam etmelidir.
+Editor tarafından yönetilen entity script'leri ayrı ve mevcut Editor'a bağlı bir iş akışıdır; Alpha Runtime/Framework kullanımı için gerekli değildir. Callback'ler, kısıtlar ve uygulama API'si [Lua rehberinde](LUA_GUIDE.md) belgelenir. Lua güvenilir oyun mantığı içindir; instruction ve bellek sınırları güvenlik sandbox'ı değildir. Gömülü `ScriptEngine` kapanmadan önce bağlı `World` yaşamaya devam etmelidir.
 
 `STRATIUM_LUA_BACKEND` değeri `AUTO`, `LUAJIT` veya `LUA54` olabilir. `AUTO`, gerekli MinGW araçları ve POSIX shell bulunduğunda LuaJIT 2.1'i, aksi halde Lua 5.4.8'i seçer. LuaJIT şu an MinGW ile sınırlıdır ve uygulamanın yanında `lua51.dll` gerektirir. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
 

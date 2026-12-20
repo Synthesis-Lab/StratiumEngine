@@ -1,8 +1,12 @@
-# Stratium Engine Lua guide
+# Stratium Engine Lua Runtime/Framework guide
 
 **Language:** English · [Türkçe](tr/LUA_GUIDE.md)
 
-Lua scripts run through `ScriptEngine` and are intended for trusted game logic. Lua is not a security sandbox. The Editor does not expose its internal API to scripts.
+The Alpha usage path is the Lua-first Runtime/Framework: `StratiumEngine.Runtime` runs a project's `main.lua` and exposes the allowlisted `stratium.*` API. Lua is intended for trusted game logic; it is not a security sandbox. Entity-attached scripts are a separate workflow and are not required by Runtime projects.
+
+## Run a Framework project
+
+A project is a directory containing `main.lua` and, optionally, an `assets/` directory. The included sample is in [`examples/lua`](../examples/lua). The Runtime uses the project directory as its root and confines asset access to its `assets/` child. See [Building and testing](BUILDING.md) for Windows setup and the command to build and launch the sample.
 
 ## Lua-first application lifecycle
 
@@ -38,9 +42,9 @@ end
 
 `init` runs once after services are initialized; each frame polls events, runs fixed/entity updates, calls `update(dt)`, calls `draw()`, and renders the World. `stratium.runtime.quit()` requests loop termination; the host invokes `quit()` once during shutdown, including a window-close request. Callback failures stop the host and are reported to stderr with the callback name. Input queries are available through `stratium.input`, and the `stratium.runtime` module is also available directly with `require("stratium.runtime")`.
 
-## Entity script lifecycle
+## Editor-managed entity scripts (separate workflow)
 
-Attach a `.lua` asset to an entity in the Inspector, then press Play. Each entity script gets its own environment and can define these callbacks:
+This workflow is separate from a project's `main.lua`; it is documented for the existing frozen Editor integration and is not needed to use the Alpha Runtime/Framework. Attach a `.lua` asset to an entity in the Inspector, then press Play. Each entity script gets its own environment and can define these callbacks:
 
 ```lua
 local Stratium = require("stratium")
@@ -82,7 +86,7 @@ For hot-reload state migration, `on_save(self)` may return a Lua table and the r
 - `stratium.graphics`: create a 2D quad or sprite, and control visibility, 2D draw layer, and sprite tint on existing render components. `create_model(root_entity, model.handle)` creates the selected glTF scene under an existing root in an initialized 3D Runtime; it can be called from `init`, `update`, or `draw` before the renderer opens the frame. `play_animation(entity, index, loop)` uses one-based animation indices; `pause_animation`, `stop_animation`, and `animation_state` control/query playback. `create_model` returns `(success, error)`. Sprite assets must be PNG, JPEG, or supported KTX2 files under `assets/`; sprite creation requires an initialized Renderer and AssetManager. Model textures are uploaded on instance creation and released when ScriptEngine shuts down. The Editor API and low-level GPU handles are not exposed. See [asset formats](ASSET_FORMATS.md) for importer and Renderer limits.
 - `stratium.scene`: `set_mode("2d"|"3d")` selects the project scene mode before any entities are created; query the result with `is_2d()`/`is_3d()`. Add, inspect, update, and remove Camera and Light components. Camera projection and Light type/color/intensity/enabled values feed the Game renderer. Invalid modes or late mode changes return `(false, error)`.
 - `stratium.physics` also exposes `set_linear_velocity_2d/3d` and `apply_impulse_2d/3d` for the attached Rigidbody. Invalid entities, inactive services, and non-finite values return `false`.
-- `stratium.graphics` Sprite Sheet controls are `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)`, and `sprite_state(entity)`. They operate on the validated Sprite Sheet component attached by the Editor.
+- `stratium.graphics` Sprite Sheet controls are `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)`, and `sprite_state(entity)`. They operate on a validated Sprite Sheet component, typically created in the existing Editor workflow.
 - `stratium.runtime.quit()`: request that the Lua-first application loop exit; returns `(success, error)` when the host service is unavailable.
 
 Opening a project in the Editor creates or refreshes `.luarc.json`, VS Code extension recommendations, and `.stratium/lua/stratium.meta.lua` API declarations. Double-clicking a `.lua` file or using **Open in Visual Studio Code** in its context menu opens the project workspace and selected file in VS Code. Existing `.luarc.json` settings are retained; malformed configuration is reported in Editor Output.
@@ -120,6 +124,6 @@ Editor internals, arbitrary filesystem access, and unlisted modules are unavaila
 
 Script files are limited to 1 MiB. Loading and each callback have a 200,000-instruction budget. Each `ScriptEngine` VM has a shared 64 MiB Lua heap quota across entity scripts; native C++ allocations are outside this quota. `io`, `os`, `debug`, `package`, LuaJIT FFI, `dofile`, `loadfile`, and dynamic `load` are unavailable. These are resource limits, not a sandbox; run trusted scripts only.
 
-Load, callback, and hot-reload failures include script asset, entity, and callback context in Editor Output and Inspector. Repeated copies of the same diagnostic are suppressed, and a failing script does not stop other entity scripts. The bound `World` must outlive its `ScriptEngine`.
+For the Lua-first application, startup and callback failures stop the host and are reported to stderr with the callback context. Editor-managed entity-script load, callback, and hot-reload failures include script asset, entity, and callback context in Editor Output and Inspector; a failing entity script does not stop other entity scripts. The bound `World` must outlive its `ScriptEngine`.
 
-See the [user guide](USER_GUIDE.md) for C++ scripting setup, and the [build guide](BUILDING.md) for selecting LuaJIT or Lua 5.4.
+See the [C++ API guide](USER_GUIDE.md) only when embedding `ScriptEngine` directly, and the [build guide](BUILDING.md) for selecting LuaJIT or Lua 5.4.

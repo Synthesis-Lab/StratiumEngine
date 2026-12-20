@@ -31,9 +31,9 @@
 
 ## English
 
-Stratium Engine is an open-source C++20 game engine for 2D and 3D development, focused on strategy and real-time strategy games. It is MIT-licensed and in early development, with Windows as the official development and validation target.
+Stratium Engine is an open-source C++20 engine and Lua-first Runtime/Framework for 2D and 3D development, focused on strategy and real-time strategy games. It is MIT-licensed and in early development, with Windows as the official development and validation target.
 
-> **Status:** The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua scripting, but is not production-ready. The Editor is excluded from standard Alpha builds and its source/features are frozen until Beta; `windows-editor-maintenance` is regression-only and does not authorize Editor code changes. Core/runtime reliability is the priority, gated by Windows Debug/Release builds and registered CTest; GPU-required Editor validation is separate. Windows export and platform expansion are post-gate decisions; Linux/macOS support is not promised.
+> **Status:** Alpha is used through the Lua-first Runtime/Framework: `StratiumEngine.Runtime.exe` starts a project `main.lua` without a game-specific C++ host or Editor UI. The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua APIs, but is not production-ready. The Editor is excluded from standard Alpha builds and frozen until Beta; `windows-editor-maintenance` is regression-only and does not authorize Editor code changes. Core/runtime reliability is the priority, gated by Windows Debug/Release builds and registered CTest; Windows export and platform expansion are post-gate decisions, and Linux/macOS support is not promised.
 
 ### 2D and 3D foundations
 
@@ -47,24 +47,36 @@ Stratium Engine is an open-source C++20 game engine for 2D and 3D development, f
 
 JPEG/JPG and KTX2 support is limited. The Assets CPU importer handles glTF 2.0 core scene, material, animation, skinning, and morph data; the Lua Runtime uploads triangle meshes and currently samples base-color textures, with other PBR texture slots retained as CPU data. The Editor remains frozen on its existing static workflow until Beta. See the [asset format matrix](docs/ASSET_FORMATS.md), [Lua guide](docs/LUA_GUIDE.md), and [roadmap](docs/ROADMAP.md) for current capabilities and limitations.
 
-### Getting started and project guides
+### Alpha Runtime/Framework quick start
 
-For Windows setup, build instructions, and runnable 2D/3D demos, see the **[Building and testing guide](docs/BUILDING.md)**.
+An Alpha game project is a directory with a `main.lua` entry point and an optional `assets/` directory. The host calls `init`, `update(dt)`, `draw`, and `quit`; no per-game C++ host or Editor project is required. Build and run the included sample on Windows:
+
+```powershell
+cmake --preset windows-debug
+cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+```
+
+Add `--frames=120` for a bounded smoke run. Read the [Lua Runtime/Framework guide](docs/LUA_GUIDE.md) for the lifecycle and `stratium.*` API, or the [Building and testing guide](docs/BUILDING.md) for setup and validation details.
 
 - [Documentation index](docs/README.md)
-- [Learning and user guide](docs/USER_GUIDE.md)
-- [Editor guide](docs/EDITOR_GUIDE.md)
-- [Lua guide](docs/LUA_GUIDE.md)
+- [Lua Runtime/Framework guide](docs/LUA_GUIDE.md)
+- [Learning and C++ API guide](docs/USER_GUIDE.md)
 - [Roadmap](docs/ROADMAP.md)
-- [Editor integration and current status](docs/EDITOR_PREPARATION.md)
+- [Asset formats](docs/ASSET_FORMATS.md)
+- [Building and testing](docs/BUILDING.md)
 - [Contributing guide](docs/CONTRIBUTING.md)
 - [MIT license](LICENSE.txt)
 
+#### Editor (Beta / maintenance reference)
+
+The Editor is not the Alpha usage path. Its existing workflows are documented for historical context and the separate maintenance preset only; see the [Editor guide](docs/EDITOR_GUIDE.md) and [Editor integration notes](docs/EDITOR_PREPARATION.md).
+
 ## Türkçe
 
-Stratium Engine, strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D ve 3D geliştirme temelleri sunan açık kaynaklı bir C++20 oyun motorudur. MIT lisanslıdır ve resmi geliştirme/doğrulama hedefi Windows olan erken geliştirme aşamasındadır.
+Stratium Engine; strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D ve 3D geliştirme temelleri sunan açık kaynaklı bir C++20 motoru ve Lua ana girişli Runtime/Framework'tür. MIT lisanslıdır ve resmi geliştirme/doğrulama hedefi Windows olan erken geliştirme aşamasındadır.
 
-> **Durum:** Motor çalıştırılabilir 2D/3D grafik ve fizik temelleri, asset iş akışları ve Lua scripting sunar; ancak üretime hazır değildir. Editor standart Alpha build'lerine dahil edilmez; kaynak kodu/özellikleri Beta'ya kadar dondurulmuştur. `windows-editor-maintenance` yalnızca regresyon doğrulaması içindir, Editor kod değişikliğine izin vermez. Öncelik Windows Debug/Release build'leri ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir; GPU gerektiren doğrulamalar ayrıdır. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
+> **Durum:** Alpha, Lua ana girişli Runtime/Framework üzerinden kullanılır: `StratiumEngine.Runtime` proje `main.lua` dosyasını oyuna özel C++ host veya Editor arayüzü gerektirmeden çalıştırır. Motor çalıştırılabilir 2D/3D grafik ve fizik temelleri, asset iş akışları ve Lua API'leri sunar; ancak üretime hazır değildir. Editor standart Alpha build'lerine dahil edilmez ve Beta'ya kadar dondurulmuştur; `windows-editor-maintenance` yalnızca regresyon doğrulaması içindir ve Editor kod değişikliğine izin vermez. Öncelik Windows Debug/Release build'leri ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
 
 ### 2D ve 3D temelleri
 
@@ -78,15 +90,27 @@ Stratium Engine, strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D
 
 JPEG/JPG ve KTX2 desteği sınırlıdır. Assets CPU importer glTF 2.0 core scene, material, animation, skinning ve morph verisini işler; Lua Runtime triangle mesh yükler ve şu an base-color texture kullanır, diğer PBR texture slotları CPU verisinde korunur. Editor Beta'ya kadar mevcut statik iş akışında dondurulmuştur. Güncel yetenek ve sınırlar için [asset biçimleri](docs/tr/ASSET_FORMATS.md), [Lua rehberi](docs/tr/LUA_GUIDE.md) ve [yol haritasına](docs/tr/ROADMAP.md) bakın.
 
-### Başlangıç ve proje rehberi
+### Alpha Runtime/Framework hızlı başlangıç
 
-Windows geliştirme ortamı, derleme adımları ve çalıştırılabilir 2D/3D demoları için **[Derleme ve test rehberine](docs/tr/BUILDING.md)** bakın.
+Alpha oyun projesi `main.lua` giriş dosyası ve isteğe bağlı `assets/` klasörü içeren bir dizindir. Host `init`, `update(dt)`, `draw` ve `quit` callback'lerini çağırır; oyun başına C++ host veya Editor projesi gerekmez. Windows'ta örneği derleyip çalıştırın:
+
+```powershell
+cmake --preset windows-debug
+cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+```
+
+Sınırlı smoke run için `--frames=120` ekleyin. Yaşam döngüsü ve `stratium.*` API'si için [Lua Runtime/Framework rehberine](docs/tr/LUA_GUIDE.md), kurulum ve doğrulama için [derleme ve test rehberine](docs/tr/BUILDING.md) bakın.
 
 - [Türkçe dokümantasyon dizini](docs/tr/README.md)
-- [Öğrenme ve kullanım rehberi](docs/tr/USER_GUIDE.md)
-- [Editor rehberi](docs/tr/EDITOR_GUIDE.md)
-- [Lua rehberi](docs/tr/LUA_GUIDE.md)
+- [Lua Runtime/Framework rehberi](docs/tr/LUA_GUIDE.md)
+- [Öğrenme ve C++ API rehberi](docs/tr/USER_GUIDE.md)
 - [Yol haritası](docs/tr/ROADMAP.md)
-- [Editor entegrasyonu ve mevcut durum](docs/tr/EDITOR_PREPARATION.md)
+- [Asset biçimleri](docs/tr/ASSET_FORMATS.md)
+- [Derleme ve test](docs/tr/BUILDING.md)
 - [Katkı rehberi](docs/tr/CONTRIBUTING.md)
 - [MIT lisansı](LICENSE.txt)
+
+#### Editor (Beta / bakım referansı)
+
+Editor Alpha kullanım yolu değildir. Var olan iş akışları tarihsel bağlam ve ayrı bakım preset'i için belgelenmiştir; [Editor rehberine](docs/tr/EDITOR_GUIDE.md) ve [Editor entegrasyon notlarına](docs/tr/EDITOR_PREPARATION.md) bakın.

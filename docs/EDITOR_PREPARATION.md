@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/EDITOR_PREPARATION.md)
 
-The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate from runtime modules. It is excluded from the standard Alpha CMake configuration; the separate `windows-editor-maintenance` preset exists only to build and regression-test the frozen target. Editor source, features, maintenance, and bug-fix work are frozen until Beta; the preset does not authorize Alpha Editor changes. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) for existing workflows and the [roadmap](ROADMAP.md) for product priorities.
+Alpha is used through the Lua-first [Runtime/Framework](LUA_GUIDE.md), not through an Editor UI. This document records the separate Dear ImGui/SDL3/SDL_GPU Editor's architecture and existing integrations for maintenance reference. The Editor is excluded from standard Alpha configuration and frozen until Beta; `windows-editor-maintenance` is regression-only and does not authorize Editor changes. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) only for the existing frozen workflows and the [roadmap](ROADMAP.md) for product priorities.
 
 ## Project hub and workspace
 

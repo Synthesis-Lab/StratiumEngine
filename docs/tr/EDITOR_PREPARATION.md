@@ -1,6 +1,6 @@
 # Editor entegrasyonu ve mevcut durum (Türkçe)
 
-Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır. Standart Alpha CMake yapılandırmasına dahil değildir; ayrı `windows-editor-maintenance` preset'i dondurulmuş hedefi yalnızca build/regresyon testi için yapılandırır. Editor kaynak kodu, özellikleri, bakımı ve hata düzeltmeleri Beta'ya kadar tamamen dondurulmuştur; preset Alpha Editor değişikliğine izin vermez. Resmî geliştirme/doğrulama hedefi Windows'tur; mevcut iş akışları için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
+Alpha, Editor arayüzü yerine Lua ana girişli [Runtime/Framework](LUA_GUIDE.md) üzerinden kullanılır. Bu belge ayrı Dear ImGui/SDL3/SDL_GPU Editor'ının mimarisini ve mevcut entegrasyonlarını bakım referansı olarak kaydeder. Editor standart Alpha yapılandırmasına dahil değildir ve Beta'ya kadar dondurulmuştur; `windows-editor-maintenance` yalnızca regresyon doğrulaması içindir ve Editor değişikliğine izin vermez. Resmî geliştirme/doğrulama hedefi Windows'tur; mevcut dondurulmuş iş akışları için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
 
 ## Proje ve çalışma alanı
 

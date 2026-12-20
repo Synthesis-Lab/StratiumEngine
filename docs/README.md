@@ -2,18 +2,24 @@
 
 **Language:** English · [Türkçe](tr/README.md)
 
-English is the primary documentation language. Turkish guides are collected in [`tr/`](tr/README.md).
+English is the primary documentation language. Turkish guides are collected in [`tr/`](tr/README.md). Alpha is used as a Lua-first Runtime/Framework: projects provide `main.lua` and are started by `StratiumEngine.Runtime.exe`, not through the Editor UI.
 
-## Guides
+## Runtime/Framework guides
 
-- [Building and testing](BUILDING.md): Windows setup, CMake/Ninja presets, runtime selection, and tests.
-- [Learning and user guide](USER_GUIDE.md): modules, core concepts, and API examples.
-- [Editor guide](EDITOR_GUIDE.md): project hub, scene workflow, panels, and current limitations.
-- [Lua guide](LUA_GUIDE.md): script lifecycle, modules, quotas, and diagnostics.
+- [Lua Runtime/Framework guide](LUA_GUIDE.md): `main.lua` lifecycle, `stratium.*` modules, quotas, and diagnostics.
+- [Building and testing](BUILDING.md): Windows setup, Runtime sample launch, CMake/Ninja presets, and tests.
+- [Learning and C++ API guide](USER_GUIDE.md): module architecture, Core concepts, and optional low-level API examples.
 - [Asset formats](ASSET_FORMATS.md): CPU OBJ/MTL import boundaries and image decoding coverage.
 - [Roadmap](ROADMAP.md): completed foundations and planned work.
-- [Editor integration and current status](EDITOR_PREPARATION.md): architecture, ownership, and scene-format contracts.
 - [Contributing](CONTRIBUTING.md): project scope, standards, and contribution workflow.
+
+## Editor (Beta / maintenance reference)
+
+- [Editor guide](EDITOR_GUIDE.md): existing project hub, scene workflow, and panels; the Editor is frozen until Beta and is not the Alpha usage path.
+- [Editor integration and current status](EDITOR_PREPARATION.md): architecture, ownership, and scene-format contracts.
+
+## Project references
+
 - [Bilingual development history](DEVELOPMENT_HISTORY.md): implementation milestones and current project direction.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): notices for bundled dependencies and imported content.
 

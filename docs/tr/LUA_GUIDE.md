@@ -1,8 +1,12 @@
-# Stratium Engine Lua rehberi
+# Stratium Engine Lua Runtime/Framework rehberi
 
 **Dil:** Türkçe · [English](../LUA_GUIDE.md)
 
-Lua script'leri `ScriptEngine` üzerinden çalışır ve güvenilir oyun mantığı için tasarlanmıştır. Lua güvenlik sandbox'ı değildir. Editor, dahili API'sini script'lere açmaz.
+Alpha kullanım yolu Lua ana girişli Runtime/Framework'tür: `StratiumEngine.Runtime`, proje `main.lua` dosyasını çalıştırır ve allowlist içindeki `stratium.*` API'sini sunar. Lua güvenilir oyun mantığı için tasarlanmıştır; güvenlik sandbox'ı değildir. Entity'ye eklenen script'ler ayrı bir iş akışıdır ve Runtime projeleri için gerekli değildir.
+
+## Framework projesini çalıştırma
+
+Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barındıran bir klasördür. Örnek [`examples/lua`](../../examples/lua) altındadır. Runtime proje klasörünü kök olarak kullanır ve asset erişimini onun `assets/` alt diziniyle sınırlar. Windows kurulumu ve örneği derleyip çalıştırma komutu için [Derleme ve test](BUILDING.md) belgesine bakın.
 
 ## Lua ana girişli uygulama yaşam döngüsü
 
@@ -38,9 +42,9 @@ end
 
 Servisler başladıktan sonra `init` bir kez çalışır; her karede olaylar işlenir, fixed/entity update'leri ve `update(dt)` çağrılır, ardından `draw()` çalışıp World render edilir. `stratium.runtime.quit()` ana döngünün sonlanmasını ister; host pencere kapatılırken de shutdown sırasında `quit()` callback'ini bir kez çağırır. Callback hataları host'u durdurur ve callback adıyla stderr'e raporlanır. Input sorguları `stratium.input` üzerinden yapılabilir; `stratium.runtime` modülüne `require("stratium.runtime")` ile de erişilir.
 
-## Entity script yaşam döngüsü
+## Editor yönetimli entity script'leri (ayrı iş akışı)
 
-Inspector'da bir entity'ye `.lua` asset'i ekleyip Play'e basın. Her entity script'i kendi ortamında çalışır ve şu callback'leri tanımlayabilir:
+Bu akış proje `main.lua` dosyasından ayrıdır; mevcut ve dondurulmuş Editor entegrasyonu için belgelenmiştir, Alpha Runtime/Framework kullanımı için gerekli değildir. Inspector'da bir entity'ye `.lua` asset'i ekleyip Play'e basın. Her entity script'i kendi ortamında çalışır ve şu callback'leri tanımlayabilir:
 
 ```lua
 local Stratium = require("stratium")
@@ -82,7 +86,7 @@ Hot reload sırasında durumu taşımak için `on_save(self)` bir Lua tablosu d�
 - `stratium.graphics`: 2D quad veya sprite oluşturma; var olan çizim bileşenlerinde görünürlük, 2D çizim katmanı ve sprite tonunu denetleme. Başlatılmış 3D Runtime'da `create_model(root_entity, model.handle)` seçili glTF scene'ini mevcut root altına oluşturur; Renderer frame'i açılmadan çalışan `init`, `update` veya `draw` callback'inden çağrılabilir. `play_animation(entity, index, loop)` 1 tabanlı animation indeksleri kullanır; `pause_animation`, `stop_animation` ve `animation_state` oynatımı kontrol eder/sorgular. `create_model`, `(success, error)` döndürür. Sprite asset'leri `assets/` altında PNG, JPEG veya desteklenen KTX2 biçiminde olmalıdır; sprite oluşturmak için Renderer ve AssetManager başlatılmış olmalıdır. Model texture'ları instance oluşturulurken yüklenir ve ScriptEngine kapanırken bırakılır. Editor API'si ve düşük seviyeli GPU handle'ları dışarı açılmaz. Importer ve Renderer sınırları için [asset biçimleri](ASSET_FORMATS.md) belgesine bakın.
 - `stratium.scene`: hiçbir entity oluşturulmadan önce `set_mode("2d"|"3d")` ile proje sahne türünü seçme; sonucu `is_2d()`/`is_3d()` ile sorgulama. Camera ve Light bileşenlerini ekleme, inceleme, güncelleme ve kaldırma. Camera projection'ı ve Light türü/renk/yoğunluk/etkin durumu Game renderer'ına aktarılır. Geçersiz mod veya geç yapılan tür değişikliği `(false, error)` döndürür.
 - `stratium.physics`, bağlı Rigidbody için `set_linear_velocity_2d/3d` ve `apply_impulse_2d/3d` işlemlerini de sunar. Geçersiz entity, etkin olmayan servis veya sonlu olmayan değerler `false` döndürür.
-- `stratium.graphics` Sprite Sheet kontrolleri `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)` ve `sprite_state(entity)` işlemleridir. Editor'ın eklediği doğrulanmış Sprite Sheet bileşeni üzerinde çalışırlar.
+- `stratium.graphics` Sprite Sheet kontrolleri `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)` ve `sprite_state(entity)` işlemleridir. Doğrulanmış Sprite Sheet bileşeni üzerinde çalışırlar; bu bileşen çoğunlukla mevcut Editor akışında oluşturulur.
 - `stratium.runtime.quit()`: Lua ana döngüsünden çıkış ister; host servisi yoksa `(success, error)` döndürür.
 
 Editor'da proje açıldığında `.luarc.json`, VS Code eklenti önerileri ve `.stratium/lua/stratium.meta.lua` API bildirimleri oluşturulur veya yenilenir. `.lua` dosyasına çift tıklamak ya da bağlam menüsünden **Open in Visual Studio Code** seçmek proje çalışma alanını ve dosyayı VS Code'da açar. Var olan `.luarc.json` ayarları korunur; hatalı yapılandırma Editor Output'ta bildirilir.
@@ -120,6 +124,6 @@ Editor dahili API'leri, keyfi dosya sistemi erişimi ve listelenmeyen modüller 
 
 Script dosyaları 1 MiB ile sınırlıdır. Yükleme ve her callback için 200.000 komut sınırı vardır. Her `ScriptEngine` VM'sinde entity script'lerinin paylaştığı 64 MiB Lua heap kotası bulunur; yerel C++ ayırmaları bu kotaya dahil değildir. `io`, `os`, `debug`, `package`, LuaJIT FFI, `dofile`, `loadfile` ve dinamik `load` kullanılamaz. Bu kısıtlamalar kaynak sınırlarıdır, sandbox değildir; yalnızca güvenilir script'leri çalıştırın.
 
-Yükleme, callback ve hot-reload hatalarında script asset'i, entity ve callback bilgileri Editor Output ve Inspector'da gösterilir. Yinelenen tanı mesajları bastırılır; hata veren bir script diğer entity script'lerini durdurmaz. Bağlanan `World`, `ScriptEngine`'den daha uzun süre yaşamalıdır.
+Lua ana girişli uygulamada başlatma ve callback hataları host'u durdurur ve callback bilgisiyle stderr'e yazılır. Editor yönetimli entity script'lerinde yükleme, callback ve hot-reload hataları asset/entity/callback bilgisiyle Editor Output ve Inspector'da gösterilir; hata veren bir entity script'i diğerlerini durdurmaz. Bağlanan `World`, `ScriptEngine`'den daha uzun süre yaşamalıdır.
 
-C++ scripting kurulumu için [kullanım rehberine](USER_GUIDE.md), LuaJIT veya Lua 5.4 seçimi için [derleme rehberine](BUILDING.md) bakın.
+Yalnızca `ScriptEngine`'i doğrudan C++ içine gömecekseniz [C++ API rehberine](USER_GUIDE.md), LuaJIT veya Lua 5.4 seçimi için [derleme rehberine](BUILDING.md) bakın.

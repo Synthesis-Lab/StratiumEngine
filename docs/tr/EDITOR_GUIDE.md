@@ -2,7 +2,7 @@
 
 **Dil:** Türkçe · [English](../EDITOR_GUIDE.md)
 
-Editor, Stratium projelerini oluşturup çalıştırmaya yönelik arayüzdür. Şu anda Windows'u hedefler; Linux desteği ve oyun dışa aktarımı henüz sunulmaz.
+Bu rehber mevcut Editor'ı bakım ve tarihsel başvuru amacıyla açıklar. Editor Beta'ya kadar dondurulmuştur ve Alpha kullanım yolu değildir: projeyi Editor arayüzü veya oyuna özel C++ host olmadan oluşturup çalıştırmak için Lua ana girişli [Runtime/Framework'ü](LUA_GUIDE.md) kullanın. Editor bakım preset'i yalnızca regresyon doğrulaması içindir.
 
 ## Proje oluşturma
 

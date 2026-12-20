@@ -2,7 +2,19 @@
 
 **Language:** English · [Türkçe](tr/USER_GUIDE.md)
 
-This guide introduces the engine's current API in small steps. In the examples, `engine` refers to an initialized `Stratium::Engine`. Windows is the initial development target. See [Building and testing](BUILDING.md) for setup instructions.
+Alpha's primary usage is the Lua-first Runtime/Framework: run a project `main.lua` without writing a game-specific C++ host or using the Editor. This guide also documents the lower-level C++ module APIs for embedding and advanced integrations; in those examples, `engine` refers to an initialized `Stratium::Engine`. Windows is the official development and validation target. Start with the [Lua Runtime/Framework guide](LUA_GUIDE.md) or see [Building and testing](BUILDING.md) for setup.
+
+## Alpha Runtime/Framework quick start
+
+A project consists of a `main.lua` entry point and an optional `assets/` directory. The Runtime host initializes the engine services and calls the optional `init()`, `update(dt)`, `draw()`, and `quit()` callbacks. The included sample can be launched with:
+
+```powershell
+cmake --preset windows-debug
+cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+```
+
+Use `--frames=120` for a bounded smoke run. The [Lua guide](LUA_GUIDE.md) documents the callback contract and public `stratium.*` modules. You do not need to create an `Engine` or `ScriptEngine` from C++ for this workflow.
 
 ## 1. Modules and architecture
 
@@ -10,6 +22,7 @@ Engine modules are separate CMake targets under `modules/`:
 
 | Module | Responsibility |
 |---|---|
+| Runtime | Lua application host connecting Core and Scripting without a Core-to-Scripting dependency |
 | Core | Engine lifecycle, World coordination, and timing |
 | ECS | Generation-checked entities and sparse-set component pools |
 | Graphics | 2D/3D mesh rendering with SDL_GPU over Vulkan |
@@ -19,7 +32,7 @@ Engine modules are separate CMake targets under `modules/`:
 | Assets | Root-restricted file loading and in-memory cache |
 | Scripting | LuaJIT or Lua 5.4 through sol2 |
 
-In the build tree, modules are available as `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets`, and `Stratium::Scripting`.
+In the build tree, modules are available as `Stratium::Runtime`, `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets`, and `Stratium::Scripting`. `Stratium::Runtime` is the recommended Alpha application layer; the remaining C++ APIs are available for custom hosts and lower-level integrations.
 
 ## 2. Engine and World
 
@@ -339,9 +352,9 @@ if (!Stratium::JsonDataSerializer::Deserialize(document, loaded, error)) {
 }
 ```
 
-## 11. Lua scripting
+## 11. ScriptEngine integration (advanced C++)
 
-`ScriptEngine` runs the selected Lua runtime through sol2. The console and entity Lua Script components share an allowlisted API:
+The Alpha Runtime host already owns the `Engine` and `ScriptEngine` lifecycle for `main.lua`; use the [Lua Runtime/Framework guide](LUA_GUIDE.md) for application callbacks and the current `stratium.*` API. A custom C++ host can embed `ScriptEngine` directly when it needs lower-level control:
 
 ```cpp
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
@@ -361,28 +374,7 @@ if (!scripts.Execute(R"(
 }
 ```
 
-In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene version 6. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Components added/enabled or reassigned during Play are synchronized: the old instance receives `on_destroy` before the replacement receives `on_start`. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`. See the dedicated [Lua guide](LUA_GUIDE.md).
-
-Recommended script template:
-
-```lua
-local Stratium = require("stratium")
-
-function on_start(self)
-end
-
-function on_tick(self, dt)
-end
-
-function on_update(self, dt)
-end
-```
-
-`stratium.core` exposes play state and entity count; `stratium.ecs` provides entity names, lookup, parent relationships, and Transform presence; `stratium.entity`, `stratium.transform`, and `stratium.math` provide entity, Transform, and vector operations. `stratium.input` queries keyboard, mouse, text, and modifier state. `stratium.audio` can play/stop project WAV/OGG assets and adjust volume; failed operations return `(false, error)`. `stratium.physics` exposes body-state and 2D/3D raycast queries, plus the `on_collision(self, event)` callback. The event table contains `type` (`"begin"`/`"end"`), `dimension` (`"2d"`/`"3d"`), and the `other` entity. Lua cannot create or modify Physics bodies.
-
-`stratium.assets.read_text(asset_id)` reads only `.json`, `.toml`, `.txt`, and `.csv` files under `assets/`, with a 1 MiB limit, and returns `(text, error)`. `stratium.graphics` only exposes the `is_available()` query; it does not expose render resources. Other modules, including `stratium.editor`, are not allowlisted. `require` only loads `stratium`, `stratium.core`, `stratium.ecs`, `stratium.entity`, `stratium.transform`, `stratium.math`, `stratium.input`, `stratium.audio`, `stratium.physics`, `stratium.assets`, and `stratium.graphics`. The root `stratium` table also exposes these modules as subtables.
-
-Script loading and each callback have a 200,000 Lua instruction budget; script files are limited to 1 MiB. Each `ScriptEngine` VM also has a shared 64 MiB Lua heap quota across all entity scripts; native C++/Audio/Assets allocations are outside this quota. LuaJIT FFI, `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, and dynamic `load` are unavailable. Neither the instruction budget nor the heap quota is a security sandbox; run trusted scripts only. Runtime load, callback, and hot-reload errors include asset/entity/callback context in Editor Output and Inspector. The bound `World` must outlive the `ScriptEngine`.
+Editor-managed per-entity scripts are a separate legacy workflow and are not required to use the Alpha Runtime/Framework. Their callbacks and constraints, along with the supported application API, are documented in the [Lua guide](LUA_GUIDE.md). Lua is intended for trusted game logic; its instruction and memory limits are not a security sandbox. The bound `World` must outlive an embedded `ScriptEngine`.
 
 `STRATIUM_LUA_BACKEND` accepts `AUTO`, `LUAJIT`, or `LUA54`. `AUTO` selects LuaJIT 2.1 when the required MinGW tools and POSIX shell are available, and Lua 5.4.8 otherwise. LuaJIT currently requires MinGW and `lua51.dll` beside the application. See [Building and testing](BUILDING.md).
 

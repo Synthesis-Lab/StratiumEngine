@@ -34,9 +34,9 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 For Release, replace `windows-debug` with `windows-release`.
 
-## Lua-first runtime
+## Lua Runtime/Framework sample
 
-The runtime runner starts a project containing `main.lua`; no game-specific C++ host is required. The sample project draws a 2D quad and exits when Space is pressed. A Vulkan-capable graphics driver is required to run it:
+The Runtime executable is the Alpha Framework entry point. It starts a project containing `main.lua`; no game-specific C++ host or Editor UI is required. The sample project draws a 2D quad and exits when Space is pressed. A Vulkan-capable graphics driver is required to run it:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App

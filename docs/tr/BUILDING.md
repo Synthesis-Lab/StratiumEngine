@@ -32,9 +32,9 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 Release için `windows-debug` yerine `windows-release` kullanın.
 
-## Lua ana girişli runtime
+## Lua Runtime/Framework örneği
 
-Runtime çalıştırıcısı `main.lua` içeren projeyi, oyuna özel C++ host gerektirmeden başlatır. Örnek proje 2D quad çizer ve Space'e basılınca kapanır. Çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
+Runtime çalıştırıcısı Alpha Framework giriş noktasıdır. `main.lua` içeren projeyi, oyuna özel C++ host veya Editor arayüzü gerektirmeden başlatır. Örnek proje 2D quad çizer ve Space'e basılınca kapanır. Çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
