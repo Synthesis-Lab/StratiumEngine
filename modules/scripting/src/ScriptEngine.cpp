@@ -15,14 +15,14 @@
 #include "StratiumEngine/Graphics/Renderer.hpp"
 #include "StratiumEngine/Graphics/SceneComponents.hpp"
 #include "StratiumEngine/Graphics/SpriteSheet.hpp"
-#include "StratiumEngine/Input/InputManager.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
 #include "LuaHeapAllocator.hpp"
+#include "ScriptEngineSystemBindings.hpp"
+#include "ScriptEngineWorldBindings.hpp"
 
 #include <sol/sol.hpp>
 
-#include <SDL3/SDL.h>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
 #undef GLM_ENABLE_EXPERIMENTAL
@@ -895,544 +895,46 @@ namespace Stratium::Scripting {
 
         sol::table CreateEntityModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("create", [this](const std::string& name) {
-                return m_world->CreateEntity(name);
-            });
-            module.set_function("destroy", [this](ECS::Entity entity) {
-                return DestroyEntityFromScript(entity);
-            });
-            module.set_function("is_alive", [this](ECS::Entity entity) {
-                return m_world->IsAlive(entity);
-            });
-            return module;
+            return Detail::CreateEntityModule(
+                m_lua, m_world, [this](ECS::Entity entity) {
+                    return DestroyEntityFromScript(entity);
+                });
         }
 
         sol::table CreateSceneModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function(
-                "set_mode", [this](const std::string& mode) {
-                    if (mode != "2d" && mode != "3d") {
-                        return std::tuple{
-                            false,
-                            std::string{"Scene mode must be '2d' or '3d'."}};
-                    }
-                    if (m_world->GetRegistry().IsIterating() ||
-                        !m_world->GetRegistry().GetAliveEntities().empty()) {
-                        return std::tuple{
-                            false,
-                            std::string{
-                                "Scene mode can only change before entities are created."}};
-                    }
-                    m_world->set_scene_type(mode == "3d"
-                        ? World::scene_type::three_dimensional
-                        : World::scene_type::two_dimensional);
-                    return std::tuple{true, std::string{}};
-                });
-            module.set_function("is_2d", [this] {
-                return m_world->get_scene_type() ==
-                       World::scene_type::two_dimensional;
-            });
-            module.set_function("is_3d", [this] {
-                return m_world->get_scene_type() ==
-                       World::scene_type::three_dimensional;
-            });
-            module.set_function(
-                "add_camera",
-                [this](ECS::Entity entity, bool primary) {
-                    if (!m_world->IsAlive(entity) ||
-                        m_world->GetRegistry().Has<Graphics::camera_component>(
-                            entity)) {
-                        return false;
-                    }
-                    m_world->GetRegistry().Emplace<Graphics::camera_component>(
-                        entity, Graphics::camera_component{.primary = primary});
-                    return true;
-                });
-            module.set_function(
-                "get_camera", [this](ECS::Entity entity) -> sol::object {
-                    const auto* camera =
-                        m_world->GetRegistry().TryGet<Graphics::camera_component>(
-                            entity);
-                    if (!camera) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    auto result = m_lua.create_table();
-                    result["primary"] = camera->primary;
-                    result["orthographic_height"] =
-                        camera->orthographic_height;
-                    result["vertical_fov_radians"] =
-                        camera->vertical_fov_radians;
-                    result["near_plane"] = camera->near_plane;
-                    result["far_plane"] = camera->far_plane;
-                    return result;
-                });
-            module.set_function(
-                "set_camera",
-                [this](
-                    ECS::Entity entity, bool primary,
-                    float orthographic_height, float vertical_fov_radians,
-                    float near_plane, float far_plane) {
-                    auto* camera =
-                        m_world->GetRegistry().TryGet<Graphics::camera_component>(
-                            entity);
-                    if (!camera || !std::isfinite(orthographic_height) ||
-                        orthographic_height <= 0.0f ||
-                        !std::isfinite(vertical_fov_radians) ||
-                        vertical_fov_radians <= 0.0f ||
-                        vertical_fov_radians >=
-                            3.14159265358979323846f ||
-                        !std::isfinite(near_plane) ||
-                        !std::isfinite(far_plane) ||
-                        near_plane <= 0.0f || far_plane <= near_plane) {
-                        return false;
-                    }
-                    camera->primary = primary;
-                    camera->orthographic_height = orthographic_height;
-                    camera->vertical_fov_radians = vertical_fov_radians;
-                    camera->near_plane = near_plane;
-                    camera->far_plane = far_plane;
-                    return true;
-                });
-            module.set_function(
-                "remove_camera", [this](ECS::Entity entity) {
-                    return m_world->GetRegistry()
-                        .Remove<Graphics::camera_component>(entity);
-                });
-            module.set_function(
-                "add_light",
-                [this](
-                    ECS::Entity entity, const std::string& type,
-                    const glm::vec3& color, float intensity) {
-                    if (!m_world->IsAlive(entity) ||
-                        m_world->GetRegistry().Has<Graphics::light_component>(
-                            entity) ||
-                        (type != "directional" && type != "point") ||
-                        !IsFinite(color) || !std::isfinite(intensity) ||
-                        color.x < 0.0f || color.y < 0.0f ||
-                        color.z < 0.0f || intensity < 0.0f) {
-                        return false;
-                    }
-                    Graphics::light_component light;
-                    light.type = type == "point"
-                        ? Graphics::light_type::point
-                        : Graphics::light_type::directional;
-                    light.color = color;
-                    light.intensity = intensity;
-                    m_world->GetRegistry().Emplace<Graphics::light_component>(
-                        entity, light);
-                    return true;
-                });
-            module.set_function(
-                "get_light", [this](ECS::Entity entity) -> sol::object {
-                    const auto* light =
-                        m_world->GetRegistry().TryGet<Graphics::light_component>(
-                            entity);
-                    if (!light) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    auto result = m_lua.create_table();
-                    result["type"] =
-                        light->type == Graphics::light_type::point
-                            ? "point"
-                            : "directional";
-                    result["color"] = light->color;
-                    result["intensity"] = light->intensity;
-                    result["enabled"] = light->enabled;
-                    return result;
-                });
-            module.set_function(
-                "set_light",
-                [this](
-                    ECS::Entity entity, const std::string& type,
-                    const glm::vec3& color, float intensity, bool enabled) {
-                    auto* light =
-                        m_world->GetRegistry().TryGet<Graphics::light_component>(
-                            entity);
-                    if (!light || (type != "directional" && type != "point") ||
-                        !IsFinite(color) || !std::isfinite(intensity) ||
-                        color.x < 0.0f || color.y < 0.0f ||
-                        color.z < 0.0f || intensity < 0.0f) {
-                        return false;
-                    }
-                    light->type = type == "point"
-                        ? Graphics::light_type::point
-                        : Graphics::light_type::directional;
-                    light->color = color;
-                    light->intensity = intensity;
-                    light->enabled = enabled;
-                    return true;
-                });
-            module.set_function(
-                "remove_light", [this](ECS::Entity entity) {
-                    return m_world->GetRegistry()
-                        .Remove<Graphics::light_component>(entity);
-                });
-            return module;
+            return Detail::CreateSceneModule(m_lua, m_world);
         }
 
         sol::table CreateCoreModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("is_playing", [this] {
-                return m_scripts_running;
-            });
-            module.set_function("entity_count", [this] {
-                return m_world->EntityCount();
-            });
-            return module;
+            return Detail::CreateCoreModule(
+                m_lua, m_world, &m_scripts_running);
         }
 
         sol::table CreateECSModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("entity_count", [this] {
-                return m_world->EntityCount();
-            });
-            module.set_function("get_name", [this](ECS::Entity entity) {
-                if (!m_world->IsAlive(entity)) {
-                    return sol::make_object(m_lua, sol::nil);
-                }
-                return sol::make_object(
-                    m_lua, std::string{m_world->GetEntityName(entity)});
-            });
-            module.set_function(
-                "set_name", [this](ECS::Entity entity, const std::string& name) {
-                    return m_world->SetEntityName(entity, name);
-                });
-            module.set_function(
-                "find_by_name", [this](const std::string& name) -> sol::object {
-                    sol::object found = sol::make_object(m_lua, sol::nil);
-                    for (const auto entity :
-                         m_world->GetRegistry().GetAliveEntities()) {
-                        if (m_world->GetEntityName(entity) == name) {
-                            found = sol::make_object(m_lua, entity);
-                            break;
-                        }
-                    }
-                    return found;
-                });
-            module.set_function(
-                "has_transform", [this](ECS::Entity entity) {
-                    return m_world->IsAlive(entity) &&
-                           m_world->TryGetTransform(entity) != nullptr;
-                });
-            module.set_function(
-                "get_parent", [this](ECS::Entity entity) -> sol::object {
-                    if (!m_world->IsAlive(entity)) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    const auto* transform = m_world->TryGetTransform(entity);
-                    return transform && transform->GetParent()
-                        ? sol::make_object(m_lua, transform->GetParent())
-                        : sol::make_object(m_lua, sol::nil);
-                });
-            module.set_function(
-                "set_parent", [this](ECS::Entity child, ECS::Entity parent) {
-                    return m_world->SetParent(child, parent);
-                });
-            module.set_function(
-                "clear_parent", [this](ECS::Entity child) {
-                    return m_world->SetParent(child, {});
-                });
-            return module;
+            return Detail::CreateECSModule(m_lua, m_world);
         }
 
         sol::table CreateTransformModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function(
-                "get_position", [this](ECS::Entity entity) -> sol::object {
-                    if (!m_world->IsAlive(entity)) {
-                        return sol::make_object(m_lua, sol::nil);
-                    }
-                    const auto* transform = m_world->TryGetTransform(entity);
-                    return transform
-                        ? sol::make_object(
-                              m_lua, transform->GetLocalPosition())
-                        : sol::make_object(m_lua, sol::nil);
-                });
-            module.set_function(
-                "set_position",
-                [this](ECS::Entity entity, const glm::vec3& position) {
-                    if (!m_world->IsAlive(entity) ||
-                        !std::isfinite(position.x) ||
-                        !std::isfinite(position.y) ||
-                        !std::isfinite(position.z)) {
-                        return false;
-                    }
-                    auto* transform = m_world->TryGetTransform(entity);
-                    if (!transform) {
-                        transform = &m_world->AddTransform(entity);
-                    }
-                    transform->SetLocalPosition(position);
-                    return true;
-                });
-            module.set_function(
-                "translate",
-                [this](ECS::Entity entity, const glm::vec3& offset) {
-                    if (!m_world->IsAlive(entity) || !IsFinite(offset)) {
-                        return false;
-                    }
-                    auto* transform = m_world->TryGetTransform(entity);
-                    if (!transform) {
-                        transform = &m_world->AddTransform(entity);
-                    }
-                    transform->SetLocalPosition(
-                        transform->GetLocalPosition() + offset);
-                    return true;
-                });
-            module.set_function(
-                "get_scale", [this](ECS::Entity entity) -> sol::object {
-                    const auto* transform = m_world->TryGetTransform(entity);
-                    return transform
-                        ? sol::make_object(m_lua, transform->GetLocalScale())
-                        : sol::make_object(m_lua, sol::nil);
-                });
-            module.set_function(
-                "set_scale",
-                [this](ECS::Entity entity, const glm::vec3& scale) {
-                    if (!m_world->IsAlive(entity) || !IsFinite(scale) ||
-                        scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f) {
-                        return false;
-                    }
-                    auto* transform = m_world->TryGetTransform(entity);
-                    if (!transform) {
-                        transform = &m_world->AddTransform(entity);
-                    }
-                    transform->SetLocalScale(scale);
-                    return true;
-                });
-            module.set_function(
-                "get_rotation", [this](ECS::Entity entity) -> sol::object {
-                    const auto* transform = m_world->TryGetTransform(entity);
-                    return transform
-                        ? sol::make_object(m_lua, transform->GetLocalRotation())
-                        : sol::make_object(m_lua, sol::nil);
-                });
-            module.set_function(
-                "set_rotation",
-                [this](ECS::Entity entity, const glm::quat& rotation) {
-                    if (!m_world->IsAlive(entity) ||
-                        !std::isfinite(rotation.w) ||
-                        !std::isfinite(rotation.x) ||
-                        !std::isfinite(rotation.y) ||
-                        !std::isfinite(rotation.z)) {
-                        return false;
-                    }
-                    const float length_squared =
-                        rotation.w * rotation.w + rotation.x * rotation.x +
-                        rotation.y * rotation.y + rotation.z * rotation.z;
-                    if (!std::isfinite(length_squared) ||
-                        length_squared <= std::numeric_limits<float>::epsilon()) {
-                        return false;
-                    }
-                    auto* transform = m_world->TryGetTransform(entity);
-                    if (!transform) {
-                        transform = &m_world->AddTransform(entity);
-                    }
-                    transform->SetLocalRotation(glm::normalize(rotation));
-                    return true;
-                });
-            module.set_function(
-                "rotate",
-                [this](ECS::Entity entity, const glm::quat& rotation) {
-                    if (!m_world->IsAlive(entity) ||
-                        !std::isfinite(rotation.w) ||
-                        !std::isfinite(rotation.x) ||
-                        !std::isfinite(rotation.y) ||
-                        !std::isfinite(rotation.z)) {
-                        return false;
-                    }
-                    const float length_squared =
-                        rotation.w * rotation.w + rotation.x * rotation.x +
-                        rotation.y * rotation.y + rotation.z * rotation.z;
-                    if (!std::isfinite(length_squared) ||
-                        length_squared <= std::numeric_limits<float>::epsilon()) {
-                        return false;
-                    }
-                    auto* transform = m_world->TryGetTransform(entity);
-                    if (!transform) {
-                        transform = &m_world->AddTransform(entity);
-                    }
-                    const auto result =
-                        transform->GetLocalRotation() * glm::normalize(rotation);
-                    transform->SetLocalRotation(glm::normalize(result));
-                    return true;
-                });
-            return module;
+            return Detail::CreateTransformModule(m_lua, m_world);
         }
 
         sol::table CreateMathModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("vec2", [](float x, float y) {
-                return glm::vec2{x, y};
-            });
-            module.set_function(
-                "vec3", [](float x, float y, float z) {
-                    return glm::vec3{x, y, z};
-                });
-            module.set_function(
-                "quat", [](float w, float x, float y, float z) {
-                    const float length_squared =
-                        w * w + x * x + y * y + z * z;
-                    if (!std::isfinite(length_squared) ||
-                        length_squared <=
-                            std::numeric_limits<float>::epsilon()) {
-                        throw sol::error(
-                            "Quaternion values must be finite and non-zero.");
-                    }
-                    return glm::normalize(glm::quat{w, x, y, z});
-                });
-            module.set_function("vec4", [](float x, float y, float z, float w) {
-                return glm::vec4{x, y, z, w};
-            });
-            module.set_function(
-                "dot", [](const glm::vec3& left, const glm::vec3& right) {
-                    return glm::dot(left, right);
-                });
-            module.set_function(
-                "cross", [](const glm::vec3& left, const glm::vec3& right) {
-                    return glm::cross(left, right);
-                });
-            module.set_function("length", [](const glm::vec3& value) {
-                return glm::length(value);
-            });
-            module.set_function(
-                "normalize", [](const glm::vec3& value) {
-                    const float length = glm::length(value);
-                    if (!IsFinite(value) || !std::isfinite(length) ||
-                        length <= std::numeric_limits<float>::epsilon()) {
-                        throw sol::error(
-                            "Cannot normalize a non-finite or zero vector.");
-                    }
-                    return value / length;
-                });
-            module.set_function(
-                "distance", [](const glm::vec3& left, const glm::vec3& right) {
-                    return glm::distance(left, right);
-                });
-            module.set_function(
-                "lerp",
-                [](const glm::vec3& start, const glm::vec3& end, float amount) {
-                    if (!IsFinite(start) || !IsFinite(end) ||
-                        !std::isfinite(amount)) {
-                        throw sol::error("Lerp arguments must be finite.");
-                    }
-                    return glm::mix(start, end, amount);
-                });
-            return module;
+            return Detail::CreateMathModule(m_lua);
         }
 
         sol::table CreateRuntimeModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("quit", [this] {
-                if (!m_services.request_quit) {
-                    return std::tuple{
-                        false,
-                        std::string{"Runtime quit service is unavailable."}};
-                }
-                m_services.request_quit();
-                return std::tuple{true, std::string{}};
-            });
-            return module;
+            return Detail::CreateRuntimeModule(m_lua, m_services.request_quit);
         }
 
         sol::table CreateInputModule()
         {
-            auto module = m_lua.create_table();
-            module.set_function("is_available", [this] {
-                return m_services.input != nullptr;
-            });
-            module.set_function(
-                "is_key_down", [this](const std::string& name) {
-                    const auto key = SDL_GetScancodeFromName(name.c_str());
-                    if (key == SDL_SCANCODE_UNKNOWN) {
-                        throw sol::error("Unknown SDL scancode name: " + name);
-                    }
-                    return m_services.input &&
-                           m_services.input->IsKeyDown(key);
-                });
-            module.set_function(
-                "was_key_pressed", [this](const std::string& name) {
-                    const auto key = SDL_GetScancodeFromName(name.c_str());
-                    if (key == SDL_SCANCODE_UNKNOWN) {
-                        throw sol::error("Unknown SDL scancode name: " + name);
-                    }
-                    return m_services.input &&
-                           m_services.input->WasKeyPressed(key);
-                });
-            module.set_function(
-                "was_key_released", [this](const std::string& name) {
-                    const auto key = SDL_GetScancodeFromName(name.c_str());
-                    if (key == SDL_SCANCODE_UNKNOWN) {
-                        throw sol::error("Unknown SDL scancode name: " + name);
-                    }
-                    return m_services.input &&
-                           m_services.input->WasKeyReleased(key);
-                });
-            module.set_function(
-                "is_mouse_button_down",
-                [this](const std::string& name) {
-                    const auto button = ParseMouseButton(name);
-                    return m_services.input &&
-                           m_services.input->IsMouseButtonDown(button);
-                });
-            module.set_function(
-                "was_mouse_button_pressed",
-                [this](const std::string& name) {
-                    const auto button = ParseMouseButton(name);
-                    return m_services.input &&
-                           m_services.input->WasMouseButtonPressed(button);
-                });
-            module.set_function(
-                "was_mouse_button_released",
-                [this](const std::string& name) {
-                    const auto button = ParseMouseButton(name);
-                    return m_services.input &&
-                           m_services.input->WasMouseButtonReleased(button);
-                });
-            module.set_function("mouse_position", [this] {
-                return m_services.input
-                    ? glm::vec2{
-                          m_services.input->GetMouseX(),
-                          m_services.input->GetMouseY()}
-                    : glm::vec2{0.0f};
-            });
-            module.set_function("mouse_delta", [this] {
-                return m_services.input
-                    ? glm::vec2{
-                          m_services.input->GetMouseDeltaX(),
-                          m_services.input->GetMouseDeltaY()}
-                    : glm::vec2{0.0f};
-            });
-            module.set_function("mouse_wheel", [this] {
-                return m_services.input
-                    ? glm::vec2{
-                          m_services.input->GetMouseWheelX(),
-                          m_services.input->GetMouseWheelY()}
-                    : glm::vec2{0.0f};
-            });
-            module.set_function("text_input", [this] {
-                return m_services.input
-                    ? m_services.input->GetTextInput()
-                    : std::string{};
-            });
-            module.set_function("modifiers", [this] {
-                auto modifiers = m_lua.create_table();
-                const auto mask = m_services.input
-                    ? m_services.input->GetKeyModifiers()
-                    : SDL_KMOD_NONE;
-                modifiers["shift"] = (mask & SDL_KMOD_SHIFT) != 0;
-                modifiers["ctrl"] = (mask & SDL_KMOD_CTRL) != 0;
-                modifiers["alt"] = (mask & SDL_KMOD_ALT) != 0;
-                modifiers["gui"] = (mask & SDL_KMOD_GUI) != 0;
-                return modifiers;
-            });
-            return module;
+            return Detail::CreateInputModule(m_lua, m_services.input);
         }
 
         sol::table CreateAudioModule()
@@ -3278,32 +2780,6 @@ namespace Stratium::Scripting {
                    std::isfinite(value.z) && std::isfinite(value.w);
         }
 
-        static Uint8 ParseMouseButton(const std::string& name)
-        {
-            std::string normalized = name;
-            std::transform(
-                normalized.begin(), normalized.end(), normalized.begin(),
-                [](unsigned char character) {
-                    return static_cast<char>(std::tolower(character));
-                });
-            if (normalized == "left") {
-                return SDL_BUTTON_LEFT;
-            }
-            if (normalized == "middle") {
-                return SDL_BUTTON_MIDDLE;
-            }
-            if (normalized == "right") {
-                return SDL_BUTTON_RIGHT;
-            }
-            if (normalized == "x1") {
-                return SDL_BUTTON_X1;
-            }
-            if (normalized == "x2") {
-                return SDL_BUTTON_X2;
-            }
-            throw sol::error(
-                "Unknown mouse button; expected left, middle, right, x1, or x2.");
-        }
 
         bool ResolveProjectAsset(
             const std::string& asset_id,

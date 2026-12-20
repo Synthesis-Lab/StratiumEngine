@@ -110,3 +110,4 @@ __pycache__/
 !/.junie/
 /.junie/*
 !/.junie/guidelines.md
+!/.junie/AGENTS.md

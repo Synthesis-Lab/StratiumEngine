@@ -86,6 +86,13 @@ namespace {
             assert(not pcall(require, "ffi"))
 
             local Stratium = require("stratium")
+            local lua_math = require("stratium.math")
+            assert(lua_math.dot(
+                lua_math.vec3(1.0, 2.0, 3.0),
+                lua_math.vec3(1.0, 2.0, 3.0)) == 14.0)
+            assert(not pcall(lua_math.normalize, lua_math.vec3(0.0, 0.0, 0.0)))
+            local input = require("stratium.input")
+            assert(not input.is_available())
             local entity = Stratium.Entity.create("Console entity")
             assert(entity.index >= 0)
             local position = Stratium.Math.vec3(2.0, 3.0, 4.0)
