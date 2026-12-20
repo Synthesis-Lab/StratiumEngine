@@ -44,7 +44,8 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ### 3. 2D çizim ve performans
 
-- Sprite batching, sprite sheet/animasyon ve ihtiyaç duyulan ilave image importer'larını eklemek.
+- **Tamamlandı (ilk dilim):** PNG Sprite Sheet `.png.sprites.json` grid metadata'sı; frame/FPS/loop/ping-pong playback, Inspector kontrolleri, Lua play/pause/set-frame API'si, scene persistence ve tek GPU texture üzerinden UV frame seçimi. Named region/padding/spacing ve metadata hot reload sonraki dilimdedir.
+- Sprite batching, culling ve ihtiyaç duyulan ilave image importer'larını eklemek.
 - Frame interpolation, görünürlük/culling ve yüksek entity sayılı strateji sahnelerindeki darboğazları ölçmek.
 
 ### 4. Lua scripting'i oyun geliştirmeye hazırlama
@@ -79,7 +80,7 @@ Editor-first proje merkezi ve calisma alani yenilemesi tamamlandi. Windows expor
 
 - Editor sahne yuklemeden proje merkezinde acilir. Proje olusturma/ice aktarma, gorunen adi duzenleme, favori, siralama, arama, secilen klasorde sinirli tarama ve dosyalari silmeden listeden kaldirma bulunur.
 - Kullanici dizinindeki proje kutuphanesi surumludur ve atomik yazilir. Import proje ayarlarini ve baslangic sahnesini dogrular; tarama yalnizca secilen klasor ve dogrudan alt klasorlerini inceler.
-- Proje acilinca ayarli baslangic sahnesi yuklenir ve mevcut Play/Stop calisma alanina gecilir. Pencere basligi `Stratium Engine` veya `Stratium Engine — <proje> — <sahne>` bicimindedir; `Editor` icermez.
+- Proje acilinca ayarli baslangic sahnesi yuklenir ve mevcut Play/Stop calisma alanina gecilir. Pencere basligi `Stratium Engine` veya `<sahne> - <proje> - Stratium Engine` bicimindedir; `Editor` icermez.
 - Yalnizca `Stratium Dark` ve `Stratium Light` sunulur. Tema ve UI olcegi saklanir; eski sistem temasi tercihi Dark'a tasinir. Alpha arayuzu Ingilizcedir ve dil secicisi yoktur.
 - Inter, JetBrains Mono ve Lucide icon fontu, upstream lisanslariyla Editor executable'inin yanina dagitilir. Yeni identifier'lar `snake_case` kullanir; ilgisiz engine kodu ve mevcut API/kayit bicimleri topluca degistirilmemistir.
 - Proje kutuphanesi, ayar migration'i ve acilis/baslik davranisi icin odakli otomatik testler eklendi.

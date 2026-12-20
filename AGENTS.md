@@ -18,7 +18,8 @@
 - Use four-space indentation, descriptive names, and opening braces on new lines.
 - Preserve public API ownership, resource lifetime, and existing error-reporting conventions.
 - Do not silently swallow invalid input or failures.
-- Do not make structural ECS changes inside `Each` callbacks; no deferred command buffer exists.
+- Do not make structural ECS changes inside `Each` callbacks; use `DeferredCommands` to
+  enqueue mutations and flush them outside iteration.
 - Inspect reusable helpers and existing modules before adding dependencies or abstractions.
 - Preserve third-party license notices and avoid generated build outputs, binaries, secrets, or local game assets.
 

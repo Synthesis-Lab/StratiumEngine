@@ -2,6 +2,7 @@
 
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 #include "StratiumEngine/Graphics/SceneComponents.hpp"
 
 #include <nlohmann/json.hpp>
@@ -63,6 +64,22 @@ namespace Stratium {
                 });
         }
 
+        bool IsValidSpriteSheetAssetId(std::string_view asset_id)
+        {
+            if (asset_id.empty() ||
+                asset_id.find('\\') != std::string_view::npos ||
+                asset_id.find('\0') != std::string_view::npos ||
+                !asset_id.ends_with(".png.sprites.json")) {
+                return false;
+            }
+            const std::filesystem::path path{std::string{asset_id}};
+            return !path.is_absolute() && !path.has_root_name() &&
+                std::none_of(
+                    path.begin(), path.end(), [](const auto& component) {
+                        return component == "." || component == "..";
+                    });
+        }
+
         struct SerializedEntity {
             std::string name;
             glm::vec3 position{0.0f};
@@ -76,6 +93,8 @@ namespace Stratium {
             bool mesh_2d_visible = true;
             std::string texture_2d_asset_id;
             glm::vec4 sprite_tint{1.0f};
+            bool has_sprite_sheet = false;
+            Graphics::SpriteSheet sprite_sheet;
             bool has_rigid_body = false;
             Physics::BodySettings rigid_body;
             bool has_rigid_body_2d = false;
@@ -441,6 +460,8 @@ namespace Stratium {
                     Graphics::camera_component camera;
                     bool has_light = false;
                     Graphics::light_component light;
+                    bool has_sprite_sheet = false;
+                    Graphics::SpriteSheet sprite_sheet;
 
                     const auto& components = entity.at("components");
                     if (!components.is_object()) {
@@ -524,6 +545,74 @@ namespace Stratium {
                             }
                             return false;
                         }
+                    }
+                    if (const auto it = components.find("sprite_sheet");
+                        it != components.end() && !it->is_null()) {
+                        const auto component_field =
+                            field + ".components.sprite_sheet";
+                        std::int32_t columns = 0;
+                        std::int32_t rows = 0;
+                        std::int32_t frame_count = 0;
+                        std::int32_t current_frame = 0;
+                        has_sprite_sheet = true;
+                        if (!it->is_object() ||
+                            !ReadJsonString(
+                                it->at("metadata_asset_id"),
+                                sprite_sheet.metadata_asset_id,
+                                component_field + ".metadata_asset_id", error) ||
+                            !ReadJsonInt32(
+                                it->at("columns"), columns,
+                                component_field + ".columns", error) ||
+                            !ReadJsonInt32(
+                                it->at("rows"), rows,
+                                component_field + ".rows", error) ||
+                            !ReadJsonInt32(
+                                it->at("frame_count"), frame_count,
+                                component_field + ".frame_count", error) ||
+                            !ReadJsonInt32(
+                                it->at("current_frame"), current_frame,
+                                component_field + ".current_frame", error) ||
+                            !ReadJsonFloat(
+                                it->at("frames_per_second"),
+                                sprite_sheet.frames_per_second,
+                                component_field + ".frames_per_second",
+                                error) ||
+                            !ReadJsonBool(
+                                it->at("loop"), sprite_sheet.loop,
+                                component_field + ".loop", error) ||
+                            !ReadJsonBool(
+                                it->at("ping_pong"), sprite_sheet.ping_pong,
+                                component_field + ".ping_pong", error) ||
+                            !ReadJsonBool(
+                                it->at("reverse"), sprite_sheet.reverse,
+                                component_field + ".reverse", error) ||
+                            !ReadJsonBool(
+                                it->at("playing"), sprite_sheet.playing,
+                                component_field + ".playing", error) ||
+                            columns <= 0 || rows <= 0 || frame_count <= 0 ||
+                            current_frame < 0 ||
+                            static_cast<std::uint64_t>(frame_count) >
+                                static_cast<std::uint64_t>(columns) *
+                                    static_cast<std::uint64_t>(rows) ||
+                            current_frame >= frame_count ||
+                            !IsValidSpriteSheetAssetId(
+                                sprite_sheet.metadata_asset_id) ||
+                            !std::isfinite(sprite_sheet.frames_per_second) ||
+                            sprite_sheet.frames_per_second < 0.0f) {
+                            if (error.empty()) {
+                                error = component_field +
+                                        " contains invalid frame settings.";
+                            }
+                            return false;
+                        }
+                        sprite_sheet.columns =
+                            static_cast<std::uint32_t>(columns);
+                        sprite_sheet.rows =
+                            static_cast<std::uint32_t>(rows);
+                        sprite_sheet.frame_count =
+                            static_cast<std::uint32_t>(frame_count);
+                        sprite_sheet.current_frame =
+                            static_cast<std::uint32_t>(current_frame);
                     }
                     if (const auto it = components.find("rigid_body_2d");
                         it != components.end() && !it->is_null()) {
@@ -704,6 +793,20 @@ namespace Stratium {
                                << light.color.g << ' ' << light.color.b << ' '
                                << light.intensity << ' ' << light.enabled;
                     }
+                    stream << ' ' << has_sprite_sheet;
+                    if (has_sprite_sheet) {
+                        stream << ' '
+                               << std::quoted(sprite_sheet.metadata_asset_id)
+                               << ' ' << sprite_sheet.columns << ' '
+                               << sprite_sheet.rows << ' '
+                               << sprite_sheet.frame_count << ' '
+                               << sprite_sheet.current_frame << ' '
+                               << sprite_sheet.frames_per_second << ' '
+                               << sprite_sheet.loop << ' '
+                               << sprite_sheet.ping_pong << ' '
+                               << sprite_sheet.reverse << ' '
+                               << sprite_sheet.playing;
+                    }
                     stream << '\n';
                 }
                 if (!stream) {
@@ -748,6 +851,8 @@ namespace Stratium {
                 registry.ComponentPoolSize<Graphics::MeshRender>() != 0) +
             static_cast<std::size_t>(
                 registry.ComponentPoolSize<Graphics::MeshRender2D>() != 0) +
+            static_cast<std::size_t>(
+                registry.ComponentPoolSize<Graphics::SpriteSheet>() != 0) +
             static_cast<std::size_t>(
                 registry.ComponentPoolSize<Graphics::camera_component>() != 0) +
             static_cast<std::size_t>(
@@ -836,6 +941,11 @@ namespace Stratium {
                 record.has_light = true;
                 record.light = *light;
             }
+            if (const auto* sprite_sheet =
+                    registry.TryGet<Graphics::SpriteSheet>(entity)) {
+                record.has_sprite_sheet = true;
+                record.sprite_sheet = *sprite_sheet;
+            }
             if (record.has_rigid_body && record.has_rigid_body_2d) {
                 error = "An entity cannot have both 2D and 3D Physics bodies.";
                 return false;
@@ -895,6 +1005,25 @@ namespace Stratium {
                  !std::isfinite(record.light.intensity) ||
                  record.light.intensity < 0.0f)) {
                 error = "Scene contains invalid Light component settings.";
+                return false;
+            }
+            if (record.has_sprite_sheet &&
+                (record.sprite_sheet.metadata_asset_id.empty() ||
+                 !IsValidSpriteSheetAssetId(
+                     record.sprite_sheet.metadata_asset_id) ||
+                 record.sprite_sheet.columns == 0 ||
+                 record.sprite_sheet.rows == 0 ||
+                 record.sprite_sheet.frame_count == 0 ||
+                 record.sprite_sheet.frame_count >
+                     static_cast<std::uint64_t>(
+                         record.sprite_sheet.columns) *
+                         static_cast<std::uint64_t>(
+                             record.sprite_sheet.rows) ||
+                 record.sprite_sheet.current_frame >=
+                     record.sprite_sheet.frame_count ||
+                 !std::isfinite(record.sprite_sheet.frames_per_second) ||
+                 record.sprite_sheet.frames_per_second < 0.0f)) {
+                error = "Scene contains invalid Sprite Sheet component settings.";
                 return false;
             }
             records.push_back(std::move(record));
@@ -986,6 +1115,21 @@ namespace Stratium {
                     {"intensity", record.light.intensity},
                     {"enabled", record.light.enabled}};
             }
+            if (record.has_sprite_sheet) {
+                components["sprite_sheet"] = {
+                    {"metadata_asset_id",
+                     record.sprite_sheet.metadata_asset_id},
+                    {"columns", record.sprite_sheet.columns},
+                    {"rows", record.sprite_sheet.rows},
+                    {"frame_count", record.sprite_sheet.frame_count},
+                    {"current_frame", record.sprite_sheet.current_frame},
+                    {"frames_per_second",
+                     record.sprite_sheet.frames_per_second},
+                    {"loop", record.sprite_sheet.loop},
+                    {"ping_pong", record.sprite_sheet.ping_pong},
+                    {"reverse", record.sprite_sheet.reverse},
+                    {"playing", record.sprite_sheet.playing}};
+            }
             if (record.has_rigid_body) {
                 const auto& body = record.rigid_body;
                 components["rigid_body"] = {
@@ -1073,7 +1217,7 @@ namespace Stratium {
             return false;
         }
         if (version != 1 && version != 2 && version != 3 && version != 4 &&
-            version != 5 && version != CurrentVersion) {
+            version != 5 && version != 6 && version != CurrentVersion) {
             error = "Unsupported scene format version: " + std::to_string(version);
             return false;
         }
@@ -1232,6 +1376,40 @@ namespace Stratium {
                             record.light.type = light_kind == 0
                                 ? Graphics::light_type::directional
                                 : Graphics::light_type::point;
+                        }
+                        if (version >= 7) {
+                            if (!(stream >> record.has_sprite_sheet)) {
+                                error =
+                                    "Scene contains malformed Sprite Sheet component data.";
+                                return false;
+                            }
+                            if (record.has_sprite_sheet) {
+                                auto& sheet = record.sprite_sheet;
+                                if (!(stream >>
+                                        std::quoted(sheet.metadata_asset_id) >>
+                                        sheet.columns >> sheet.rows >>
+                                        sheet.frame_count >>
+                                        sheet.current_frame >>
+                                        sheet.frames_per_second >> sheet.loop >>
+                                        sheet.ping_pong >> sheet.reverse >>
+                                        sheet.playing) ||
+                                    sheet.columns == 0 || sheet.rows == 0 ||
+                                    sheet.frame_count == 0 ||
+                                                    sheet.frame_count >
+                                                        static_cast<std::uint64_t>(
+                                                            sheet.columns) *
+                                                            static_cast<std::uint64_t>(
+                                                                sheet.rows) ||
+                                    sheet.current_frame >= sheet.frame_count ||
+                                    !IsValidSpriteSheetAssetId(
+                                        sheet.metadata_asset_id) ||
+                                    !std::isfinite(sheet.frames_per_second) ||
+                                    sheet.frames_per_second < 0.0f) {
+                                    error =
+                                        "Scene contains invalid Sprite Sheet settings.";
+                                    return false;
+                                }
+                            }
                         }
                     }
                 }
@@ -1394,6 +1572,11 @@ namespace Stratium {
                 if (record.has_light) {
                     staging_world.GetRegistry().Emplace<
                         Graphics::light_component>(entity, record.light);
+                }
+                if (record.has_sprite_sheet) {
+                    staging_world.GetRegistry().Emplace<
+                        Graphics::SpriteSheet>(
+                            entity, record.sprite_sheet);
                 }
                 loaded_entities.push_back(entity);
             }

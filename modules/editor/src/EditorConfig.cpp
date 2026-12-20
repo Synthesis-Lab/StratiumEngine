@@ -61,6 +61,7 @@ namespace Stratium::Editor::Detail {
             if (!ReadFile(path, contents, error)) {
                 return false;
             }
+#if TOML_EXCEPTIONS
             try {
                 document = toml::parse(contents);
             } catch (const toml::parse_error& exception) {
@@ -68,6 +69,15 @@ namespace Stratium::Editor::Detail {
                         "': " + exception.what();
                 return false;
             }
+#else
+            auto parsed = toml::parse(contents);
+            if (!parsed) {
+                error = "Malformed TOML configuration '" + path.string() +
+                        "': " + std::string{parsed.error().description()};
+                return false;
+            }
+            document = std::move(parsed).table();
+#endif
             return true;
         }
 

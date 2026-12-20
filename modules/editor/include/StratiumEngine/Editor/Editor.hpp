@@ -2,6 +2,7 @@
 
 #include "StratiumEngine/Core/Engine.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
+#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 #include "StratiumEngine/FileSystem/FileSystem.hpp"
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
@@ -69,6 +70,9 @@ namespace Stratium::Editor {
         void ProcessPendingResources();
         void FixedUpdateScripts(float delta_seconds);
         void UpdateScripts(float delta_seconds);
+        void SetBrandingTexture(
+            SDL_GPUTexture* texture, std::uint32_t width,
+            std::uint32_t height) noexcept;
 
         const Graphics::Viewport& GetSceneViewport() const noexcept;
         const glm::mat4& GetViewProjection() const noexcept;
@@ -97,6 +101,7 @@ namespace Stratium::Editor {
         void DrawDebugger();
         void SetTheme(ThemePreference preference);
         void initialize_theme();
+        void UpdateUIScaleAnimation();
         bool save_ui_scale_preference(float scale, std::string& error);
         bool InitializeScriptEngine();
         void ReportLuaScriptErrors();
@@ -109,6 +114,8 @@ namespace Stratium::Editor {
         void DuplicateSelectedEntity();
         void CreateLuaScriptAsset();
         void RunSelectedLuaAsset();
+        bool OpenSelectedLuaAsset();
+        bool ConfigureVisualStudioCodeIntegration(std::string& error);
         bool PlaySelectedAudioPreview();
         bool StopAudioPreview();
         void CreateSpriteFromSelectedAsset();
@@ -129,6 +136,10 @@ namespace Stratium::Editor {
         void InspectSelectedAsset();
         Graphics::TextureHandle LoadSpriteTexture(
             std::string_view asset_path);
+        bool LoadSpriteSheet(
+            std::string_view texture_asset_path,
+            Graphics::SpriteSheet& sheet, bool& exists,
+            std::string& error) const;
         void ResolveSpriteTextures();
         void CreatePrimitive(
             SceneMode mode, const glm::vec3* placement_position = nullptr,
@@ -276,8 +287,12 @@ namespace Stratium::Editor {
         float m_transform_gizmo_world_length = 1.5f;
         float m_transform_drag_screen_length = 1.0f;
         float m_ui_scale = 1.0f;
+        float m_rendered_ui_scale = 1.0f;
         Graphics::MeshHandle m_builtin_2d_quad;
         Graphics::MeshHandle m_builtin_3d_cube;
+        SDL_GPUTexture* m_branding_texture = nullptr;
+        std::uint32_t m_branding_texture_width = 0;
+        std::uint32_t m_branding_texture_height = 0;
         ImFont* m_default_editor_font = nullptr;
         ImFont* m_custom_editor_font = nullptr;
         ImFont* m_mono_editor_font = nullptr;

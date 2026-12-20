@@ -7,7 +7,7 @@ The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate fro
 - The Editor opens at a project hub without loading a scene. The library supports project creation/import, display-name editing, search, sorting, favorites, recent projects, and bounded scans of user-selected directories.
 - Removing a library entry does not delete project files. Import validates `.stratium/project.toml` and startup-scene paths; legacy `project.ini` is readable.
 - New projects start with a 2D scene in `scenes/main.stratium` containing Camera/Light/Quad. **File > New Scene** creates a separate 2D or 3D scene: 2D Camera/Light/Quad or 3D Camera/Light/Cube.
-- The window title is `Stratium Engine` without a project, or `Stratium Engine — <project> — <scene>` with one open.
+- The window title is `Stratium Engine` without a project, or `<scene> - <project> - Stratium Engine` with one open.
 - Scene editing and the Game runtime view are separate panels. During Play, Game uses the primary scene Camera's Transform and projection instead of the editor orbit camera.
 - Separate panels include Hierarchy, Inspector, File System, Asset Inspector, Audio, Debugger, Scene, and Game. File System is confined to the project root.
 - The View menu contains Stratium Dark/Light, UI Scale, Editor Font, and Scene MSAA settings. Scale changes rebuild the base ImGui style before applying the new scale, preventing cumulative reductions of `WindowBorderHoverPadding`.

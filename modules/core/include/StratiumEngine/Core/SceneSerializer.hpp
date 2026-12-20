@@ -10,7 +10,7 @@ namespace Stratium {
 
     class SceneSerializer {
     public:
-        static constexpr unsigned int CurrentVersion = 6;
+        static constexpr unsigned int CurrentVersion = 7;
 
         static bool Serialize(
             const World& world,

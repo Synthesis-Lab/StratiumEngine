@@ -3,6 +3,7 @@ add_library(StratiumEngine.Editor.UI STATIC
     src/EditorAssetCatalog.cpp
     src/EditorConfig.cpp
     src/EditorFontValidation.cpp
+    src/SpriteSheetMetadata.cpp
     src/EditorTheme.cpp
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
@@ -68,6 +69,12 @@ stratium_copy_mingw_runtime(StratiumEngine.Editor)
 add_custom_command(TARGET StratiumEngine.Editor POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${STRATIUM_EDITOR_ICON_PNG_PATH}"
+        "$<TARGET_FILE_DIR:StratiumEngine.Editor>"
+    VERBATIM
+)
+add_custom_command(TARGET StratiumEngine.Editor POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/resources/StratiumReadme.png"
         "$<TARGET_FILE_DIR:StratiumEngine.Editor>"
     VERBATIM
 )
@@ -257,5 +264,20 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.Obj.Tests
         COMMAND StratiumEngine.Editor.Obj.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.SpriteSheet.Tests
+        tests/SpriteSheetMetadataTests.cpp
+        src/SpriteSheetMetadata.cpp
+    )
+    target_include_directories(StratiumEngine.Editor.SpriteSheet.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_link_libraries(
+        StratiumEngine.Editor.SpriteSheet.Tests PRIVATE
+        Stratium::Graphics nlohmann_json::nlohmann_json)
+    add_test(
+        NAME StratiumEngine.Editor.SpriteSheet.Tests
+        COMMAND StratiumEngine.Editor.SpriteSheet.Tests
     )
 endif()

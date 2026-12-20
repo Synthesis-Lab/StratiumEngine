@@ -44,7 +44,8 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 3. 2D rendering and performance
 
-- Add sprite batching, sprite sheets/animation, and additional image importers as needed.
+- **Completed (first slice):** PNG Sprite Sheet `.png.sprites.json` grid metadata, frame/FPS/loop/ping-pong playback, Inspector controls, Lua play/pause/set-frame APIs, scene persistence, and UV frame selection over one GPU texture. Named regions, padding/spacing, and metadata hot reload are the next slice.
+- Add sprite batching, culling, and additional image importers as needed.
 - Measure frame interpolation, visibility/culling, and bottlenecks in high-entity-count strategy scenes.
 
 ### 4. Prepare Lua scripting for game development
@@ -79,7 +80,7 @@ The Editor-first project-hub redesign is implemented. Windows export and Linux s
 
 - The Editor starts in a project hub without loading a scene. Create/import, display-name editing, favorites, sorting, search, shallow scans of a user-selected folder, and non-destructive list removal are available.
 - The per-user project library is versioned and atomically replaced. Imports validate versioned project settings and the startup scene; scans inspect only the selected directory and immediate child directories.
-- Opening a project loads its configured startup scene and enters the existing Play/Stop-capable workspace. Window titles are `Stratium Engine` or `Stratium Engine — <project> — <scene>`, with no `Editor` suffix.
+- Opening a project loads its configured startup scene and enters the existing Play/Stop-capable workspace. Window titles are `Stratium Engine` or `<scene> - <project> - Stratium Engine`, with no `Editor` suffix.
 - Only `Stratium Dark` and `Stratium Light` are offered. UI scale and theme persist; legacy system-theme settings migrate to Dark. The Alpha UI remains English-only without a language selector.
 - Inter, JetBrains Mono, and the Lucide icon font are distributed beside the Editor with their upstream licenses. New identifiers follow `snake_case`; unrelated engine identifiers and existing APIs/formats were not mass-renamed.
 - Focused automated tests cover project-library operations/validation, preference migration, and startup/title behavior.

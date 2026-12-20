@@ -6,9 +6,12 @@
 #include "StratiumEngine/Core/RigidBody.hpp"
 #include "StratiumEngine/Core/RigidBody2D.hpp"
 #include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/ECS/DeferredCommands.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/Renderer.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
+#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 #include "StratiumEngine/Input/InputManager.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
@@ -29,6 +32,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -289,11 +293,13 @@ namespace Stratium::Scripting {
             SynchronizeInstances();
             DispatchPhysicsEvents();
             RunWorldCallbacks(delta_seconds, true);
+            FlushDeferredCommands();
         }
 
         void Update(float delta_seconds)
         {
             RunWorldCallbacks(delta_seconds, false);
+            FlushDeferredCommands();
         }
 
         bool ReloadChangedScripts()
@@ -628,6 +634,10 @@ namespace Stratium::Scripting {
                 return {
                     sol::make_object(m_lua, CreateGraphicsModule()), {}};
             }
+            if (name == "stratium.scene") {
+                return {
+                    sol::make_object(m_lua, CreateSceneModule()), {}};
+            }
             return {
                 sol::make_object(m_lua, sol::nil),
                 "Lua module is not allowlisted: " + name};
@@ -645,6 +655,151 @@ namespace Stratium::Scripting {
             module.set_function("is_alive", [this](ECS::Entity entity) {
                 return m_world->IsAlive(entity);
             });
+            return module;
+        }
+
+        sol::table CreateSceneModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function("is_2d", [this] {
+                return m_world->get_scene_type() ==
+                       World::scene_type::two_dimensional;
+            });
+            module.set_function("is_3d", [this] {
+                return m_world->get_scene_type() ==
+                       World::scene_type::three_dimensional;
+            });
+            module.set_function(
+                "add_camera",
+                [this](ECS::Entity entity, bool primary) {
+                    if (!m_world->IsAlive(entity) ||
+                        m_world->GetRegistry().Has<Graphics::camera_component>(
+                            entity)) {
+                        return false;
+                    }
+                    m_world->GetRegistry().Emplace<Graphics::camera_component>(
+                        entity, Graphics::camera_component{.primary = primary});
+                    return true;
+                });
+            module.set_function(
+                "get_camera", [this](ECS::Entity entity) -> sol::object {
+                    const auto* camera =
+                        m_world->GetRegistry().TryGet<Graphics::camera_component>(
+                            entity);
+                    if (!camera) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    auto result = m_lua.create_table();
+                    result["primary"] = camera->primary;
+                    result["orthographic_height"] =
+                        camera->orthographic_height;
+                    result["vertical_fov_radians"] =
+                        camera->vertical_fov_radians;
+                    result["near_plane"] = camera->near_plane;
+                    result["far_plane"] = camera->far_plane;
+                    return result;
+                });
+            module.set_function(
+                "set_camera",
+                [this](
+                    ECS::Entity entity, bool primary,
+                    float orthographic_height, float vertical_fov_radians,
+                    float near_plane, float far_plane) {
+                    auto* camera =
+                        m_world->GetRegistry().TryGet<Graphics::camera_component>(
+                            entity);
+                    if (!camera || !std::isfinite(orthographic_height) ||
+                        orthographic_height <= 0.0f ||
+                        !std::isfinite(vertical_fov_radians) ||
+                        vertical_fov_radians <= 0.0f ||
+                        vertical_fov_radians >=
+                            3.14159265358979323846f ||
+                        !std::isfinite(near_plane) ||
+                        !std::isfinite(far_plane) ||
+                        near_plane <= 0.0f || far_plane <= near_plane) {
+                        return false;
+                    }
+                    camera->primary = primary;
+                    camera->orthographic_height = orthographic_height;
+                    camera->vertical_fov_radians = vertical_fov_radians;
+                    camera->near_plane = near_plane;
+                    camera->far_plane = far_plane;
+                    return true;
+                });
+            module.set_function(
+                "remove_camera", [this](ECS::Entity entity) {
+                    return m_world->GetRegistry()
+                        .Remove<Graphics::camera_component>(entity);
+                });
+            module.set_function(
+                "add_light",
+                [this](
+                    ECS::Entity entity, const std::string& type,
+                    const glm::vec3& color, float intensity) {
+                    if (!m_world->IsAlive(entity) ||
+                        m_world->GetRegistry().Has<Graphics::light_component>(
+                            entity) ||
+                        (type != "directional" && type != "point") ||
+                        !IsFinite(color) || !std::isfinite(intensity) ||
+                        color.x < 0.0f || color.y < 0.0f ||
+                        color.z < 0.0f || intensity < 0.0f) {
+                        return false;
+                    }
+                    Graphics::light_component light;
+                    light.type = type == "point"
+                        ? Graphics::light_type::point
+                        : Graphics::light_type::directional;
+                    light.color = color;
+                    light.intensity = intensity;
+                    m_world->GetRegistry().Emplace<Graphics::light_component>(
+                        entity, light);
+                    return true;
+                });
+            module.set_function(
+                "get_light", [this](ECS::Entity entity) -> sol::object {
+                    const auto* light =
+                        m_world->GetRegistry().TryGet<Graphics::light_component>(
+                            entity);
+                    if (!light) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    auto result = m_lua.create_table();
+                    result["type"] =
+                        light->type == Graphics::light_type::point
+                            ? "point"
+                            : "directional";
+                    result["color"] = light->color;
+                    result["intensity"] = light->intensity;
+                    result["enabled"] = light->enabled;
+                    return result;
+                });
+            module.set_function(
+                "set_light",
+                [this](
+                    ECS::Entity entity, const std::string& type,
+                    const glm::vec3& color, float intensity, bool enabled) {
+                    auto* light =
+                        m_world->GetRegistry().TryGet<Graphics::light_component>(
+                            entity);
+                    if (!light || (type != "directional" && type != "point") ||
+                        !IsFinite(color) || !std::isfinite(intensity) ||
+                        color.x < 0.0f || color.y < 0.0f ||
+                        color.z < 0.0f || intensity < 0.0f) {
+                        return false;
+                    }
+                    light->type = type == "point"
+                        ? Graphics::light_type::point
+                        : Graphics::light_type::directional;
+                    light->color = color;
+                    light->intensity = intensity;
+                    light->enabled = enabled;
+                    return true;
+                });
+            module.set_function(
+                "remove_light", [this](ECS::Entity entity) {
+                    return m_world->GetRegistry()
+                        .Remove<Graphics::light_component>(entity);
+                });
             return module;
         }
 
@@ -1078,6 +1233,60 @@ namespace Stratium::Scripting {
         {
             auto module = m_lua.create_table();
             module.set_function(
+                "set_linear_velocity_2d",
+                [this](ECS::Entity entity, const glm::vec2& velocity) {
+                    if (!m_services.physics_2d || !m_world->IsAlive(entity) ||
+                        !std::isfinite(velocity.x) ||
+                        !std::isfinite(velocity.y)) {
+                        return false;
+                    }
+                    const auto* body =
+                        m_world->GetRegistry().TryGet<RigidBody2D>(entity);
+                    return body && body->GetHandle() &&
+                           m_services.physics_2d->SetLinearVelocity(
+                               body->GetHandle(), velocity);
+                });
+            module.set_function(
+                "set_linear_velocity_3d",
+                [this](ECS::Entity entity, const glm::vec3& velocity) {
+                    if (!m_services.physics || !m_world->IsAlive(entity) ||
+                        !IsFinite(velocity)) {
+                        return false;
+                    }
+                    const auto* body =
+                        m_world->GetRegistry().TryGet<RigidBody>(entity);
+                    return body && body->GetHandle() &&
+                           m_services.physics->SetLinearVelocity(
+                               body->GetHandle(), velocity);
+                });
+            module.set_function(
+                "apply_impulse_2d",
+                [this](ECS::Entity entity, const glm::vec2& impulse) {
+                    if (!m_services.physics_2d || !m_world->IsAlive(entity) ||
+                        !std::isfinite(impulse.x) ||
+                        !std::isfinite(impulse.y)) {
+                        return false;
+                    }
+                    const auto* body =
+                        m_world->GetRegistry().TryGet<RigidBody2D>(entity);
+                    return body && body->GetHandle() &&
+                           m_services.physics_2d->ApplyLinearImpulse(
+                               body->GetHandle(), impulse);
+                });
+            module.set_function(
+                "apply_impulse_3d",
+                [this](ECS::Entity entity, const glm::vec3& impulse) {
+                    if (!m_services.physics || !m_world->IsAlive(entity) ||
+                        !IsFinite(impulse)) {
+                        return false;
+                    }
+                    const auto* body =
+                        m_world->GetRegistry().TryGet<RigidBody>(entity);
+                    return body && body->GetHandle() &&
+                           m_services.physics->AddImpulse(
+                               body->GetHandle(), impulse);
+                });
+            module.set_function(
                 "get_body_state", [this](ECS::Entity entity) -> sol::object {
                     if (!m_world->IsAlive(entity)) {
                         return sol::make_object(m_lua, sol::nil);
@@ -1478,6 +1687,60 @@ namespace Stratium::Scripting {
                     sprite->tint = tint;
                     return true;
                 });
+            module.set_function(
+                "sprite_play", [this](ECS::Entity entity, bool loop) {
+                    auto* sheet =
+                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
+                            entity);
+                    if (!sheet) {
+                        return false;
+                    }
+                    sheet->playing = true;
+                    sheet->loop = loop;
+                    return true;
+                });
+            module.set_function(
+                "sprite_pause", [this](ECS::Entity entity) {
+                    auto* sheet =
+                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
+                            entity);
+                    if (!sheet) {
+                        return false;
+                    }
+                    sheet->playing = false;
+                    return true;
+                });
+            module.set_function(
+                "sprite_set_frame",
+                [this](ECS::Entity entity, std::uint32_t frame) {
+                    auto* sheet =
+                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
+                            entity);
+                    if (!sheet || sheet->frame_count == 0 ||
+                        frame >= sheet->frame_count) {
+                        return false;
+                    }
+                    sheet->current_frame = frame;
+                    sheet->elapsed_seconds = 0.0f;
+                    return true;
+                });
+            module.set_function(
+                "sprite_state", [this](ECS::Entity entity) -> sol::object {
+                    const auto* sheet =
+                        m_world->GetRegistry().TryGet<Graphics::SpriteSheet>(
+                            entity);
+                    if (!sheet) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    auto result = m_lua.create_table();
+                    result["frame"] = sheet->current_frame;
+                    result["frame_count"] = sheet->frame_count;
+                    result["fps"] = sheet->frames_per_second;
+                    result["playing"] = sheet->playing;
+                    result["loop"] = sheet->loop;
+                    result["ping_pong"] = sheet->ping_pong;
+                    return sol::make_object(m_lua, result);
+                });
             return module;
         }
 
@@ -1531,6 +1794,7 @@ namespace Stratium::Scripting {
             module["Physics"] = CreatePhysicsModule();
             module["Assets"] = CreateAssetsModule();
             module["Graphics"] = CreateGraphicsModule();
+            module["Scene"] = CreateSceneModule();
             return module;
         }
 
@@ -1755,7 +2019,7 @@ namespace Stratium::Scripting {
                     instance.asset_id, event, "on_collision", instance.error);
                 m_invoking_entities.erase(key);
                 if (m_pending_destroy_entities.erase(key) != 0) {
-                    DestroyEntityNow(invocation.receiver);
+                    FlushDeferredCommands();
                     continue;
                 }
                 if (!callback_succeeded) {
@@ -1778,9 +2042,32 @@ namespace Stratium::Scripting {
             }
             if (m_invoking_entities.contains(key)) {
                 m_pending_destroy_entities.insert(key);
+                m_deferred_commands.Enqueue(
+                    [this, entity](ECS::Registry&) {
+                        DestroyEntityNow(entity);
+                    });
                 return true;
             }
             return DestroyEntityNow(entity);
+        }
+
+        void FlushDeferredCommands()
+        {
+            if (!m_world || m_deferred_commands.PendingCount() == 0) {
+                return;
+            }
+            try {
+                while (m_deferred_commands.PendingCount() != 0) {
+                    const auto executed =
+                        m_deferred_commands.Flush(m_world->GetRegistry());
+                    if (executed == 0) {
+                        break;
+                    }
+                }
+            } catch (const std::exception& exception) {
+                m_last_error = "Could not flush deferred Lua entity commands: " +
+                               std::string{exception.what()};
+            }
         }
 
         bool FinishInvocation(ECS::Entity entity)
@@ -2056,7 +2343,7 @@ namespace Stratium::Scripting {
                 0.0f, "on_start", active_instance.error);
             m_invoking_entities.erase(key);
             if (m_pending_destroy_entities.erase(key) != 0) {
-                DestroyEntityNow(entity);
+                FlushDeferredCommands();
                 return;
             }
             if (!started) {
@@ -2316,7 +2603,7 @@ namespace Stratium::Scripting {
                     instance.error);
                 m_invoking_entities.erase(key);
                 if (m_pending_destroy_entities.erase(key) != 0) {
-                    DestroyEntityNow(instance.entity);
+                    FlushDeferredCommands();
                     continue;
                 }
                 if (!callback_succeeded) {
@@ -2343,6 +2630,7 @@ namespace Stratium::Scripting {
         std::unordered_set<std::uint64_t> m_destroying_entities;
         std::unordered_set<std::uint64_t> m_invoking_entities;
         std::unordered_set<std::uint64_t> m_pending_destroy_entities;
+        ECS::DeferredCommands m_deferred_commands;
         std::chrono::steady_clock::time_point m_last_reload_poll{};
         bool m_initialized = false;
         bool m_scripts_running = false;

@@ -1,6 +1,7 @@
 #include "StratiumEngine/Core/SceneSerializer.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 #include "StratiumEngine/Graphics/SceneComponents.hpp"
 #include "StratiumEngine/Core/LuaScriptComponent.hpp"
 
@@ -427,6 +428,12 @@ namespace {
             Stratium::Graphics::MeshRender2D{
                 {9, 3}, 12, true, "mesh:ui-panel", {},
                 "sprites/ui-panel.png", {0.8f, 0.9f, 1.0f, 0.75f}});
+        source_2d.GetRegistry().Emplace<Stratium::Graphics::SpriteSheet>(
+            entity_2d,
+            Stratium::Graphics::SpriteSheet{
+                "sprites/ui-panel.png.sprites.json",
+                4, 2, 7, 3, 12.0f, 0.0f,
+                true, true, true, true});
         std::string serialized_2d;
         Check(Stratium::SceneSerializer::Serialize(
                   source_2d, serialized_2d, error),
@@ -450,6 +457,26 @@ namespace {
             "GPU texture handles must not be persisted in the scene file");
         Check(!mesh_2d.mesh,
             "2D GPU mesh handles must not be persisted in the scene file");
+        const auto& sprite_sheet =
+            loaded_2d.GetRegistry().Get<Stratium::Graphics::SpriteSheet>(
+                loaded_entity_2d);
+        Check(
+            sprite_sheet.metadata_asset_id ==
+                "sprites/ui-panel.png.sprites.json" &&
+                sprite_sheet.columns == 4 && sprite_sheet.rows == 2 &&
+                sprite_sheet.frame_count == 7 &&
+                sprite_sheet.current_frame == 3 &&
+                sprite_sheet.frames_per_second == 12.0f &&
+                sprite_sheet.playing && sprite_sheet.loop &&
+                sprite_sheet.ping_pong && sprite_sheet.reverse,
+            "Sprite Sheet metadata and playback state should round-trip");
+        const auto texture_region = sprite_sheet.GetTextureRegion();
+        Check(
+            std::abs(texture_region.x - 0.75f) < 0.0001f &&
+                std::abs(texture_region.y - 0.0f) < 0.0001f &&
+                std::abs(texture_region.z - 0.25f) < 0.0001f &&
+                std::abs(texture_region.w - 0.5f) < 0.0001f,
+            "Sprite Sheet frame should map to the expected UV region");
     }
 
     void TestVersionOneSceneCompatibility()

@@ -12,6 +12,8 @@
 #include <SDL3/SDL.h>
 
 #include <charconv>
+#include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -38,9 +40,11 @@ namespace {
         std::filesystem::path rename_project;
         std::filesystem::path selected_path;
         std::optional<Stratium::Editor::Detail::project_entry> pending_project;
+        std::optional<Stratium::Editor::Detail::project_entry> loading_project;
         Stratium::Editor::Detail::EditorPreferences preferences;
         std::string status;
         std::string preference_error;
+        float rendered_ui_scale = 1.0f;
         int sort_mode = 0;
         bool picker_completed = false;
         int picker_target = 0;
@@ -100,7 +104,24 @@ namespace {
     void apply_hub_appearance(const hub_state& state)
     {
         Stratium::Editor::Detail::apply_editor_theme(
-            state.preferences.theme == "light", state.preferences.ui_scale);
+            state.preferences.theme == "light", state.rendered_ui_scale);
+    }
+
+    void update_hub_ui_scale(hub_state& state)
+    {
+        const float target = state.preferences.ui_scale;
+        const float difference = target - state.rendered_ui_scale;
+        if (std::abs(difference) <= 0.001f) {
+            if (state.rendered_ui_scale != target) {
+                state.rendered_ui_scale = target;
+                apply_hub_appearance(state);
+            }
+            return;
+        }
+        const float blend =
+            1.0f - std::exp(-12.0f * ImGui::GetIO().DeltaTime);
+        state.rendered_ui_scale += difference * blend;
+        apply_hub_appearance(state);
     }
 
     void save_hub_preferences(
@@ -144,6 +165,56 @@ namespace {
         return true;
     }
 
+    void draw_loading_screen(
+        const hub_state& state, SDL_GPUTexture* branding_texture,
+        std::uint32_t branding_width, std::uint32_t branding_height)
+    {
+        const auto* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        ImGui::Begin(
+            "Loading Project", nullptr,
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                ImGuiWindowFlags_NoSavedSettings |
+                ImGuiWindowFlags_NoBringToFrontOnFocus);
+        const float scale = state.rendered_ui_scale;
+        const float logo_width = std::min(
+            520.0f * scale, viewport->WorkSize.x * 0.42f);
+        const float logo_height =
+            branding_width != 0
+                ? logo_width * static_cast<float>(branding_height) /
+                      static_cast<float>(branding_width)
+                : 0.0f;
+        const ImVec2 center{
+            viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+            viewport->WorkPos.y + viewport->WorkSize.y * 0.5f};
+        if (branding_texture && logo_height > 0.0f) {
+            ImGui::SetCursorScreenPos({
+                center.x - logo_width * 0.5f,
+                center.y - logo_height - 24.0f * scale});
+            ImGui::Image(
+                static_cast<ImTextureID>(
+                    reinterpret_cast<intptr_t>(branding_texture)),
+                {logo_width, logo_height});
+        }
+        const char* title = state.loading_project
+            ? state.loading_project->display_name.c_str()
+            : "project";
+        const std::string loading_text =
+            "Loading " + std::string{title} + "...";
+        const float text_width =
+            ImGui::CalcTextSize(loading_text.c_str()).x;
+        ImGui::SetCursorScreenPos({
+            center.x - text_width * 0.5f, center.y + 12.0f * scale});
+        ImGui::TextUnformatted(loading_text.c_str());
+        const float progress_width = std::min(
+            420.0f * scale, viewport->WorkSize.x * 0.35f);
+        ImGui::SetCursorScreenPos({
+            center.x - progress_width * 0.5f, center.y + 44.0f * scale});
+        ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), {progress_width, 0});
+        ImGui::End();
+    }
+
     void request_project_open(
         hub_state& state,
         const Stratium::Editor::Detail::project_entry& project)
@@ -157,10 +228,12 @@ namespace {
         const std::filesystem::path& preferences_directory,
         std::unique_ptr<Stratium::Editor::Editor>& editor,
         Stratium::Editor::Detail::startup_view& active_view,
-        ImFont* mono_editor_font)
+        ImFont* mono_editor_font, SDL_GPUTexture* branding_texture,
+        std::uint32_t branding_width, std::uint32_t branding_height)
     {
         const auto* viewport = ImGui::GetMainViewport();
-        const float scale = state.preferences.ui_scale;
+        update_hub_ui_scale(state);
+        const float scale = state.rendered_ui_scale;
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
         ImGui::Begin(
@@ -168,15 +241,28 @@ namespace {
             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                 ImGuiWindowFlags_NoSavedSettings |
                 ImGuiWindowFlags_NoBringToFrontOnFocus);
-        ImGui::SetCursorPos({34.0f * scale, 24.0f * scale});
-        ImGui::TextUnformatted("STRATIUM");
-        ImGui::SameLine();
-        ImGui::TextDisabled("ENGINE");
-        ImGui::SetCursorPos({34.0f * scale, 57.0f * scale});
+        constexpr float HorizontalPadding = 34.0f;
+        ImGui::SetCursorPos({HorizontalPadding * scale, 24.0f * scale});
+        if (branding_texture && branding_width != 0 &&
+            branding_height != 0) {
+            const float width = 190.0f * scale;
+            const float height = width * static_cast<float>(branding_height) /
+                static_cast<float>(branding_width);
+            ImGui::Image(
+                static_cast<ImTextureID>(
+                    reinterpret_cast<intptr_t>(branding_texture)),
+                {width, height});
+        } else {
+            ImGui::TextUnformatted("STRATIUM ENGINE");
+        }
+        float header_height = 82.0f * scale;
+        ImGui::SetCursorPos({HorizontalPadding * scale, header_height});
         ImGui::TextUnformatted("Your projects");
-        ImGui::SetCursorPos({34.0f * scale, 81.0f * scale});
+        header_height += 24.0f * scale;
+        ImGui::SetCursorPos({HorizontalPadding * scale, header_height});
         ImGui::TextDisabled("Create something new or continue where you left off.");
-        ImGui::SetCursorPos({34.0f * scale, 120.0f * scale});
+        header_height += 32.0f * scale;
+        ImGui::SetCursorPos({HorizontalPadding * scale, header_height});
         const float available_width = ImGui::GetContentRegionAvail().x;
         const bool stacked_layout = available_width < 820.0f * scale;
         const float actions_width =
@@ -580,6 +666,7 @@ int main(int argc, char** argv)
             "Could not load preferences; using defaults: " + preference_error;
         hub_state.preferences = {};
     }
+    hub_state.rendered_ui_scale = hub_state.preferences.ui_scale;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -614,7 +701,7 @@ int main(int argc, char** argv)
     }
     io.FontDefault = interface_font;
     apply_hub_appearance(hub_state);
-    const auto layout_path = preferences_directory / "layout-v2.ini";
+    const auto layout_path = preferences_directory / "layout-v4.ini";
     const std::string layout_path_string = layout_path.string();
     io.IniFilename = layout_path_string.c_str();
     if (!ImGui_ImplSDL3_InitForSDLGPU(engine.GetRenderer().GetNativeWindow())) {
@@ -630,6 +717,36 @@ int main(int argc, char** argv)
     if (!ImGui_ImplSDLGPU3_Init(&renderer_info)) {
         std::cerr << "Could not initialize Dear ImGui SDL_GPU backend.\n";
         ShutdownImGui(false, true);
+        engine.Shutdown();
+        return 1;
+    }
+
+    const std::filesystem::path branding_path =
+        std::filesystem::path{base_path} / "StratiumReadme.png";
+    size_t branding_file_size = 0;
+    void* branding_file_data =
+        SDL_LoadFile(branding_path.string().c_str(), &branding_file_size);
+    if (!branding_file_data || branding_file_size == 0) {
+        std::cerr << "Could not load editor branding image '"
+                  << branding_path.string() << "': " << SDL_GetError() << '\n';
+        SDL_free(branding_file_data);
+        ShutdownImGui(true, true);
+        engine.Shutdown();
+        return 1;
+    }
+    const auto branding_texture =
+        engine.GetRenderer().CreateTextureFromPNG(
+            {static_cast<const std::byte*>(branding_file_data),
+             branding_file_size});
+    SDL_free(branding_file_data);
+    std::uint32_t branding_width = 0;
+    std::uint32_t branding_height = 0;
+    if (!branding_texture ||
+        !engine.GetRenderer().GetTextureDimensions(
+            branding_texture, branding_width, branding_height)) {
+        std::cerr << "Could not upload editor branding image: "
+                  << engine.GetRenderer().GetLastError() << '\n';
+        ShutdownImGui(true, true);
         engine.Shutdown();
         return 1;
     }
@@ -685,7 +802,7 @@ int main(int argc, char** argv)
             running = false;
             break;
         }
-        if (active_view ==
+        if (!hub_state.loading_project && active_view ==
                 Stratium::Editor::Detail::startup_view::workspace &&
             editor) {
             editor->ProcessPendingResources();
@@ -694,9 +811,20 @@ int main(int argc, char** argv)
         ImGui_ImplSDLGPU3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
-        if (active_view ==
+        if (hub_state.loading_project) {
+            SDL_SetWindowTitle(
+                engine.GetRenderer().GetNativeWindow(),
+                "Loading - Stratium Engine");
+            draw_loading_screen(
+                hub_state,
+                engine.GetRenderer().GetNativeTexture(branding_texture),
+                branding_width, branding_height);
+        } else if (active_view ==
                 Stratium::Editor::Detail::startup_view::workspace &&
             editor) {
+            editor->SetBrandingTexture(
+                engine.GetRenderer().GetNativeTexture(branding_texture),
+                branding_width, branding_height);
             editor->Draw();
             const auto title =
                 Stratium::Editor::Detail::project_window_title(
@@ -710,15 +838,21 @@ int main(int argc, char** argv)
                 project_library, hub_state,
                 engine.GetRenderer().GetNativeWindow(), engine,
                 preferences_directory, editor, active_view,
-                mono_editor_font);
+                mono_editor_font,
+                engine.GetRenderer().GetNativeTexture(branding_texture),
+                branding_width, branding_height);
         }
         ImGui::Render();
-        if (hub_state.pending_project) {
-            const auto project = std::move(*hub_state.pending_project);
-            hub_state.pending_project.reset();
+        if (hub_state.loading_project) {
+            const auto project = std::move(*hub_state.loading_project);
+            hub_state.loading_project.reset();
             open_project(
                 project, project_library, engine, preferences_directory,
                 editor, hub_state, active_view, mono_editor_font);
+        } else if (hub_state.pending_project) {
+            const auto project = std::move(*hub_state.pending_project);
+            hub_state.pending_project.reset();
+            hub_state.loading_project = project;
         }
         ImDrawData* draw_data = ImGui::GetDrawData();
         const auto scene_viewport = editor
@@ -765,6 +899,9 @@ int main(int argc, char** argv)
 
     if (editor) {
         editor->Shutdown();
+    }
+    if (branding_texture) {
+        engine.GetRenderer().DestroyTexture(branding_texture);
     }
     ShutdownImGui(true, true);
     engine.Shutdown();

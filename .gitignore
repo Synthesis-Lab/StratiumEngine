@@ -101,6 +101,9 @@ __pycache__/
 !/.github/
 /.github/*
 !/.github/copilot-instructions.md
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/windows.yml
 !/.copilot/
 /.copilot/*
 !/.copilot/README.md

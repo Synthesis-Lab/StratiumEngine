@@ -43,6 +43,11 @@ namespace Stratium::Graphics {
         glm::mat4 model_view_projection{1.0f};
         glm::mat4 model{1.0f};
         glm::vec3 camera_position{0.0f, 0.0f, 3.0f};
+        glm::vec3 light_direction{-0.45f, 0.75f, 0.48f};
+        glm::vec3 light_position{0.0f};
+        glm::vec3 light_color{1.0f};
+        float light_intensity = 2.4f;
+        std::uint32_t light_type = 0;
         bool alpha_blended = false;
     };
 
@@ -130,6 +135,10 @@ namespace Stratium::Graphics {
         bool IsMeshValid(MeshHandle mesh) const noexcept;
         bool GetMeshBounds(MeshHandle mesh, MeshBounds& bounds) const noexcept;
         bool IsTextureValid(TextureHandle texture) const noexcept;
+        SDL_GPUTexture* GetNativeTexture(TextureHandle texture) const noexcept;
+        bool GetTextureDimensions(
+            TextureHandle texture,
+            std::uint32_t& width, std::uint32_t& height) const noexcept;
         bool DrawMesh(MeshHandle mesh, const glm::mat4& model_view_projection);
         bool DrawMesh(
             MeshHandle mesh, TextureHandle texture,
@@ -146,6 +155,10 @@ namespace Stratium::Graphics {
         bool DrawMesh2D(MeshHandle mesh, const glm::mat4& projection);
         bool DrawMesh2D(
             MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,
+            const glm::mat4& projection);
+        bool DrawMesh2D(
+            MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,
+            const glm::vec4& texture_region,
             const glm::mat4& projection);
         bool EndFrame();
         void Shutdown();

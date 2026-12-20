@@ -24,17 +24,38 @@ Scene editing and Game preview are separate panels. Play runs the runtime world;
 
 ## File System actions
 
-The File System panel provides **New > File**, **New > Folder**, and **New > Lua Script**, plus **Edit > Cut/Copy/Paste/Rename/Delete**. Cut, copy, and paste work for files and directories; pasting into an occupied name creates a numbered copy. Delete asks for confirmation and removes a folder's contents. Keyboard shortcuts are `Ctrl+Shift+N` (new file), `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `F2`, and `Delete`. Double-click folders to navigate; double-click a `.stratium` scene to load it. Other files are selected for inspection without opening an external editor.
+The File System panel provides **New > File**, **New > Folder**, and **New > Rigidbody Script**, plus **Edit > Cut/Copy/Paste/Rename/Delete**. The Rigidbody template creates an input-driven 2D/3D controller and expects a Physics body on the same entity. Cut, copy, and paste work for files and directories; pasting into an occupied name creates a numbered copy. Delete asks for confirmation and removes a folder's contents. Keyboard shortcuts are `Ctrl+Shift+N` (new file), `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `F2`, and `Delete`. Double-click folders to navigate; double-click a `.stratium` scene to load it. Other files are selected for inspection without opening an external editor.
 
 The File System API rejects paths outside the project. Symbolic links are not listed, and directory copy rejects symbolic links rather than following them.
+
+## PNG Sprite Sheets
+
+Place a sidecar next to the PNG named `<image>.sprites.json`, for example `sprites/player.png.sprites.json`:
+
+```json
+{
+  "format": "stratium.sprite_sheet",
+  "version": 1,
+  "columns": 6,
+  "rows": 2,
+  "frame_count": 10,
+  "start_frame": 0,
+  "frames_per_second": 12,
+  "autoplay": true,
+  "loop": true,
+  "ping_pong": false
+}
+```
+
+Creating a sprite from that PNG imports the sidecar. The Inspector exposes frame, FPS, Playing, Loop, and Ping-pong controls. Playback reuses the original GPU texture and selects frame UVs in the 2D shader. Metadata and playback state are saved by scene serializer version 7.
 
 ## Scenes and components
 
 - 2D scenes use the orthographic Scene view and 2D renderables; 3D scenes use the perspective Scene view and 3D renderables.
 - New scene templates create a primary camera. The Game panel uses that camera's Transform and projection settings instead of the editor orbit camera.
-- Camera settings and Light component data are saved with the scene. Light entities/components are currently editable scene data; the renderer does not yet evaluate them as per-scene lighting sources.
+- Camera settings and Light component data are saved with the scene. Directional and Point Light values affect 3D rendering in the Game and Scene views.
 - Asset IDs are project-relative, and GPU handles are recreated when a scene is opened.
-- Scene files use JSON schema v1 and internal serializer version 6. Legacy versions 1–5 remain readable. Scene type, camera, and light data are persisted in version 6.
+- Scene files use JSON schema v1 and internal serializer version 7. Legacy versions 1–6 remain readable. Sprite Sheet metadata/playback state is persisted in version 7.
 
 ## Preferences
 

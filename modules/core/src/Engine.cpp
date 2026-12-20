@@ -1,6 +1,8 @@
 #include "StratiumEngine/Core/Engine.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
+#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -10,6 +12,35 @@
 #include <vector>
 
 namespace Stratium {
+    namespace {
+
+        void ApplySceneLight(
+            World& world, Graphics::MeshDraw3DParameters& parameters)
+        {
+            bool light_found = false;
+            world.GetRegistry().Each<Transform, Graphics::light_component>(
+                [&parameters, &light_found](
+                    ECS::Entity, Transform& transform,
+                    Graphics::light_component& light) {
+                    if (light_found || !light.enabled) {
+                        return;
+                    }
+                    const auto& world_matrix = transform.GetWorldMatrix();
+                    parameters.light_type =
+                        light.type == Graphics::light_type::point
+                            ? 1u
+                            : 0u;
+                    parameters.light_position = glm::vec3{world_matrix[3]};
+                    parameters.light_direction = -glm::normalize(glm::vec3{
+                        world_matrix *
+                        glm::vec4{0.0f, 0.0f, -1.0f, 0.0f}});
+                    parameters.light_color = light.color;
+                    parameters.light_intensity = light.intensity;
+                    light_found = true;
+                });
+        }
+
+    } // namespace
 
     bool Engine::Initialize(
         const Graphics::RendererConfig& renderer_config,
@@ -139,6 +170,11 @@ namespace Stratium {
         if (callbacks.update) {
             callbacks.update(m_world, current_timing.frame_delta_seconds);
         }
+        m_world.GetRegistry().Each<Graphics::SpriteSheet>(
+            [delta = current_timing.frame_delta_seconds](
+                ECS::Entity, Graphics::SpriteSheet& sheet) {
+                sheet.Advance(delta);
+            });
         if (!m_world.UpdateTransforms()) {
             m_last_error = "World transform hierarchy could not be updated.";
             return false;
@@ -210,8 +246,10 @@ namespace Stratium {
             [](const DrawItem& left, const DrawItem& right) {
                 return left.alpha_blended < right.alpha_blended;
             });
+        Graphics::MeshDraw3DParameters scene_parameters;
+        ApplySceneLight(m_world, scene_parameters);
         for (const auto& item : draw_items) {
-            Graphics::MeshDraw3DParameters parameters;
+            auto parameters = scene_parameters;
             parameters.model = item.model;
             parameters.model_view_projection = item.model;
             parameters.alpha_blended = item.alpha_blended;
@@ -312,8 +350,10 @@ namespace Stratium {
                 return left.alpha_blended &&
                        left.clip_depth > right.clip_depth;
             });
+        Graphics::MeshDraw3DParameters scene_parameters;
+        ApplySceneLight(m_world, scene_parameters);
         for (const auto& item : draw_items) {
-            Graphics::MeshDraw3DParameters parameters;
+            auto parameters = scene_parameters;
             parameters.model_view_projection =
                 item.model_view_projection;
             parameters.model = item.model;
@@ -367,16 +407,23 @@ namespace Stratium {
             Graphics::MeshHandle mesh;
             Graphics::TextureHandle texture;
             glm::vec4 tint;
+            glm::vec4 texture_region;
         };
         std::vector<DrawItem> draw_items;
         m_world.GetRegistry().Each<Transform, Graphics::MeshRender2D>(
-            [&draw_items](ECS::Entity entity,
+            [this, &draw_items](ECS::Entity entity,
                           Transform&,
                           Graphics::MeshRender2D& renderable) {
                 if (renderable.visible) {
+                    const auto* sprite_sheet =
+                        m_world.GetRegistry()
+                            .TryGet<Graphics::SpriteSheet>(entity);
                     draw_items.push_back({
                         entity, renderable.layer, renderable.mesh,
-                        renderable.texture, renderable.tint});
+                        renderable.texture, renderable.tint,
+                        sprite_sheet
+                            ? sprite_sheet->GetTextureRegion()
+                            : glm::vec4{0.0f, 0.0f, 1.0f, 1.0f}});
                 }
             });
         std::stable_sort(
@@ -392,6 +439,7 @@ namespace Stratium {
                 (item.texture
                     ? m_renderer.DrawMesh2D(
                           item.mesh, item.texture, item.tint,
+                          item.texture_region,
                           view_projection * transform->GetWorldMatrix())
                     : m_renderer.DrawMesh2D(
                           item.mesh,

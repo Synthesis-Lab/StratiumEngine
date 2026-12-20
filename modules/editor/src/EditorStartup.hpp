@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -21,8 +22,13 @@ namespace Stratium::Editor::Detail {
         if (project_name.empty()) {
             return "Stratium Engine";
         }
-        return "Stratium Engine — " + std::string{project_name} + " — " +
-               std::string{scene_path};
+        const std::filesystem::path scene{scene_path};
+        const auto scene_name = scene.stem().string();
+        if (scene_name.empty()) {
+            return std::string{project_name} + " - Stratium Engine";
+        }
+        return scene_name + " - " + std::string{project_name} +
+               " - Stratium Engine";
     }
 
 } // namespace Stratium::Editor::Detail

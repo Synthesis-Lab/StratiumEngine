@@ -6,6 +6,8 @@
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
+#include "StratiumEngine/Graphics/SceneComponents.hpp"
+#include "StratiumEngine/Graphics/SpriteSheet.hpp"
 #include "../src/LuaHeapAllocator.hpp"
 
 #include <cstdlib>
@@ -159,6 +161,28 @@ namespace {
                         Stratium.Graphics.create_sprite(
                             self, "assets/sprites/player.png", 0)
                     assert(not loaded and asset_error == "AssetManager is unavailable.")
+                    assert(Stratium.Graphics.sprite_set_frame(self, 2))
+                    assert(Stratium.Graphics.sprite_state(self).frame == 2)
+                    assert(Stratium.Graphics.sprite_play(self, true))
+                    assert(Stratium.Graphics.sprite_pause(self))
+
+                    local camera = Stratium.Entity.create("Lua Camera")
+                    assert(Stratium.Scene.add_camera(camera, true))
+                    assert(Stratium.Scene.set_camera(
+                        camera, true, 360, 1.2, 0.1, 500))
+                    local camera_settings = Stratium.Scene.get_camera(camera)
+                    assert(camera_settings.primary)
+                    assert(camera_settings.orthographic_height == 360)
+                    local light = Stratium.Entity.create("Lua Light")
+                    assert(Stratium.Scene.add_light(
+                        light, "point",
+                        Stratium.Math.vec3(0.5, 0.75, 1), 3))
+                    assert(Stratium.Scene.set_light(
+                        light, "directional",
+                        Stratium.Math.vec3(1, 0.5, 0.25), 2, true))
+                    local light_settings = Stratium.Scene.get_light(light)
+                    assert(light_settings.type == "directional")
+                    assert(light_settings.intensity == 2)
                 end
             )";
             Check(static_cast<bool>(file),
@@ -168,6 +192,12 @@ namespace {
         Stratium::World world;
         const auto sprite = world.CreateEntity("Sprite");
         world.GetRegistry().Emplace<Stratium::Graphics::MeshRender2D>(sprite);
+        world.GetRegistry().Emplace<Stratium::Graphics::SpriteSheet>(
+            sprite,
+            Stratium::Graphics::SpriteSheet{
+                "assets/sprites/player.png.sprites.json",
+                4, 1, 4, 0, 12.0f, 0.0f,
+                false, true, false, false});
         world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
             sprite, Stratium::LuaScriptComponent{
                         "assets/scripts/gameplay.lua", true});
@@ -203,6 +233,36 @@ namespace {
                   renderable->tint.z == 0.75f &&
                   renderable->tint.w == 1.0f,
             "Lua graphics bindings should update the existing sprite component");
+        const auto* sprite_sheet =
+            world.GetRegistry().TryGet<Stratium::Graphics::SpriteSheet>(
+                sprite);
+        Check(
+            sprite_sheet && sprite_sheet->current_frame == 2 &&
+                !sprite_sheet->playing && sprite_sheet->loop,
+            "Lua Sprite Sheet controls should update animation state");
+        bool found_camera = false;
+        bool found_light = false;
+        for (const auto entity : world.GetRegistry().GetAliveEntities()) {
+            if (world.GetEntityName(entity) == "Lua Camera") {
+                const auto* camera =
+                    world.GetRegistry().TryGet<
+                        Stratium::Graphics::camera_component>(
+                        entity);
+                found_camera = camera && camera->primary &&
+                    camera->orthographic_height == 360.0f;
+            } else if (world.GetEntityName(entity) == "Lua Light") {
+                const auto* light =
+                    world.GetRegistry().TryGet<
+                        Stratium::Graphics::light_component>(
+                        entity);
+                found_light = light &&
+                    light->type ==
+                        Stratium::Graphics::light_type::directional &&
+                    light->intensity == 2.0f;
+            }
+        }
+        Check(found_camera && found_light,
+            "Lua Scene bindings should create and update Camera/Light components");
         scripting.Shutdown();
         std::error_code cleanup_error;
         std::filesystem::remove_all(temporary_directory, cleanup_error);
@@ -996,6 +1056,13 @@ namespace {
             local static_2d = Stratium.ECS.find_by_name("Static 2D")
             local static_state = Stratium.Physics.get_body_state(static_2d)
             assert(static_state.dimension == "2d")
+            local dynamic_2d = Stratium.ECS.find_by_name("Dynamic 2D")
+            assert(Stratium.Physics.set_linear_velocity_2d(
+                dynamic_2d, Stratium.Math.vec2(1, 0)))
+            assert(Stratium.Physics.apply_impulse_2d(
+                dynamic_2d, Stratium.Math.vec2(0, 1)))
+            assert(Stratium.Physics.set_linear_velocity_2d(
+                dynamic_2d, Stratium.Math.vec2(0, 0)))
             local hit_2d, hit_2d_error = Stratium.Physics.raycast_2d(
                 Stratium.Math.vec2(-3, 0), Stratium.Math.vec2(1, 0), 10)
             assert(hit_2d ~= nil, hit_2d_error)
@@ -1005,6 +1072,13 @@ namespace {
             local static_3d_state =
                 Stratium.Physics.get_body_state(static_3d)
             assert(static_3d_state.dimension == "3d")
+            local dynamic_3d = Stratium.ECS.find_by_name("Dynamic 3D")
+            assert(Stratium.Physics.set_linear_velocity_3d(
+                dynamic_3d, Stratium.Math.vec3(1, 0, 0)))
+            assert(Stratium.Physics.apply_impulse_3d(
+                dynamic_3d, Stratium.Math.vec3(0, 1, 0)))
+            assert(Stratium.Physics.set_linear_velocity_3d(
+                dynamic_3d, Stratium.Math.vec3(0, 0, 0)))
             local hit_3d, hit_3d_error = Stratium.Physics.raycast_3d(
                 Stratium.Math.vec3(3, 0, 0),
                 Stratium.Math.vec3(1, 0, 0), 5)

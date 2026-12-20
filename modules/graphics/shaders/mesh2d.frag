@@ -9,9 +9,12 @@ layout(set = 2, binding = 0) uniform sampler2D sprite_texture;
 layout(set = 3, binding = 0) uniform SpriteUniforms
 {
     vec4 tint;
+    vec4 texture_region;
 } sprite;
 
 void main()
 {
-    out_color = texture(sprite_texture, vertex_uv) * vertex_color * sprite.tint;
+    vec2 uv = sprite.texture_region.xy +
+        vertex_uv * sprite.texture_region.zw;
+    out_color = texture(sprite_texture, uv) * vertex_color * sprite.tint;
 }

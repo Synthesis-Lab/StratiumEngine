@@ -178,7 +178,7 @@ Proje CMake modüllerine ayrıldı. Önceki sürümden kalan Core tekrarları ve
 
 - Editor açılışı proje merkezine taşındı; sahne yalnızca proje açılınca yüklenir. Proje oluşturma, doğrulanmış import, görünen ad düzenleme, favori, sıralama, arama, seçilmiş klasörde yüzeysel tarama ve dosyaları silmeden listeden kaldırma eklendi.
 - Kullanıcı dizinindeki proje kütüphanesi sürümlü JSON ve atomik yazım kullanır. Import proje TOML'ını ve proje kökü içindeki startup sahnesini doğrular; tarama recursive değildir.
-- Çalışma alanının varsayılan dock düzeni yenilendi; başlık proje yokken `Stratium Engine`, açık projede `Stratium Engine — <proje> — <sahne>` biçimindedir.
+- Çalışma alanının varsayılan dock düzeni yenilendi; başlık proje yokken `Stratium Engine`, açık projede `<sahne> - <proje> - Stratium Engine` biçimindedir.
 - Cihaz teması kaldırıldı; yalnızca `Stratium Dark`/`Stratium Light`, kalıcı UI ölçeği ve eski sistem teması tercihini Dark'a taşıyan editor.toml v1→v2 migration'ı vardır. Inter, JetBrains Mono ve Lucide fontları resmi upstream dağıtım/lisanslarıyla executable yanına kopyalanır.
 - Yeni identifier'lar `snake_case` kullanır. İlgisiz engine kodu topluca yeniden adlandırılmadı; mevcut scene/project formatları ve API'ler korunur. Proje, tercih migration'ı ve başlık/açılış davranışı için odaklı testler eklendi.
 - Sonraki öncelikler Windows oyun export'u, Linux Engine/Editor desteği ve Linux export'udur. Bu çalışmada bu platform/export işlerine başlanmadı. macOS Beta sürümü için planlanır.
@@ -382,7 +382,7 @@ The project was split into CMake modules. Legacy Core duplication and unnecessar
 
 - The Editor now opens to a project hub without loading a scene. Creation, validated import, display-name editing, favorites, sorting, search, shallow scanning of a selected folder, and removal from the list without deleting files are implemented.
 - The per-user project library uses versioned JSON and atomic writes. Import validates project TOML and a startup scene contained within the project; scanning is non-recursive.
-- The default workspace dock layout is refreshed. The window title is exactly `Stratium Engine` without a project and `Stratium Engine — <project> — <scene>` with one.
+- The default workspace dock layout is refreshed. The window title is exactly `Stratium Engine` without a project and `<scene> - <project> - Stratium Engine` with one.
 - Device theme behavior was removed. Only `Stratium Dark`/`Stratium Light`, persistent UI scale, and editor.toml v1-to-v2 migration from system theme to Dark remain. Inter, JetBrains Mono, and Lucide fonts are deployed beside the executable with upstream licenses.
 - New identifiers use `snake_case`; unrelated engine code was not mass-renamed and existing scene/project formats and APIs remain compatible. Focused project, preference-migration, and startup/title tests were added.
 - Next priorities are Windows game export, Linux Engine/Editor support, and Linux export. None of those platform/export tasks were started in this increment. macOS remains a Beta goal.

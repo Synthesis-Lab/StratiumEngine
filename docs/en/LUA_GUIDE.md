@@ -44,6 +44,11 @@ For hot-reload state migration, `on_save(self)` may return a Lua table and the r
 - `stratium.physics`: body-state and 2D/3D raycast queries, plus collision begin/end events. Lua cannot create or modify Physics bodies.
 - `stratium.assets.read_text(asset_id)`: reads `.json`, `.toml`, `.txt`, or `.csv` under `assets/`, up to 1 MiB.
 - `stratium.graphics`: create a 2D quad or sprite, and control visibility, 2D draw layer, and sprite tint on existing render components. Sprite assets must be PNG, JPEG, or supported KTX2 files under `assets/`. `create_quad` and `create_sprite` return `(success, error)`; sprite creation requires an initialized Renderer and AssetManager. The Editor API and low-level GPU handles are not exposed.
+- `stratium.scene`: query 2D/3D mode and add, inspect, update, and remove Camera and Light components. Camera projection and Light type/color/intensity/enabled values feed the Game renderer. Invalid numeric values return `false`.
+- `stratium.physics` also exposes `set_linear_velocity_2d/3d` and `apply_impulse_2d/3d` for the attached Rigidbody. Invalid entities, inactive services, and non-finite values return `false`.
+- `stratium.graphics` Sprite Sheet controls are `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)`, and `sprite_state(entity)`. They operate on the validated Sprite Sheet component attached by the Editor.
+
+Opening a project in the Editor creates or refreshes `.luarc.json`, VS Code extension recommendations, and `.stratium/lua/stratium.meta.lua` API declarations. Double-clicking a `.lua` file or using **Open in Visual Studio Code** in its context menu opens the project workspace and selected file in VS Code. Existing `.luarc.json` settings are retained; malformed configuration is reported in Editor Output.
 
 Example: spawn an untextured quad when Space is pressed and move the entity with the keyboard:
 

@@ -12,6 +12,12 @@ layout(location = 8) flat in vec3 vertex_camera_position;
 layout(location = 0) out vec4 out_color;
 
 layout(set = 2, binding = 0) uniform sampler2D base_color_texture;
+layout(set = 3, binding = 0) uniform LightUniforms
+{
+    vec4 direction_and_type;
+    vec4 position;
+    vec4 color_and_intensity;
+} light;
 
 const float PI = 3.14159265359;
 
@@ -53,7 +59,19 @@ void main()
     vec3 normal = normalize(vertex_normal);
     vec3 view_direction =
         normalize(vertex_camera_position - vertex_world_position);
-    vec3 light_direction = normalize(vec3(-0.45, 0.75, 0.48));
+    vec3 light_direction;
+    float light_attenuation = 1.0;
+    if (light.direction_and_type.w < 0.5) {
+        light_direction = normalize(light.direction_and_type.xyz);
+    } else {
+        vec3 to_light = light.position.xyz - vertex_world_position;
+        float distance_squared = max(dot(to_light, to_light), 0.0001);
+        light_direction = to_light / sqrt(distance_squared);
+        float distance_from_light = sqrt(distance_squared);
+        light_attenuation =
+            1.0 / (1.0 + 0.09 * distance_from_light +
+                   0.032 * distance_squared);
+    }
     vec3 halfway_direction = normalize(view_direction + light_direction);
     float metallic = clamp(vertex_metallic, 0.0, 1.0);
     float roughness = clamp(vertex_roughness, 0.04, 1.0);
@@ -69,10 +87,14 @@ void main()
         GeometrySchlickGGX(max(normal_light, 0.001), roughness);
     vec3 specular = distribution * geometry * fresnel /
         max(4.0 * normal_view * max(normal_light, 0.001), 0.001);
+    specular *= 0.45;
 
     vec3 diffuse_weight = (1.0 - fresnel) * (1.0 - metallic);
-    vec3 ambient = 0.025 * base_color.rgb * (1.0 - metallic);
-    vec3 direct_light = vec3(2.4) *
+    vec3 ambient = 0.18 * base_color.rgb * (1.0 - metallic);
+    vec3 direct_light = light.color_and_intensity.rgb *
+        light.color_and_intensity.a * PI * light_attenuation *
         (diffuse_weight * base_color.rgb / PI + specular) * normal_light;
-    out_color = vec4(ambient + direct_light, base_color.a);
+    vec3 shaded = ambient + direct_light;
+    vec3 tone_mapped = 1.0 - exp(-shaded);
+    out_color = vec4(tone_mapped, base_color.a);
 }

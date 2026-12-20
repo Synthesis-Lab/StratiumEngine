@@ -7,7 +7,7 @@ Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uyg
 - Editor sahne açmadan proje merkezinde başlar. Kütüphane; proje oluşturma/içe aktarma, ad düzenleme, arama, sıralama, favori, yakın zamanda açılanlar ve kullanıcının seçtiği dizinlerin sınırlı taramasını destekler.
 - Kütüphaneden proje kaldırmak proje dosyalarını silmez. Import, `.stratium/project.toml` ve başlangıç sahnesi yollarını doğrular; eski `project.ini` okunabilir.
 - Yeni proje `scenes/main.stratium` içinde Camera/Light/Quad bileşenleri olan bir 2D sahneyle başlar. **File > New Scene** üzerinden yeni 2D ya da 3D sahne oluşturulur: 2D Camera/Light/Quad, 3D Camera/Light/Cube.
-- Pencere başlığı proje yokken `Stratium Engine`, proje açıkken `Stratium Engine — <proje> — <sahne>` biçimindedir.
+- Pencere başlığı proje yokken `Stratium Engine`, proje açıkken `<sahne> - <proje> - Stratium Engine` biçimindedir.
 - Scene düzenleme ve Game runtime görünümü ayrı panellerdir. Game, Play sırasında sahnedeki birincil Camera'nın Transform ve projection değerlerini kullanır; editörün Scene orbit kamerasını kullanmaz.
 - Ayrı paneller: Hierarchy, Inspector, File System, Asset Inspector, Audio, Debugger, Scene ve Game. File System yalnızca proje kökü içindeki dosyalara erişir.
 - View menüsünde Stratium Dark/Light, UI Scale, Editor Font ve Scene MSAA ayarları bulunur. Scale değişimi temel ImGui stilini sıfırlayıp ölçeği bir kez uygular; tekrarlı ölçekleme `WindowBorderHoverPadding` değerini sıfırlamaz.

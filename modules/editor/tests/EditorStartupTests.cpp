@@ -18,8 +18,12 @@ int main()
         return EXIT_FAILURE;
     }
     if (project_window_title("Demo", "scenes/main.stratium") !=
-        "Stratium Engine — Demo — scenes/main.stratium") {
+        "main - Demo - Stratium Engine") {
         std::cerr << "Project window title is incorrect.\n";
+        return EXIT_FAILURE;
+    }
+    if (project_window_title("Demo", {}) != "Demo - Stratium Engine") {
+        std::cerr << "Project-only window title is incorrect.\n";
         return EXIT_FAILURE;
     }
     std::cout << "Editor startup and title tests passed.\n";

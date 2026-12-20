@@ -41,6 +41,21 @@ namespace Stratium::Graphics {
 
         static_assert(sizeof(SceneUniforms) == 208);
 
+        struct LightUniforms {
+            glm::vec4 direction_and_type{0.0f, 1.0f, 0.0f, 0.0f};
+            glm::vec4 position{0.0f};
+            glm::vec4 color_and_intensity{1.0f, 1.0f, 1.0f, 1.0f};
+        };
+
+        static_assert(sizeof(LightUniforms) == 48);
+
+        struct SpriteUniforms {
+            glm::vec4 tint{1.0f};
+            glm::vec4 texture_region{0.0f, 0.0f, 1.0f, 1.0f};
+        };
+
+        static_assert(sizeof(SpriteUniforms) == 32);
+
         bool IsValidSampleCount(SDL_GPUSampleCount sample_count) noexcept
         {
             switch (sample_count) {
@@ -168,6 +183,7 @@ namespace Stratium::Graphics {
             fragment_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
             fragment_shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
             fragment_shader_info.num_samplers = 1;
+            fragment_shader_info.num_uniform_buffers = 1;
 
             SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device, &fragment_shader_info);
             if (!fragment_shader) {
@@ -1380,6 +1396,28 @@ namespace Stratium::Graphics {
                m_impl->textures[texture.index].generation == texture.generation;
     }
 
+    SDL_GPUTexture* Renderer::GetNativeTexture(
+        TextureHandle texture) const noexcept
+    {
+        if (!IsTextureValid(texture)) {
+            return nullptr;
+        }
+        return m_impl->textures[texture.index].texture;
+    }
+
+    bool Renderer::GetTextureDimensions(
+        TextureHandle texture,
+        std::uint32_t& width, std::uint32_t& height) const noexcept
+    {
+        if (!IsTextureValid(texture)) {
+            return false;
+        }
+        const auto& texture_slot = m_impl->textures[texture.index];
+        width = texture_slot.width;
+        height = texture_slot.height;
+        return true;
+    }
+
     bool Renderer::DrawMesh(
         MeshHandle mesh,
         const glm::mat4& model_view_projection)
@@ -1465,6 +1503,19 @@ namespace Stratium::Graphics {
             &scene_uniforms,
             static_cast<Uint32>(sizeof(scene_uniforms))
         );
+        LightUniforms light_uniforms;
+        light_uniforms.direction_and_type = glm::vec4{
+            parameters.light_direction,
+            static_cast<float>(parameters.light_type)};
+        light_uniforms.position = glm::vec4{
+            parameters.light_position, 1.0f};
+        light_uniforms.color_and_intensity = glm::vec4{
+            parameters.light_color, parameters.light_intensity};
+        SDL_PushGPUFragmentUniformData(
+            m_impl->command_buffer,
+            0,
+            &light_uniforms,
+            static_cast<Uint32>(sizeof(light_uniforms)));
         const SDL_GPUViewport viewport{
             m_impl->current_viewport.x,
             m_impl->current_viewport.y,
@@ -1481,12 +1532,23 @@ namespace Stratium::Graphics {
 
     bool Renderer::DrawMesh2D(MeshHandle mesh, const glm::mat4& projection)
     {
-        return DrawMesh2D(mesh, m_impl->white_texture, glm::vec4{1.0f}, projection);
+        return DrawMesh2D(
+            mesh, m_impl->white_texture, glm::vec4{1.0f},
+            glm::vec4{0.0f, 0.0f, 1.0f, 1.0f}, projection);
     }
 
     bool Renderer::DrawMesh2D(
         MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,
         const glm::mat4& projection)
+    {
+        return DrawMesh2D(
+            mesh, texture, tint, glm::vec4{0.0f, 0.0f, 1.0f, 1.0f},
+            projection);
+    }
+
+    bool Renderer::DrawMesh2D(
+        MeshHandle mesh, TextureHandle texture, const glm::vec4& tint,
+        const glm::vec4& texture_region, const glm::mat4& projection)
     {
         if (!m_impl->render_pass || !m_impl->command_buffer) {
             m_impl->last_error = "DrawMesh2D must be called between BeginFrame and EndFrame.";
@@ -1508,6 +1570,15 @@ namespace Stratium::Graphics {
             m_impl->last_error = "DrawMesh2D tint must contain finite values.";
             return false;
         }
+        if (!std::isfinite(texture_region.x) ||
+            !std::isfinite(texture_region.y) ||
+            !std::isfinite(texture_region.z) ||
+            !std::isfinite(texture_region.w) ||
+            texture_region.z <= 0.0f || texture_region.w <= 0.0f) {
+            m_impl->last_error =
+                "DrawMesh2D texture region must be finite and positive.";
+            return false;
+        }
 
         const Impl::Mesh& mesh_data = m_impl->meshes[mesh.index];
         const SDL_GPUBufferBinding vertex_binding{mesh_data.vertex_buffer, 0};
@@ -1515,9 +1586,11 @@ namespace Stratium::Graphics {
             m_impl->textures[texture.index].texture, m_impl->sprite_sampler};
         SDL_BindGPUGraphicsPipeline(m_impl->render_pass, m_impl->pipeline_2d);
         SDL_BindGPUFragmentSamplers(m_impl->render_pass, 0, &texture_binding, 1);
+        const SpriteUniforms sprite_uniforms{
+            tint, texture_region};
         SDL_PushGPUFragmentUniformData(
-            m_impl->command_buffer, 0, &tint,
-            static_cast<Uint32>(sizeof(tint)));
+            m_impl->command_buffer, 0, &sprite_uniforms,
+            static_cast<Uint32>(sizeof(sprite_uniforms)));
         SDL_PushGPUVertexUniformData(
             m_impl->command_buffer,
             0,

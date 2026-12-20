@@ -132,6 +132,7 @@ add_library(StratiumEngine.Graphics STATIC
     include/StratiumEngine/Graphics/Renderer.hpp
     include/StratiumEngine/Graphics/MeshRender.hpp
     include/StratiumEngine/Graphics/MeshRender2D.hpp
+    include/StratiumEngine/Graphics/SpriteSheet.hpp
     include/StratiumEngine/Graphics/PerspectiveCamera.hpp
     include/StratiumEngine/Graphics/OrthographicCamera.hpp
     shaders/mesh2d.vert
@@ -190,4 +191,15 @@ if(BUILD_TESTING)
         Stratium::Graphics SDL3_image::SDL3_image)
     add_test(NAME StratiumEngine.Graphics.Image.Tests
         COMMAND StratiumEngine.Graphics.Image.Tests)
+
+    add_executable(StratiumEngine.Graphics.SpriteSheet.Tests
+        tests/SpriteSheetTests.cpp
+    )
+    target_include_directories(StratiumEngine.Graphics.SpriteSheet.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_link_libraries(
+        StratiumEngine.Graphics.SpriteSheet.Tests PRIVATE glm::glm)
+    add_test(NAME StratiumEngine.Graphics.SpriteSheet.Tests
+        COMMAND StratiumEngine.Graphics.SpriteSheet.Tests)
 endif()

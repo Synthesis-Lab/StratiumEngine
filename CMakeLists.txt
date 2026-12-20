@@ -8,6 +8,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
 
+if(MSVC)
+    add_compile_options(/EHsc /utf-8 /bigobj)
+endif()
+
 function(stratium_copy_mingw_runtime target)
     if(MINGW)
         get_filename_component(compiler_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)

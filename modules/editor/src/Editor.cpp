@@ -11,6 +11,7 @@
 #include "EditorConfig.hpp"
 #include "EditorFontValidation.hpp"
 #include "EditorPalette.hpp"
+#include "SpriteSheetMetadata.hpp"
 #include "GltfAssetParser.hpp"
 #include "ObjAssetParser.hpp"
 #include "ViewportMath.hpp"
@@ -19,9 +20,12 @@
 #include "imgui_internal.h"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_process.h>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cfloat>
@@ -29,8 +33,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <fstream>
 #include <optional>
+#include <system_error>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -393,12 +399,18 @@ namespace Stratium::Editor {
         }
 
         m_layout_initialized =
-            std::filesystem::exists(m_preferences_directory / "layout.ini", filesystem_error);
+            std::filesystem::exists(
+                m_preferences_directory / "layout-v4.ini", filesystem_error);
         if (filesystem_error) {
             SetLastError("Could not inspect editor layout preferences: " +
                          filesystem_error.message());
         }
         initialize_theme();
+        std::string vscode_error;
+        if (!ConfigureVisualStudioCodeIntegration(vscode_error)) {
+            PushOutput(
+                "Visual Studio Code integration: " + vscode_error);
+        }
         m_lua_available = InitializeScriptEngine();
         if (!m_lua_available) {
             SetLastError("Could not initialize Lua tools: " +
@@ -485,6 +497,15 @@ namespace Stratium::Editor {
         }
 
         const auto previously_selected = m_selected_entity;
+        Graphics::SpriteSheet sprite_sheet;
+        bool has_sprite_sheet = false;
+        std::string sprite_sheet_error;
+        if (!LoadSpriteSheet(
+                asset_path, sprite_sheet, has_sprite_sheet,
+                sprite_sheet_error)) {
+            SetLastError(sprite_sheet_error);
+            return;
+        }
         CreatePrimitive(SceneMode::TwoD, &m_pending_sprite_position, false);
         if (m_selected_entity == previously_selected ||
             !m_engine.GetWorld().IsAlive(m_selected_entity)) {
@@ -499,6 +520,14 @@ namespace Stratium::Editor {
         renderable->texture = texture;
         renderable->texture_asset_id = std::move(asset_path);
         renderable->tint = glm::vec4{1.0f};
+        if (has_sprite_sheet) {
+            auto& registry = m_engine.GetWorld().GetRegistry();
+            if (registry.Has<Graphics::SpriteSheet>(m_selected_entity)) {
+                registry.Remove<Graphics::SpriteSheet>(m_selected_entity);
+            }
+            registry.Emplace<Graphics::SpriteSheet>(
+                m_selected_entity, std::move(sprite_sheet));
+        }
         MarkSceneChanged();
         PushOutput("Created sprite from " + renderable->texture_asset_id + ".");
     }
@@ -529,6 +558,7 @@ namespace Stratium::Editor {
 
     void Editor::Draw()
     {
+        UpdateUIScaleAnimation();
         DrawMenuBar();
         CanRenderScene();
         const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
@@ -551,14 +581,17 @@ namespace Stratium::Editor {
             const ImGuiID bottom = ImGui::DockBuilderSplitNode(
                 center, ImGuiDir_Down, 0.22f, nullptr, &center);
             const ImGuiID top = ImGui::DockBuilderSplitNode(
-                center, ImGuiDir_Up, 0.065f, nullptr, &center);
+                center, ImGuiDir_Up, 0.105f, nullptr, &center);
+            ImGuiID assets = bottom;
+            const ImGuiID diagnostics = ImGui::DockBuilderSplitNode(
+                assets, ImGuiDir_Right, 0.42f, nullptr, &assets);
             ImGui::DockBuilderDockWindow("Hierarchy", left);
             ImGui::DockBuilderDockWindow("Inspector", right);
-            ImGui::DockBuilderDockWindow("File System", bottom);
+            ImGui::DockBuilderDockWindow("File System", assets);
             ImGui::DockBuilderDockWindow("Asset Inspector", right);
-            ImGui::DockBuilderDockWindow("Audio", bottom);
-            ImGui::DockBuilderDockWindow("Debugger", bottom);
-            ImGui::DockBuilderDockWindow("Lua", bottom);
+            ImGui::DockBuilderDockWindow("Audio", diagnostics);
+            ImGui::DockBuilderDockWindow("Debugger", diagnostics);
+            ImGui::DockBuilderDockWindow("Lua", diagnostics);
             ImGui::DockBuilderDockWindow("Toolbar", top);
             ImGui::DockBuilderDockWindow("Scene", center);
             ImGui::DockBuilderDockWindow("Game", center);
@@ -826,8 +859,6 @@ namespace Stratium::Editor {
                                 "Could not save UI scale preference: " + error);
                         } else {
                             m_ui_scale = scale;
-                            Detail::apply_editor_theme(
-                                m_light_theme, m_ui_scale);
                         }
                     }
                 }
@@ -934,7 +965,37 @@ namespace Stratium::Editor {
 
     void Editor::DrawToolbar()
     {
-        ImGui::Begin("Toolbar");
+        ImGui::Begin(
+            "Toolbar", nullptr,
+            ImGuiWindowFlags_NoScrollbar |
+                ImGuiWindowFlags_NoScrollWithMouse);
+        if (m_branding_texture && m_branding_texture_width != 0 &&
+            m_branding_texture_height != 0) {
+            const float max_height =
+                std::max(28.0f, ImGui::GetFrameHeightWithSpacing() * 1.25f);
+            const float width = max_height *
+                static_cast<float>(m_branding_texture_width) /
+                static_cast<float>(m_branding_texture_height);
+            ImGui::Image(
+                static_cast<ImTextureID>(
+                    reinterpret_cast<intptr_t>(m_branding_texture)),
+                {width, max_height});
+            ImGui::SameLine();
+        }
+        const auto place_toolbar_item = [](float item_width) {
+            const auto& style = ImGui::GetStyle();
+            if (ImGui::GetCursorPosX() >
+                    ImGui::GetWindowContentRegionMin().x &&
+                ImGui::GetCursorPosX() + style.ItemSpacing.x + item_width >
+                    ImGui::GetWindowContentRegionMax().x) {
+                return;
+            }
+            ImGui::SameLine();
+        };
+        const auto button_width = [](const char* label) {
+            return ImGui::CalcTextSize(label).x +
+                ImGui::GetStyle().FramePadding.x * 2.0f;
+        };
         const bool paused = m_engine.IsPaused();
         ImGui::BeginDisabled(!paused || m_play_session_active);
         if (ImGui::Button("New Scene")) {
@@ -942,7 +1003,10 @@ namespace Stratium::Editor {
             m_open_new_scene_popup_pending = true;
         }
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        place_toolbar_item(
+            button_width(m_play_session_active
+                             ? (paused ? "\ue13b  Resume" : "\ue12b  Pause")
+                             : "\ue13b  Play"));
         if (!m_play_session_active) {
             if (ImGui::Button("\ue13b  Play")) {
                 StartPlaySession();
@@ -956,18 +1020,18 @@ namespace Stratium::Editor {
                     PushOutput(paused ? "Simulation resumed." : "Simulation paused.");
                 }
             }
-            ImGui::SameLine();
+            place_toolbar_item(button_width("\ue169  Stop"));
             if (ImGui::Button("\ue169  Stop")) {
                 StopPlaySession();
             }
         }
-        ImGui::SameLine();
+        place_toolbar_item(button_width("\ue14f  Save"));
         ImGui::BeginDisabled(!paused || m_play_session_active);
         if (ImGui::Button("\ue14f  Save")) {
             SaveScene();
         }
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        place_toolbar_item(button_width("\ue18c  Undo"));
         ImGui::BeginDisabled(
             !paused || m_play_session_active || !CanUseHistory() ||
             !m_history->CanUndo());
@@ -975,7 +1039,7 @@ namespace Stratium::Editor {
             RestoreHistoryState(false);
         }
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        place_toolbar_item(button_width("\ue145  Redo"));
         ImGui::BeginDisabled(
             !paused || m_play_session_active || !CanUseHistory() ||
             !m_history->CanRedo());
@@ -983,7 +1047,7 @@ namespace Stratium::Editor {
             RestoreHistoryState(true);
         }
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        place_toolbar_item(150.0f);
         const char* tool_names[] = {"Move (W)", "Rotate (E)", "Scale (R)"};
         int tool_index = static_cast<int>(m_transform_tool);
         ImGui::SetNextItemWidth(150.0f);
@@ -991,9 +1055,11 @@ namespace Stratium::Editor {
             m_transform_tool = static_cast<TransformTool>(tool_index);
             m_transform_dragging = false;
         }
-        ImGui::SameLine();
+        place_toolbar_item(
+            ImGui::CalcTextSize("Snap").x +
+            ImGui::GetFrameHeightWithSpacing());
         ImGui::Checkbox("Snap", &m_snap_enabled);
-        ImGui::SameLine();
+        place_toolbar_item(ImGui::CalcTextSize("3D Scene").x);
         ImGui::TextDisabled(
             m_scene_mode == SceneMode::TwoD ? "2D Scene" : "3D Scene");
         ImGui::End();
@@ -1422,7 +1488,53 @@ namespace Stratium::Editor {
             }
             if (remove_component) {
                 registry.Remove<Graphics::MeshRender2D>(m_selected_entity);
+                registry.Remove<Graphics::SpriteSheet>(m_selected_entity);
                 MarkSceneChanged();
+            }
+        }
+        if (auto* sheet =
+                registry.TryGet<Graphics::SpriteSheet>(m_selected_entity)) {
+            if (ImGui::CollapsingHeader(
+                    "Sprite Sheet", ImGuiTreeNodeFlags_DefaultOpen)) {
+                ImGui::TextWrapped(
+                    "Metadata: %s", sheet->metadata_asset_id.c_str());
+                const float available_width =
+                    ImGui::GetContentRegionAvail().x;
+                const float half_width =
+                    std::max(70.0f, available_width * 0.5f);
+                ImGui::TextDisabled(
+                    "%u frames (%u x %u)",
+                    sheet->frame_count, sheet->columns, sheet->rows);
+                int current_frame =
+                    static_cast<int>(sheet->current_frame);
+                ImGui::SetNextItemWidth(half_width);
+                if (ImGui::SliderInt(
+                        "Frame", &current_frame, 0,
+                        static_cast<int>(sheet->frame_count) - 1)) {
+                    sheet->current_frame =
+                        static_cast<std::uint32_t>(current_frame);
+                    MarkSceneChanged(ImGui::GetActiveID());
+                }
+                if (ImGui::DragFloat(
+                        "FPS", &sheet->frames_per_second, 0.1f,
+                        0.0f, 240.0f)) {
+                    if (!std::isfinite(sheet->frames_per_second) ||
+                        sheet->frames_per_second < 0.0f) {
+                        sheet->frames_per_second = 0.0f;
+                    }
+                    MarkSceneChanged(ImGui::GetActiveID());
+                }
+                if (ImGui::Checkbox("Playing", &sheet->playing)) {
+                    MarkSceneChanged(ImGui::GetActiveID());
+                }
+                ImGui::SameLine();
+                if (ImGui::Checkbox("Loop", &sheet->loop)) {
+                    MarkSceneChanged(ImGui::GetActiveID());
+                }
+                if (ImGui::Checkbox("Ping-pong", &sheet->ping_pong)) {
+                    sheet->reverse = false;
+                    MarkSceneChanged(ImGui::GetActiveID());
+                }
             }
         }
 
@@ -2366,7 +2478,7 @@ namespace Stratium::Editor {
                 start_file_operation(FileOperation::CreateDirectory);
             }
             ImGui::BeginDisabled(!browsing_assets);
-            if (ImGui::MenuItem("Lua Script")) {
+            if (ImGui::MenuItem("Rigidbody Script")) {
                 CreateLuaScriptAsset();
             }
             ImGui::EndDisabled();
@@ -2518,6 +2630,19 @@ namespace Stratium::Editor {
                             m_show_file_delete_confirmation = true;
                             m_open_file_delete_popup_pending = true;
                         }
+                        auto context_extension = path.extension().string();
+                        std::transform(
+                            context_extension.begin(),
+                            context_extension.end(),
+                            context_extension.begin(),
+                            [](unsigned char character) {
+                                return static_cast<char>(
+                                    std::tolower(character));
+                            });
+                        if (context_extension == ".lua" &&
+                            ImGui::MenuItem("Open in Visual Studio Code")) {
+                            OpenSelectedLuaAsset();
+                        }
                         ImGui::EndPopup();
                     }
                     if (clicked) {
@@ -2534,8 +2659,19 @@ namespace Stratium::Editor {
                             }
                         } else if (!is_directory &&
                                    ImGui::IsMouseDoubleClicked(0)) {
-                            if (path.extension() == ".stratium") {
+                            auto extension = path.extension().string();
+                            std::transform(
+                                extension.begin(), extension.end(),
+                                extension.begin(),
+                                [](unsigned char character) {
+                                    return static_cast<char>(
+                                        std::tolower(character));
+                                });
+                            if (extension == ".stratium") {
                                 LoadScene(path);
+                            } else if (extension == ".lua") {
+                                m_selected_asset_path = path;
+                                OpenSelectedLuaAsset();
                             }
                         }
                         const auto asset_relative =
@@ -2848,6 +2984,324 @@ namespace Stratium::Editor {
         ImGui::End();
     }
 
+    void Editor::SetBrandingTexture(
+        SDL_GPUTexture* texture, std::uint32_t width,
+        std::uint32_t height) noexcept
+    {
+        m_branding_texture = texture;
+        m_branding_texture_width = width;
+        m_branding_texture_height = height;
+    }
+
+    bool Editor::OpenSelectedLuaAsset()
+    {
+        std::string extension = m_selected_asset_path.extension().string();
+        std::transform(
+            extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+        if (extension != ".lua") {
+            SetLastError(
+                "Visual Studio Code integration supports Lua files only.");
+            return false;
+        }
+        const auto relative =
+            m_selected_asset_path.lexically_relative(m_project_root);
+        if (relative.empty() || relative.is_absolute() ||
+            *relative.begin() == "..") {
+            SetLastError("The Lua script is outside the current project.");
+            return false;
+        }
+
+        std::filesystem::path code_command;
+        const char* local_app_data = std::getenv("LOCALAPPDATA");
+        if (local_app_data) {
+            const auto installed_command =
+                std::filesystem::path{local_app_data} /
+                "Programs/Microsoft VS Code/Code.exe";
+            std::error_code ignored;
+            if (std::filesystem::is_regular_file(
+                    installed_command, ignored) && !ignored) {
+                code_command = installed_command;
+            }
+        }
+
+        std::vector<std::string> arguments;
+        if (!code_command.empty()) {
+            arguments = {
+                code_command.string(), "--reuse-window", m_project_root.string(),
+                "--goto", m_selected_asset_path.string() + ":1"};
+        } else {
+            const std::string command =
+                "code --reuse-window \"" + m_project_root.string() +
+                "\" --goto \"" + m_selected_asset_path.string() + ":1\"";
+            arguments = {"cmd.exe", "/d", "/s", "/c", command};
+        }
+        std::vector<const char*> process_arguments;
+        process_arguments.reserve(arguments.size() + 1);
+        for (const auto& argument : arguments) {
+            process_arguments.push_back(argument.c_str());
+        }
+        process_arguments.push_back(nullptr);
+        SDL_Process* process =
+            SDL_CreateProcess(process_arguments.data(), false);
+        if (!process) {
+            SetLastError(
+                "Could not open the Lua script in Visual Studio Code. "
+                "Ensure the 'code' command is installed and available on PATH: " +
+                std::string{SDL_GetError()});
+            return false;
+        }
+        SDL_DestroyProcess(process);
+        PushOutput(
+            "Opened " + relative.generic_string() +
+            " in Visual Studio Code.");
+        return true;
+    }
+
+    bool Editor::ConfigureVisualStudioCodeIntegration(std::string& error)
+    {
+        using Json = nlohmann::json;
+        const auto metadata_directory =
+            m_project_root / ".stratium" / "lua";
+        const auto declaration_path =
+            metadata_directory / "stratium.meta.lua";
+        const auto lua_config_path = m_project_root / ".luarc.json";
+        const auto extensions_path =
+            m_project_root / ".vscode" / "extensions.json";
+        std::error_code filesystem_error;
+        std::filesystem::create_directories(
+            metadata_directory, filesystem_error);
+        if (filesystem_error) {
+            error = "Could not create Lua metadata directory: " +
+                    filesystem_error.message();
+            return false;
+        }
+        std::filesystem::create_directories(
+            extensions_path.parent_path(), filesystem_error);
+        if (filesystem_error) {
+            error = "Could not create VS Code settings directory: " +
+                    filesystem_error.message();
+            return false;
+        }
+
+        constexpr std::string_view LuaDeclarations = R"lua(
+---@meta stratium
+
+---@class StratiumEntity
+---@field index integer
+---@field generation integer
+
+---@class StratiumVec2
+---@field x number
+---@field y number
+---@class StratiumVec3: StratiumVec2
+---@field z number
+---@class StratiumVec4: StratiumVec3
+---@field w number
+---@class StratiumQuat: StratiumVec4
+
+local Stratium = {}
+
+---@class StratiumCore
+---@field is_playing fun(): boolean
+---@field entity_count fun(): integer
+Stratium.Core = {}
+
+---@class StratiumEntityApi
+---@field create fun(name: string): StratiumEntity
+---@field destroy fun(entity: StratiumEntity): boolean
+---@field is_alive fun(entity: StratiumEntity): boolean
+Stratium.Entity = {}
+
+---@class StratiumEcsApi
+---@field get_name fun(entity: StratiumEntity): string|nil
+---@field find fun(name: string): StratiumEntity|nil
+---@field set_parent fun(child: StratiumEntity, parent: StratiumEntity): boolean
+---@field clear_parent fun(child: StratiumEntity): boolean
+Stratium.ECS = {}
+
+---@class StratiumTransformApi
+---@field get_position fun(entity: StratiumEntity): StratiumVec3
+---@field set_position fun(entity: StratiumEntity, position: StratiumVec3): boolean
+---@field translate fun(entity: StratiumEntity, offset: StratiumVec3): boolean
+---@field get_scale fun(entity: StratiumEntity): StratiumVec3
+---@field set_scale fun(entity: StratiumEntity, scale: StratiumVec3): boolean
+Stratium.Transform = {}
+
+---@class StratiumMathApi
+---@field vec2 fun(x?: number, y?: number): StratiumVec2
+---@field vec3 fun(x?: number, y?: number, z?: number): StratiumVec3
+---@field vec4 fun(x?: number, y?: number, z?: number, w?: number): StratiumVec4
+---@field quat fun(): StratiumQuat
+---@field normalize fun(value: StratiumVec3): StratiumVec3
+---@field dot fun(left: StratiumVec3, right: StratiumVec3): number
+---@field cross fun(left: StratiumVec3, right: StratiumVec3): StratiumVec3
+Stratium.Math = {}
+
+---@class StratiumGraphicsApi
+---@field create_quad fun(entity: StratiumEntity, color: StratiumVec4, layer?: integer): boolean, string?
+---@field create_sprite fun(entity: StratiumEntity, asset_id: string, layer?: integer): boolean, string?
+---@field set_visible fun(entity: StratiumEntity, visible: boolean): boolean
+---@field set_layer fun(entity: StratiumEntity, layer: integer): boolean
+---@field set_tint fun(entity: StratiumEntity, tint: StratiumVec4): boolean
+---@field sprite_play fun(entity: StratiumEntity, loop: boolean): boolean
+---@field sprite_pause fun(entity: StratiumEntity): boolean
+---@field sprite_set_frame fun(entity: StratiumEntity, frame: integer): boolean
+---@field sprite_state fun(entity: StratiumEntity): table|nil
+Stratium.Graphics = {}
+
+---@class StratiumSceneCamera
+---@field primary boolean
+---@field orthographic_height number
+---@field vertical_fov_radians number
+---@field near_plane number
+---@field far_plane number
+---@class StratiumSceneLight
+---@field type string
+---@field color StratiumVec3
+---@field intensity number
+---@field enabled boolean
+---@class StratiumSceneApi
+---@field is_2d fun(): boolean
+---@field is_3d fun(): boolean
+---@field add_camera fun(entity: StratiumEntity, primary: boolean): boolean
+---@field get_camera fun(entity: StratiumEntity): StratiumSceneCamera|nil
+---@field set_camera fun(entity: StratiumEntity, primary: boolean, orthographic_height: number, vertical_fov_radians: number, near_plane: number, far_plane: number): boolean
+---@field remove_camera fun(entity: StratiumEntity): boolean
+---@field add_light fun(entity: StratiumEntity, type: string, color: StratiumVec3, intensity: number): boolean
+---@field get_light fun(entity: StratiumEntity): StratiumSceneLight|nil
+---@field set_light fun(entity: StratiumEntity, type: string, color: StratiumVec3, intensity: number, enabled: boolean): boolean
+---@field remove_light fun(entity: StratiumEntity): boolean
+Stratium.Scene = {}
+
+---@class StratiumRuntime
+---@field Core StratiumCore
+---@field Entity StratiumEntityApi
+---@field ECS StratiumEcsApi
+---@field Transform StratiumTransformApi
+---@field Math StratiumMathApi
+---@field Graphics StratiumGraphicsApi
+---@field Scene StratiumSceneApi
+Stratium.Input = {}
+Stratium.Audio = {}
+---@class StratiumPhysicsApi
+---@field get_body_state fun(entity: StratiumEntity): table|nil
+---@field set_linear_velocity_2d fun(entity: StratiumEntity, velocity: StratiumVec2): boolean
+---@field set_linear_velocity_3d fun(entity: StratiumEntity, velocity: StratiumVec3): boolean
+---@field apply_impulse_2d fun(entity: StratiumEntity, impulse: StratiumVec2): boolean
+---@field apply_impulse_3d fun(entity: StratiumEntity, impulse: StratiumVec3): boolean
+Stratium.Physics = {}
+Stratium.Assets = {}
+
+---@param self StratiumEntity
+function on_start(self) end
+---@param self StratiumEntity
+---@param dt number
+function on_tick(self, dt) end
+---@param self StratiumEntity
+---@param dt number
+function on_update(self, dt) end
+---@param self StratiumEntity
+function on_destroy(self) end
+
+return Stratium
+)lua";
+
+        std::ofstream declaration_file(
+            declaration_path, std::ios::binary | std::ios::trunc);
+        declaration_file.write(
+            LuaDeclarations.data(),
+            static_cast<std::streamsize>(LuaDeclarations.size()));
+        if (!declaration_file) {
+            error = "Could not write Lua API declarations.";
+            return false;
+        }
+
+        Json lua_config = Json::object();
+        if (std::filesystem::exists(lua_config_path, filesystem_error)) {
+            if (filesystem_error) {
+                error = "Could not inspect .luarc.json: " +
+                        filesystem_error.message();
+                return false;
+            }
+            std::ifstream file(lua_config_path);
+            try {
+                file >> lua_config;
+            } catch (const Json::parse_error& exception) {
+                error = "Could not parse existing .luarc.json: " +
+                        std::string{exception.what()};
+                return false;
+            }
+            if (!lua_config.is_object()) {
+                error = ".luarc.json must contain a JSON object.";
+                return false;
+            }
+        } else if (filesystem_error) {
+            error = "Could not inspect .luarc.json: " +
+                    filesystem_error.message();
+            return false;
+        }
+
+        auto& runtime = lua_config["runtime"];
+        if (!runtime.is_object()) {
+            runtime = Json::object();
+        }
+        runtime["version"] = "Lua 5.4";
+        auto& workspace = lua_config["workspace"];
+        if (!workspace.is_object()) {
+            workspace = Json::object();
+        }
+        auto& library = workspace["library"];
+        if (!library.is_array()) {
+            library = Json::array();
+        }
+        const std::string library_path = ".stratium/lua";
+        const auto found_library = std::find(
+            library.begin(), library.end(), library_path);
+        if (found_library == library.end()) {
+            library.push_back(library_path);
+        }
+        workspace["checkThirdParty"] = false;
+        auto& diagnostics = lua_config["diagnostics"];
+        if (!diagnostics.is_object()) {
+            diagnostics = Json::object();
+        }
+        diagnostics["globals"] = {
+            "on_start", "on_tick", "on_update", "on_destroy",
+            "on_save", "on_reload", "on_collision"};
+
+        {
+            std::ofstream file(
+                lua_config_path, std::ios::binary | std::ios::trunc);
+            file << lua_config.dump(4);
+            if (!file) {
+                error = "Could not write .luarc.json.";
+                return false;
+            }
+        }
+
+        if (!std::filesystem::exists(
+                extensions_path, filesystem_error) && !filesystem_error) {
+            const Json extensions = {
+                {"recommendations", {"sumneko.lua"}}};
+            std::ofstream file(
+                extensions_path, std::ios::binary | std::ios::trunc);
+            file << extensions.dump(4);
+            if (!file) {
+                error = "Could not write .vscode/extensions.json.";
+                return false;
+            }
+        } else if (filesystem_error) {
+            error = "Could not inspect .vscode/extensions.json: " +
+                    filesystem_error.message();
+            return false;
+        }
+        error.clear();
+        return true;
+    }
+
     void Editor::DrawDebugger()
     {
         ImGui::Begin("Debugger");
@@ -2883,7 +3337,7 @@ namespace Stratium::Editor {
         m_theme_preference = preference;
         const bool light = preference == ThemePreference::Light;
         m_light_theme = light;
-        Detail::apply_editor_theme(light, m_ui_scale);
+        Detail::apply_editor_theme(light, m_rendered_ui_scale);
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
@@ -2920,10 +3374,27 @@ namespace Stratium::Editor {
         }
         const bool light = m_theme_preference == ThemePreference::Light;
         m_light_theme = light;
-        Detail::apply_editor_theme(light, m_ui_scale);
+        Detail::apply_editor_theme(light, m_rendered_ui_scale);
         m_theme_initialized = true;
         m_engine.GetRenderer().SetClearColor(ToRendererColor(
             Detail::GetEditorPalette(light).window_background));
+    }
+
+    void Editor::UpdateUIScaleAnimation()
+    {
+        const float difference = m_ui_scale - m_rendered_ui_scale;
+        if (std::abs(difference) <= 0.001f) {
+            if (m_rendered_ui_scale != m_ui_scale) {
+                m_rendered_ui_scale = m_ui_scale;
+                Detail::apply_editor_theme(
+                    m_light_theme, m_rendered_ui_scale);
+            }
+            return;
+        }
+        const float blend =
+            1.0f - std::exp(-12.0f * ImGui::GetIO().DeltaTime);
+        m_rendered_ui_scale += difference * blend;
+        Detail::apply_editor_theme(m_light_theme, m_rendered_ui_scale);
     }
 
     bool Editor::StartPlaySession()
@@ -3059,15 +3530,32 @@ namespace Stratium::Editor {
         }
 
         const std::string source =
-            "-- Stratium Engine Lua script\n"
-            "-- Called when the entity enters the scene for the first time.\n"
+            "-- Stratium Engine Rigidbody controller\n"
+            "-- Attach this script and a Physics body to the same entity.\n"
             "local Stratium = require(\"stratium\")\n\n"
+            "local move_speed = 5.0\n\n"
             "function on_start(self)\n"
+            "    assert(Stratium.Physics.get_body_state(self),\n"
+            "        \"This script requires a 2D or 3D Rigidbody component\")\n"
             "end\n\n"
-            "-- Called every fixed simulation tick.\n"
             "function on_tick(self, dt)\n"
+            "    local state = Stratium.Physics.get_body_state(self)\n"
+            "    if state == nil then return end\n\n"
+            "    local x = 0.0\n"
+            "    if Stratium.Input.is_key_down(\"A\") then x = x - 1.0 end\n"
+            "    if Stratium.Input.is_key_down(\"D\") then x = x + 1.0 end\n\n"
+            "    if state.dimension == \"2d\" then\n"
+            "        Stratium.Physics.set_linear_velocity_2d(\n"
+            "            self, Stratium.Math.vec2(x * move_speed, state.velocity.y))\n"
+            "    else\n"
+            "        local z = 0.0\n"
+            "        if Stratium.Input.is_key_down(\"W\") then z = z - 1.0 end\n"
+            "        if Stratium.Input.is_key_down(\"S\") then z = z + 1.0 end\n"
+            "        Stratium.Physics.set_linear_velocity_3d(\n"
+            "            self, Stratium.Math.vec3(\n"
+            "                x * move_speed, state.velocity.y, z * move_speed))\n"
+            "    end\n"
             "end\n\n"
-            "-- Called every frame.\n"
             "function on_update(self, dt)\n"
             "end\n";
         std::error_code filesystem_error;
@@ -3083,8 +3571,8 @@ namespace Stratium::Editor {
         std::string asset_path;
         for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
             const auto filename = suffix == 1
-                ? "Player.lua"
-                : "new_script_" + std::to_string(suffix) + ".lua";
+                ? "RigidbodyController.lua"
+                : "RigidbodyController_" + std::to_string(suffix) + ".lua";
             script_path = m_asset_directory / filename;
             const auto relative_path = script_path.lexically_relative(asset_root);
             asset_path = relative_path.generic_string();
@@ -3115,7 +3603,7 @@ namespace Stratium::Editor {
         }
         m_selected_asset_path = script_path;
         InspectSelectedAsset();
-        PushOutput("Created Lua script asset: " + asset_path);
+        PushOutput("Created Rigidbody Lua script asset: " + asset_path);
     }
 
     void Editor::RunSelectedLuaAsset()
@@ -3341,6 +3829,8 @@ namespace Stratium::Editor {
             registry.TryGet<Graphics::MeshRender2D>(m_selected_entity);
         const auto* source_script =
             registry.TryGet<LuaScriptComponent>(m_selected_entity);
+        const auto* source_sprite_sheet =
+            registry.TryGet<Graphics::SpriteSheet>(m_selected_entity);
         const bool has_transform = source_transform != nullptr;
         const std::optional<glm::vec3> source_position = source_transform
             ? std::optional<glm::vec3>{source_transform->GetLocalPosition()}
@@ -3362,6 +3852,10 @@ namespace Stratium::Editor {
         const std::optional<LuaScriptComponent> script_copy = source_script
             ? std::optional<LuaScriptComponent>{*source_script}
             : std::nullopt;
+        const std::optional<Graphics::SpriteSheet> sprite_sheet_copy =
+            source_sprite_sheet
+                ? std::optional<Graphics::SpriteSheet>{*source_sprite_sheet}
+                : std::nullopt;
         const auto source_name = world.GetEntityName(m_selected_entity);
         const std::string duplicate_name =
             (source_name.empty() ? "Entity" : std::string{source_name}) + " Copy";
@@ -3390,6 +3884,10 @@ namespace Stratium::Editor {
             }
             if (script_copy) {
                 registry.Emplace<LuaScriptComponent>(duplicate, *script_copy);
+            }
+            if (sprite_sheet_copy) {
+                registry.Emplace<Graphics::SpriteSheet>(
+                    duplicate, *sprite_sheet_copy);
             }
         } catch (const std::exception& exception) {
             std::string error =
@@ -3607,6 +4105,23 @@ namespace Stratium::Editor {
                 m_asset_inspection_summary +=
                     "\nResolution: " + std::to_string(decoded_image.width) +
                     " x " + std::to_string(decoded_image.height) + " px";
+                if (extension == ".png") {
+                    Graphics::SpriteSheet sheet;
+                    bool has_sheet = false;
+                    std::string sheet_error;
+                    if (!LoadSpriteSheet(
+                            relative_path.generic_string(), sheet, has_sheet,
+                            sheet_error)) {
+                        decode_error =
+                            "Sprite Sheet validation failed: " + sheet_error;
+                    } else if (has_sheet) {
+                        m_asset_inspection_summary +=
+                            "\nSprite Sheet: " +
+                            std::to_string(sheet.frame_count) + " frame(s), " +
+                            std::to_string(sheet.columns) + " column(s), " +
+                            std::to_string(sheet.frames_per_second) + " FPS";
+                    }
+                }
             }
         } else if (extension == ".glb") {
             std::string parse_error;
@@ -3780,6 +4295,55 @@ namespace Stratium::Editor {
         }
         m_sprite_textures.insert_or_assign(std::string{asset_path}, texture);
         return texture;
+    }
+
+    bool Editor::LoadSpriteSheet(
+        std::string_view texture_asset_path,
+        Graphics::SpriteSheet& sheet, bool& exists,
+        std::string& error) const
+    {
+        exists = false;
+        auto metadata_relative =
+            std::filesystem::path{std::string{texture_asset_path}};
+        metadata_relative += ".sprites.json";
+        const auto metadata_path = m_asset_root / metadata_relative;
+        std::error_code filesystem_error;
+        exists = std::filesystem::is_regular_file(
+            metadata_path, filesystem_error);
+        if (filesystem_error) {
+            error = "Could not inspect Sprite Sheet metadata: " +
+                    filesystem_error.message();
+            return false;
+        }
+        if (!exists) {
+            error.clear();
+            return true;
+        }
+
+        const auto file_size =
+            std::filesystem::file_size(metadata_path, filesystem_error);
+        if (filesystem_error || file_size == 0 ||
+            file_size > 1024u * 1024u) {
+            error =
+                "Sprite Sheet metadata is empty, unreadable, or exceeds 1 MiB.";
+            return false;
+        }
+        std::ifstream file(metadata_path, std::ios::binary);
+        if (!file) {
+            error = "Could not open Sprite Sheet metadata: " +
+                    metadata_path.string();
+            return false;
+        }
+        const std::string contents{
+            std::istreambuf_iterator<char>{file},
+            std::istreambuf_iterator<char>{}};
+        if (file.bad()) {
+            error = "Could not read Sprite Sheet metadata: " +
+                    metadata_path.string();
+            return false;
+        }
+        return Detail::ParseSpriteSheetMetadata(
+            texture_asset_path, contents, sheet, error);
     }
 
     void Editor::ResolveSpriteTextures()
@@ -4143,6 +4707,7 @@ namespace Stratium::Editor {
             m_theme_preference = ThemePreference::Dark;
         }
         m_ui_scale = preferences.ui_scale;
+        m_rendered_ui_scale = m_ui_scale;
 
         const auto* option = FindMSAAOption(preferences.msaa_sample_count);
         if (!option) {
