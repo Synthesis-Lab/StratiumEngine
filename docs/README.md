@@ -1,35 +1,19 @@
-# Stratium Engine dokümantasyonu
+# Stratium Engine documentation
 
-**Language:** [Türkçe](#türkçe) | [English](#english)
+**Language:** English · [Türkçe](tr/README.md)
 
-## Türkçe
+English is the primary documentation language. Turkish guides are collected in [`tr/`](tr/README.md).
 
-Bu klasör, motoru derlemek, öğrenmek ve geliştirmeye katkıda bulunmak için gereken belgeleri içerir.
+## Guides
 
-## Belgeler
+- [Building and testing](BUILDING.md): Windows setup, CMake/Ninja presets, runtime selection, and tests.
+- [Learning and user guide](USER_GUIDE.md): modules, core concepts, and API examples.
+- [Editor guide](EDITOR_GUIDE.md): project hub, scene workflow, panels, and current limitations.
+- [Lua guide](LUA_GUIDE.md): script lifecycle, modules, quotas, and diagnostics.
+- [Roadmap](ROADMAP.md): completed foundations and planned work.
+- [Editor integration and current status](EDITOR_PREPARATION.md): architecture, ownership, and scene-format contracts.
+- [Contributing](CONTRIBUTING.md): project scope, standards, and contribution workflow.
+- [Bilingual development history](DEVELOPMENT_HISTORY.md): implementation milestones and current project direction.
+- [Third-party notices](THIRD_PARTY_NOTICES.md): notices for bundled dependencies and imported content.
 
-- [Derleme ve test](BUILDING.md): gereksinimler, CMake/Ninja yapılandırması, runtime seçimi ve testler.
-- [Öğrenme rehberi ve kullanım kılavuzu](USER_GUIDE.md): modüller, temel kavramlar ve API örnekleri.
-- [Editör kullanım rehberi](EDITOR_GUIDE.md): proje merkezi, sahne iş akışı, paneller ve mevcut sınırlar.
-- [Lua rehberi](LUA_GUIDE.md): script component yaşam döngüsü, modüller, kota ve hata tanılama.
-- [Yol haritası](ROADMAP.md): tamamlanan temel çalışmalar ve planlanan geliştirme alanları.
-- [Geliştirme geçmişi ve devam bağlamı](DEVELOPMENT_HISTORY.md): mimari kararlar, kilometre taşları, doğrulamalar ve yeni oturumlar için güncel yön.
-- [Editör entegrasyon temeli](EDITOR_PREPARATION.md): editör MVP'si için runtime, viewport, sahiplik ve sahne biçimi sözleşmeleri.
-- [Katkı ve işbirliği rehberi](CONTRIBUTING.md): proje standartları, gereksinimler ve katkı süreci.
-
-Yeni bir katkı yapmadan önce [katkı rehberini](CONTRIBUTING.md), projeyi yerel olarak derlemek için [derleme kılavuzunu](BUILDING.md) inceleyin.
-
-## English
-
-This directory contains guides for building the engine, learning its current APIs, and contributing to the project.
-
-- [Build and test](en/BUILDING.md): requirements, CMake/Ninja setup, runtime selection, and tests.
-- [Learning and user guide](en/USER_GUIDE.md): modules, core concepts, and API examples.
-- [Editor guide](en/EDITOR_GUIDE.md): project hub, scene workflow, panels, and current limitations.
-- [Lua guide](en/LUA_GUIDE.md): script component lifecycle, modules, quotas, and diagnostics.
-- [Roadmap](en/ROADMAP.md): completed foundations and planned work.
-- [Development history and handoff context](DEVELOPMENT_HISTORY.md): architecture decisions, milestones, validation, and current direction for future sessions.
-- [Editor integration foundation](en/EDITOR_PREPARATION.md): runtime, viewport, ownership, and scene-format contracts for the editor MVP.
-- [Contributing and collaboration guide](en/CONTRIBUTING.md): project requirements, standards, and contribution workflow.
-
-Read the [contribution guide](en/CONTRIBUTING.md) before submitting work, and the [build guide](en/BUILDING.md) to set up a local development environment.
+Read the [contribution guide](CONTRIBUTING.md) before submitting work, and the [build guide](BUILDING.md) to set up a Windows development environment.

@@ -1,27 +1,29 @@
-# Öğrenme rehberi ve kullanım kılavuzu
+# Learning and user guide
 
-Bu rehber motorun mevcut API yüzeyini küçük adımlarla tanıtır. Örneklerdeki `engine`, başlatılmış bir `Stratium::Engine` örneğini ifade eder. Motorun ilk geliştirme hedefi Windows'tur. Yapılandırma ve derleme için [Derleme ve test](BUILDING.md) belgesine bakın.
+**Language:** English · [Türkçe](tr/USER_GUIDE.md)
 
-## 1. Modüller ve mimari
+This guide introduces the engine's current API in small steps. In the examples, `engine` refers to an initialized `Stratium::Engine`. Windows is the initial development target. See [Building and testing](BUILDING.md) for setup instructions.
 
-Motor modülleri `modules/` altında bağımsız CMake hedefleri olarak düzenlenir:
+## 1. Modules and architecture
 
-| Modül | Sorumluluk |
+Engine modules are separate CMake targets under `modules/`:
+
+| Module | Responsibility |
 |---|---|
-| Core | Engine yaşam döngüsü, World koordinasyonu ve zamanlama |
-| ECS | Generation-checked entity'ler ve sparse-set component havuzları |
-| Graphics | Vulkan üzerinden SDL_GPU ile 2D/3D mesh çizimi |
-| Input | SDL3 klavye, fare ve event kuyruğu |
-| Physics | Jolt ile 3D ve Box2D ile 2D rigid body simülasyonu |
-| Audio | miniaudio ile ses yükleme ve oynatma |
-| Assets | Kök dizin kısıtlı dosya yükleme ve bellek içi cache |
-| Scripting | sol2 üzerinden LuaJIT veya Lua 5.4 çalıştırma |
+| Core | Engine lifecycle, World coordination, and timing |
+| ECS | Generation-checked entities and sparse-set component pools |
+| Graphics | 2D/3D mesh rendering with SDL_GPU over Vulkan |
+| Input | SDL3 keyboard, mouse, and event queue |
+| Physics | 3D rigid-body simulation with Jolt and 2D with Box2D |
+| Audio | Sound loading and playback with miniaudio |
+| Assets | Root-restricted file loading and in-memory cache |
+| Scripting | LuaJIT or Lua 5.4 through sol2 |
 
-Build ağacında modüller `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets` ve `Stratium::Scripting` hedefleriyle sunulur.
+In the build tree, modules are available as `Stratium::Core`, `Stratium::ECS`, `Stratium::Graphics`, `Stratium::Input`, `Stratium::Physics`, `Stratium::Audio`, `Stratium::Assets`, and `Stratium::Scripting`.
 
-## 2. Engine ve World
+## 2. Engine and World
 
-`Engine` bir `World` örneği sağlar. World entity yaşam döngüsünü ve Transform hiyerarşisini yönetir. Düşük seviyeli component ekleme ve sorgulama için `World::GetRegistry()` kullanılabilir.
+`Engine` provides a `World` instance. World manages entity lifecycle and Transform hierarchies. Use `World::GetRegistry()` for lower-level component insertion and queries.
 
 ```cpp
 auto& world = engine.GetWorld();
@@ -31,19 +33,19 @@ world.AddTransform(entity).SetLocalPosition({1.0f, 2.0f, 3.0f});
 const auto parent = world.CreateEntity();
 world.AddTransform(parent).SetLocalPosition({5.0f, 0.0f, 0.0f});
 if (!world.SetParent(entity, parent) || !world.UpdateTransforms()) {
-    // Hiyerarşi hatasını ele al.
+    // Handle hierarchy errors.
 }
 
 const glm::mat4 world_matrix = world.TryGetTransform(entity)->GetWorldMatrix();
 ```
 
-Entity handle'ları generation kontrolü kullanır; silinen entity'nin eski handle'ı slot yeniden kullanıldığında geçerli hale gelmez. Parent silindiğinde çocuklar parent olmadan kalır ve local Transform değerlerini korur.
+Entity handles use generation checks, so a deleted entity's old handle stays invalid even if its slot is reused. When a parent is deleted, its children become unparented and keep their local Transform values.
 
-Entity'ler hierarchy paneli için isimle oluşturulabilir; `World::SetEntityName()` ile yeniden adlandırılabilir ve `GetRegistry().GetAliveEntities()` ile canlı handle listesi alınabilir. `World::Clear()` tüm entity'leri siler ve World tarafından yönetilen Physics body'lerini serbest bırakır.
+Create entities with names for a hierarchy panel, rename them with `World::SetEntityName()`, and enumerate live handles with `GetRegistry().GetAliveEntities()`. `World::Clear()` removes all entities and releases World-managed Physics bodies.
 
 ## 3. ECS
 
-ECS registry bağımsız olarak da kullanılabilir:
+The ECS registry can also be used independently:
 
 ```cpp
 #include "StratiumEngine/ECS/ECS.hpp"
@@ -63,11 +65,11 @@ registry.Each<Position>([](Stratium::ECS::Entity, Position& position) {
 });
 ```
 
-`Each` callback'i içindeyken entity veya component yapısını değiştirmek `std::logic_error` ile reddedilir. Callback içinde var olan component verileri değiştirilebilir. Deferred command buffer henüz bulunmamaktadır.
+Changing entity or component structure inside an `Each` callback is rejected with `std::logic_error`; existing component data may be modified. A deferred command buffer is not available yet.
 
-## 4. Engine döngüsü ve sabit zaman adımı
+## 4. Engine loop and fixed timestep
 
-`Engine::Tick()` geçen süreyi SDL performans sayacından alır. Test veya harici saat için elapsed time doğrudan verilebilir. Tick, sabit güncellemeleri ve Physics adımlarını çalıştırır; ardından değişken güncellemeyi çağırır ve Transform matrislerini günceller.
+`Engine::Tick()` measures elapsed time using the SDL performance counter. Tests or external clocks can pass elapsed time explicitly. Tick runs fixed updates and Physics steps, then the variable update callback and Transform matrix updates.
 
 ```cpp
 Stratium::EngineTimingConfig timing_config;
@@ -76,51 +78,51 @@ timing_config.max_frame_delta = 0.25f;
 timing_config.max_fixed_steps_per_frame = 8;
 
 if (!engine.Initialize({}, timing_config)) {
-    // engine.GetLastError() ile hatayı incele.
+    // Inspect engine.GetLastError().
 }
 
 Stratium::TickCallbacks callbacks;
 callbacks.fixed_update = [](Stratium::World& world, float fixed_delta) {
-    // Sabit zaman adımındaki oyun güncellemesi.
+    // Fixed-step game update.
 };
 callbacks.update = [](Stratium::World& world, float frame_delta) {
-    // Kare başına değişken zaman adımındaki güncelleme.
+    // Per-frame variable-step update.
 };
 
 Stratium::EngineTiming timing;
 if (!engine.Tick(callbacks, &timing)) {
-    // engine.GetLastError() ile hatayı incele.
+    // Inspect engine.GetLastError().
 }
 ```
 
-Uzun frame'ler `max_frame_delta` ile sınırlanır; sabit adım sayısı `max_fixed_steps_per_frame` değerini aşmaz. `EngineTiming` atılan süreyi ve interpolation alpha değerini raporlar. `Tick()` kullanırken Physics'i ayrıca `StepPhysics()` ile ilerletmeyin. Alternatif olarak event, physics, frame başlatma ve frame bitirme adımları manuel yürütülebilir.
+Long frames are clamped by `max_frame_delta`, and the number of fixed steps is capped by `max_fixed_steps_per_frame`. `EngineTiming` reports dropped time and interpolation alpha. Do not separately call `StepPhysics()` when using `Tick()`. Alternatively, event handling, Physics, and frame begin/end can be controlled manually.
 
-Editör event entegrasyonu için `PollEvents(callback)` SDL event'lerini uygulama callback'ine aktarır. `SetPaused(true)` sabit ve değişken update callback'lerini ve Physics adımlarını durdurur, fakat pencerenin çizimine izin verir; tekrar devam ederken birikmiş süre sıfırlanır.
+For editor event integration, `PollEvents(callback)` forwards SDL events to an application callback. `SetPaused(true)` stops fixed/update callbacks and Physics stepping while still allowing window rendering; resuming resets accumulated time to avoid catch-up.
 
-## 5. Girdi
+## 5. Input
 
-Her frame başında `PollEvents()` çağrısı SDL3 event kuyruğunu işler ve o frame'e ait geçici giriş durumlarını günceller:
+Call `PollEvents()` at the beginning of each frame to process the SDL3 event queue and update transient input state:
 
 ```cpp
 engine.PollEvents();
 if (engine.IsQuitRequested()) {
-    // Oyun döngüsünden çık.
+    // Exit the game loop.
 }
 
 const auto& input = engine.GetInput();
 if (input.WasKeyPressed(SDL_SCANCODE_ESCAPE)) {
-    // Escape bu frame'de basıldı.
+    // Escape was pressed this frame.
 }
 if (input.IsMouseButtonDown(SDL_BUTTON_LEFT)) {
-    // Sol fare düğmesi basılı.
+    // The left mouse button is down.
 }
 ```
 
-Basılı tuş durumu frame'ler arasında korunur; `WasKeyPressed` ve `WasKeyReleased` yalnızca ilgili frame'de true olur. Input API'si fare hareketi, tekerlek, metin ve modifier durumlarını da içerir.
+Held-key state persists between frames; `WasKeyPressed` and `WasKeyReleased` are true only during the relevant frame. Input also includes mouse movement, wheel, text, and modifier state.
 
-## 6. Graphics ve ilk 3D mesh
+## 6. Graphics and the first 3D mesh
 
-`Engine::Initialize()` renderer'ı başlatır. Mesh vertex'leri konum ve renk içerir; `DrawMesh()` model-view-projection matrisi alır:
+`Engine::Initialize()` initializes the renderer. Mesh vertices contain position and color; `DrawMesh()` accepts a model-view-projection matrix:
 
 ```cpp
 #include "StratiumEngine/Core/Core.hpp"
@@ -128,7 +130,7 @@ Basılı tuş durumu frame'ler arasında korunur; `WasKeyPressed` ve `WasKeyRele
 Stratium::Engine engine;
 Stratium::Graphics::RendererConfig config;
 if (!engine.Initialize(config)) {
-    // engine.GetLastError() hata ayrıntısını verir.
+    // Inspect engine.GetLastError().
 }
 
 const Stratium::Graphics::Vertex3D triangle[] = {
@@ -145,17 +147,17 @@ engine.GetRenderer().DestroyMesh(mesh);
 engine.Shutdown();
 ```
 
-`Graphics::MeshRender` bileşeni Transform'lu entity'ye eklendiğinde `Engine::BeginFrame()` görünür 3D mesh'i otomatik çizer. `Graphics::PerspectiveCamera::BuildViewProjection()` ile viewport'a uygun view-projection matrisi kurup `BeginFrame(view_projection, viewport)` aşırı yüklemesini kullanabilirsiniz. Kamera sistemi temel düzeydedir; materyal sistemi ve indeksli geometri henüz yoktur.
+When a `Graphics::MeshRender` component is attached to an entity with a Transform, `Engine::BeginFrame()` automatically draws visible 3D meshes. Build a viewport-aware view-projection matrix with `Graphics::PerspectiveCamera::BuildViewProjection()` and use the `BeginFrame(view_projection, viewport)` overload. The camera system is foundational; materials and indexed geometry are not implemented yet. The component does not own the renderer's `MeshHandle`; deleting the entity does not release the GPU resource. Release the mesh outside a frame with `Renderer::DestroyMesh()`.
 
-Perspektifli 3D doğrulama örneği `StratiumEngine.3D.Demo` hedefidir. Örnek Vulkan backend'ini doğrular, kamera matrislerini uygulama tarafında kurar, renkli dönen küpü `DrawMesh()` ile ve bir ECS üçgenini otomatik `MeshRender` yolu ile çizer. Çalıştırma komutları [Derleme ve test](BUILDING.md) belgesindedir.
+The perspective 3D validation example is the `StratiumEngine.3D.Demo` target. It verifies the Vulkan backend, sets up camera matrices in the application, draws a rotating colored cube via `DrawMesh()`, and renders an ECS triangle through the automatic `MeshRender` path. See [Building and testing](BUILDING.md) for run commands.
 
-`Graphics::PerspectiveCamera::BuildViewProjection()` viewport'un gerçek pixel ölçülerinden aspect ratio hesaplar. Editör tipi çizim için `Engine::BeginFrame(view_projection, viewport)` görünür ECS mesh'lerini verilen drawable-pixel viewport'una çizer. `Renderer::RenderOverlay()` aktif SDL_GPU render pass'i üzerinde Dear ImGui gibi bir overlay backend'inin çizim callback'ini çalıştırır; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()` ve `GetSwapchainFormat()` backend entegrasyonuna yardımcı olur. SDL GPU command buffer/render pass pointer'ları yalnızca callback ve aktif frame boyunca kullanılmalıdır. API sırası ve yüksek DPI notları [Editör entegrasyon temeli](EDITOR_PREPARATION.md) belgesindedir.
+`MeshHandle` is generation-checked and non-owning ECS references can be checked with `Renderer::IsMeshValid()`. Renderer owns mesh resources; `DestroyMesh()` cannot be called during a frame. `MeshRender` does not own its handle.
 
-`MeshHandle` generation kontrolü taşır; `Renderer::IsMeshValid()` ile non-owning ECS references doğrulanabilir. Renderer mesh kaynağının sahibidir; aktif frame sırasında `DestroyMesh()` çağrılamaz. `MeshRender` handle'ı owning değildir.
+`Graphics::PerspectiveCamera::BuildViewProjection()` derives aspect ratio from drawable-pixel viewport dimensions. For editor-style rendering, `Engine::BeginFrame(view_projection, viewport)` draws visible ECS meshes into that drawable-pixel viewport. `Renderer::RenderOverlay()` invokes an overlay backend such as Dear ImGui on the active SDL_GPU render pass; `PollEvents(callback)`, `GetNativeWindow()`, `GetNativeDevice()`, and `GetSwapchainFormat()` provide integration points. SDL GPU command-buffer/render-pass pointers are valid only during the callback and active frame. See [Editor integration foundation](EDITOR_PREPARATION.md) for call order and high-DPI notes.
 
 ### 2D pipeline
 
-SDL_GPU renderer ayrıca Vulkan backend'inde çalışan, alfa karıştırmalı ve depth test kullanmayan 2D pipeline sunar. 2D mesh'leri `Vertex2D` verisiyle frame dışında oluşturun; renk RGBA'dır. Tekil çizimler için `DrawMesh2D()` kullanılabilir. World/ECS üzerinden katmanlı çizimde `MeshRender2D` bileşenini kullanın; `Engine::BeginFrame2D(view_projection, viewport)` Transform'ları günceller ve görünür 2D entity'lerini layer sırasına göre çizer. `OrthographicCamera` pixel tabanlı kamera sınırlarından, viewport aspect ratio'sunu koruyan view-projection matrisi üretir:
+The SDL_GPU renderer also provides a 2D pipeline on the Vulkan backend, with alpha blending and depth testing disabled. Create 2D meshes from `Vertex2D` data outside a frame; vertex colors are RGBA. Use `DrawMesh2D()` for individual draws or attach `MeshRender2D` to World entities for layered ECS rendering. `Engine::BeginFrame2D(view_projection, viewport)` updates Transforms and draws visible 2D entities in layer order. `OrthographicCamera` builds a view-projection matrix from pixel-space camera bounds while preserving the viewport aspect ratio:
 
 ```cpp
 #include <glm/ext/matrix_clip_space.hpp>
@@ -177,7 +179,7 @@ camera_2d.right = static_cast<float>(window_width);
 camera_2d.bottom = static_cast<float>(window_height);
 glm::mat4 view_projection{1.0f};
 if (!camera_2d.BuildViewProjection(window_width, window_height, view_projection)) {
-    // Geçersiz viewport veya kamera ayarlarını ele al.
+    // Handle invalid viewport or camera settings.
 }
 
 if (engine.BeginFrame2D(
@@ -189,19 +191,19 @@ if (engine.BeginFrame2D(
 engine.GetRenderer().DestroyMesh(mesh_2d);
 ```
 
-2D ve 3D çizim için ayrı `BeginFrame2D()` ve 3D `BeginFrame()` yollarını kullanın; her frame tek bir projection/viewport modu içindir. `MeshRender2D::layer` küçük değerden büyük değere çizim sırasını belirler. 2D renderer RGBA8 texture, PNG/JPEG/JPG ve sınırlı KTX2 yüklemeyi, vertex UV'lerini ve sprite tint/alpha değerlerini destekler. SceneSerializer JSON şema v1 yazar ve legacy metin v1-v5 dosyalarını okumayı sürdürür; iç serializer sürümü v6'dır ve scene type, Camera, Light verilerini saklar. Physics runtime handle/hızları ve GPU handle'ları kaydedilmez. Proje dosyaları, Asset Catalog ve kullanıcı ayarları da JSON/TOML biçimlerini kullanır.
+Use separate `BeginFrame2D()` and 3D `BeginFrame()` paths; each frame uses one projection/viewport mode. `MeshRender2D::layer` orders draws from lower to higher values. The 2D renderer supports RGBA8, PNG/JPEG/JPG, and limited KTX2 textures, vertex UVs, and sprite tint/alpha. SceneSerializer writes JSON schema v1 and continues reading legacy text scenes v1–6; its internal serializer version 7 persists scene type, Camera, Light, and Sprite Sheet metadata/playback state. Runtime Physics velocities/handles and GPU handles are not persisted. Project files, the Asset Catalog, and user preferences also use JSON/TOML formats.
 
-Editörde File System panelinden `assets` altındaki desteklenen görseli seçip sprite oluşturun ya da 2D Scene viewport'una sürükleyin. Texture `AssetManager` üzerinden yüklenir, GPU kaynağı editör boyunca önbelleğe alınır ve yeni 2D Quad'a atanır. Inspector'dan layer ve tint düzenlenebilir. KTX2 kapsamı tek katmanlı 2D RGBA8 UNORM/SRGB ile base mip'tir; Basis/supercompressed ve GPU block-compressed formatlar desteklenmez. Sprite sheet/animasyon ve batching kapsam dışıdır.
+In the Editor, select a supported image under `assets` in the File System panel and create a sprite, or drag the image into the 2D Scene viewport. The Editor loads it through `AssetManager`, caches the GPU texture for its lifetime, and assigns it to a new 2D Quad. Layer and tint can be edited in the Inspector. KTX2 supports single-layer 2D RGBA8 UNORM/SRGB and the base mip; Basis/supercompressed and GPU block-compressed formats are unsupported. PNG Sprite Sheet grid metadata and frame playback are supported; named regions, padding/spacing, metadata hot reload, and batching remain out of scope.
 
-File System WAV ve OGG Vorbis dosyalarını tanır. Audio paneli ses önizlemesi ve ses düzeyi kontrolü sağlar; preview sesi durdurulduğunda veya Editor kapatıldığında bırakılır.
+The File System recognizes WAV and OGG Vorbis files. The Audio panel previews these assets and exposes volume control. Preview sounds are released when stopped or when the Editor shuts down.
 
-Shader'lar için `glslc` kullanılabiliyorsa GLSL, build sırasında SPIR-V'e çevrilir; değilse repodaki önceden derlenmiş shader'lar kullanılır. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
+If `glslc` is available, GLSL shaders are compiled to SPIR-V during the build; otherwise, precompiled shaders from the repository are used. See [Building and testing](BUILDING.md).
 
-`StratiumEngine.2D.Renderer.Demo`, Box2D kullanmadan temel 2D renderer'ı gösterir: renkli üçgen ve dikdörtgenler, alpha blending, çizim sırası ve Transform tabanlı animasyon. Vulkan penceresinde çalışır; sınırlı smoke test için `--frames=120` verilebilir.
+`StratiumEngine.2D.Renderer.Demo` demonstrates the basic 2D renderer without Box2D: colored triangles and rectangles, alpha blending, draw ordering, and Transform-based animation. It runs in a Vulkan window and accepts `--frames=120` for a bounded smoke run.
 
 ## 7. 3D Physics
 
-Physics modülü Jolt Physics kullanır. Aşağıdaki örnek bağımsız bir dinamik kutu gövdesi oluşturup simülasyonu manuel ilerletir:
+The Physics module uses Jolt Physics. This example creates a standalone dynamic box and steps the simulation manually:
 
 ```cpp
 Stratium::Physics::BodySettings body_settings;
@@ -217,7 +219,7 @@ if (const auto state = engine.GetPhysics().GetBodyState(body)) {
 }
 ```
 
-Entity'ye body bağlamak için önce Transform ekleyip World API'sini kullanın:
+To attach a body to an entity, add a Transform and use the World API:
 
 ```cpp
 const auto entity = engine.GetWorld().CreateEntity();
@@ -227,22 +229,22 @@ Stratium::Physics::BodySettings body_settings;
 body_settings.motion = Stratium::Physics::BodyMotion::Dynamic;
 const auto* body = engine.GetWorld().AddRigidBody(entity, body_settings);
 if (!body) {
-    // World/Engine hata bilgisini incele.
+    // Inspect the World/Engine error.
 }
 
 engine.StepPhysics(1.0f / 60.0f);
 const auto position = engine.GetWorld().TryGetTransform(entity)->GetLocalPosition();
 
-engine.GetWorld().DestroyEntity(entity); // Bağlı body de serbest bırakılır.
+engine.GetWorld().DestroyEntity(entity); // The attached body is released too.
 ```
 
-Dynamic body'lerde Physics, Transform'un konum/dönüşünü günceller. Static ve Kinematic body'lerde Transform, sabit Physics adımından önce gövdeye aktarılır. Physics body'leri Transform hiyerarşisinde root olmalıdır. Collider scale'i Transform scale'inden otomatik uygulanmaz. `World::RemoveRigidBody()` kullanın; registry üzerinden doğrudan component kaldırmak Physics kaynağını temizlemez.
+Physics updates the Transform position/rotation for dynamic bodies. For static and kinematic bodies, Transform is copied to Physics before each fixed step. Physics bodies must be root entities in the Transform hierarchy. Collider scale is not automatically derived from Transform scale. Use `World::RemoveRigidBody()`; directly removing the component through the registry will not clean up the Physics resource.
 
-Çalışan 3D fizik örneği `StratiumEngine.3D.Physics.Demo` hedefidir. Jolt ile kutu ve küre rigid body'lerini statik zemine düşürür; World dinamik body konum/dönüşlerini ECS Transform'larına aktarır ve örnek aynı Transform'lardan perspektifli sahneyi çizer. Örnek Vulkan backend'ini doğrular; `--frames=120` seçeneğiyle sınırlı çalıştırıldığında Physics ilerlemesini ve Transform senkronizasyonunu kontrol eder.
+The runnable 3D physics example is the `StratiumEngine.3D.Physics.Demo` target. It drops box and sphere rigid bodies onto a static floor using Jolt; World copies dynamic body positions and rotations to ECS Transforms, which the example uses to render the perspective scene. It verifies the Vulkan backend and, with `--frames=120`, checks that physics advanced and Transforms stayed synchronized.
 
 ## 8. 2D Physics (Box2D)
 
-`Physics2DWorld`, Box2D tabanlı 2D gövde dünyasıdır. `Engine` bunu otomatik başlatır; `World` üzerinden eklenen body'leri `Tick()`/`StepPhysics()` sırasında otomatik senkronize eder. 2D koordinatları metre, açıları radyan cinsindendir:
+`Physics2DWorld` is the Box2D-backed 2D body world. `Engine` initializes it automatically; bodies added through `World` are synchronized automatically during `Tick()`/`StepPhysics()`. 2D coordinates are in meters and angles are in radians:
 
 ```cpp
 auto& world = engine.GetWorld();
@@ -253,7 +255,7 @@ floor_settings.shape = Stratium::Physics::Shape2DType::Box;
 floor_settings.motion = Stratium::Physics::Body2DMotion::Static;
 floor_settings.half_extents = {10.0f, 0.5f};
 if (!world.AddRigidBody2D(floor, floor_settings)) {
-    // world.GetLastError() ile hatayı incele.
+    // Inspect world.GetLastError().
 }
 
 const auto ball = world.CreateEntity();
@@ -263,20 +265,20 @@ ball_settings.shape = Stratium::Physics::Shape2DType::Circle;
 ball_settings.motion = Stratium::Physics::Body2DMotion::Dynamic;
 ball_settings.radius = 0.5f;
 if (!world.AddRigidBody2D(ball, ball_settings)) {
-    // world.GetLastError() ile hatayı incele.
+    // Inspect world.GetLastError().
 }
 
 engine.StepPhysics(1.0f / 60.0f);
 const glm::vec3 synchronized_position = world.TryGetTransform(ball)->GetLocalPosition();
 ```
 
-`World::AddRigidBody2D()` Transform'daki XY konum ve Z ekseni dönüşünden Box2D gövdesini oluşturur. Dinamik body'lerin XY konum/dönüşü her fizik adımından sonra Transform'a yazılır; Z konumu korunur. Statik ve kinematik body'lerde Transform, adım öncesi Box2D'ye aktarılır. Body'ler generation-checked handle'larla yönetilir, yalnızca root entity'lere eklenebilir ve aynı entity'de 3D `RigidBody` ile birlikte kullanılamaz. Entity silinmesi veya `World::RemoveRigidBody2D()` body kaynağını serbest bırakır. `engine.GetPhysics2D()` düşük seviyeli Box2D durum ve kuvvet işlemlerine erişim sağlar.
+`World::AddRigidBody2D()` creates a Box2D body from the Transform's XY position and Z-axis rotation. Dynamic body XY position/rotation are written back to the Transform after each physics step; its Z position is preserved. Static and kinematic body Transforms are copied to Box2D before stepping. Bodies use generation-checked handles, may only be attached to root entities, and cannot coexist with a 3D `RigidBody` on the same entity. Destroying the entity or calling `World::RemoveRigidBody2D()` releases the body. `engine.GetPhysics2D()` provides lower-level Box2D state and force operations.
 
-Çalışan SDL_GPU/Vulkan pencere örneği `StratiumEngine.2D.Demo` hedefidir. Derleme kılavuzundaki komutla başlatabilir; `--frames=120` seçeneğiyle 120 frame çizip otomatik kapatabilirsiniz.
+The runnable SDL_GPU/Vulkan window example is the `StratiumEngine.2D.Demo` target. Run it using the build guide; pass `--frames=120` to draw 120 frames and exit automatically.
 
 ## 9. Audio
 
-Audio modülü miniaudio kullanır. Ses dosyaları varsayılan olarak belleğe decode edilir; `streaming=true` ile akış halinde yüklenebilir:
+The Audio module uses miniaudio. Sounds are decoded into memory by default; set `streaming=true` to stream them:
 
 ```cpp
 const auto sound = engine.GetAudio().LoadSound("assets/audio/confirmation.wav");
@@ -286,23 +288,23 @@ if (sound) {
 }
 ```
 
-`AudioEngine` durdurma, ses kaldırma ve master volume kontrolünü de sağlar. `Engine::Initialize()` ses aygıtını başlatır ve `Engine::Shutdown()` sesleri ve aygıtı temizler.
+`AudioEngine` also supports stopping and unloading sounds and controlling master volume. `Engine::Initialize()` initializes the audio device, and `Engine::Shutdown()` cleans up sounds and the device.
 
 ## 10. Assets
 
-`AssetManager`, verilen asset root altından metin veya binary dosyaları yükler ve root içinde kalacak şekilde atomik dosya değiştirme ile `Write()` üzerinden kalıcı varlık oluşturup güncelleyebilir. Aynı normalize edilmiş yol tekrar yüklenirse cache'deki handle döner ve her yükleme bir referans edinir:
+`AssetManager` loads text or binary files under a configured asset root and can create or replace persistent assets with `Write()` using atomic file replacement while keeping writes inside that root. Loading the same normalized path again returns the cached handle and acquires another reference:
 
 ```cpp
 #include "StratiumEngine/Assets/AssetManager.hpp"
 
 Stratium::Assets::AssetManager assets;
 if (!assets.Initialize({"assets"})) {
-    // assets.GetLastError() başlatma hatasını verir.
+    // Inspect assets.GetLastError().
 }
 
 const auto script = assets.Load("scripts/startup.lua");
 if (!script) {
-    // Dosya bulunamadı veya yol root dışına çıkıyor.
+    // The file is missing or the path escapes the root.
 }
 else if (const auto* data = assets.Get(script)) {
     const std::string_view source = data->GetText();
@@ -315,13 +317,13 @@ if (script) {
 assets.Shutdown();
 ```
 
-Mutlak yollar, `..` bileşenleri ve root dışına yönelen symlink'ler reddedilir. Son referans `Unload()` ile bırakılınca içerik bellekten çıkar; slot tekrar kullanılınca generation değişir ve eski handle geçersiz kalır. Dosyalar şu an bütünüyle belleğe yüklenir. `Engine` bir AssetManager örneğinin sahibidir ve kapatırken onu temizler; proje asset root'unu `engine.GetAssets().Initialize(config)` ile açıkça başlatın. GPU/Audio importer'ları, streaming ve async yükleme henüz eklenmemiştir.
+Absolute paths, `..` components, and symlinks resolving outside the root are rejected. Content is released when its final reference is unloaded; reusing a slot advances its generation and invalidates the old handle. Files are currently loaded fully into memory. `Engine` owns an AssetManager and shuts it down with the Engine; explicitly initialize the project asset root using `engine.GetAssets().Initialize(config)`. GPU/Audio importers, streaming, and asynchronous loading are not implemented yet.
 
-`Write(relative_path, content)` varlığı assets root altına atomik olarak kaydeder; geçersiz/root dışına çıkan yollar reddedilir ve daha önce cache'e alınmış aynı varlığın içeriği mevcut handle'lar korunarak yenilenir. Bu API, AssetManager'ın serialize edilmiş ECS/Renderer nesnelerini değil dosya tabanlı asset içeriğini kalıcılaştırır.
+`Write(relative_path, content)` atomically persists an asset under the root, rejects invalid or escaping paths, and refreshes cached contents for that path without invalidating existing handles. This API persists file-based asset contents, not serialized ECS/Renderer objects.
 
-`SceneSerializer` JSON şema v1 biçiminde yazar; internal scene serializer version 6 entity adı, Transform, hierarchy, render asset references, Physics settings, Lua Script, scene type, Camera ve Light verilerini saklar. Eski scene version 1–5 dosyaları okunabilir. Runtime handle'ları ve Physics hızları saklanmaz; Physics body'leri Transform'dan yeniden oluşturulur. Scene başına yalnızca bir 2D/3D renderable türü kullanılabilir. Her entity Transform taşımalıdır. Özel ECS component havuzları desteklenmez; kaydetme bunları sessizce atmak yerine hata döndürür.
+`SceneSerializer` writes JSON schema v1; internal scene serializer version 7 stores entity names, Transform/hierarchy, render asset references, Physics settings, Lua Script, scene type, Camera, Light, and Sprite Sheet metadata/playback state. Legacy scene versions 1–6 remain readable. Runtime handles and Physics velocities are not persisted; Physics bodies are recreated from saved Transforms. A scene can contain either 2D or 3D renderables, not both. Every entity must have a Transform. Custom ECS component pools are unsupported; serialization reports them rather than silently dropping them.
 
-Genel oyun verileri için `JsonDataSerializer`, kullanıcı payload'ını `stratium.data` formatı ve şema sürümü v1 içeren bir JSON envelope'ında saklar. JSON payload'ı obje, dizi veya skaler değer olabilir; hatalı belge ya da desteklenmeyen sürüm deserialize hatası verir ve mevcut hedef JSON değerini değiştirmez:
+For general game data, `JsonDataSerializer` stores an arbitrary payload in a JSON envelope with the `stratium.data` format identifier and schema version 1. The payload may be an object, array, or scalar. Malformed documents and unsupported versions fail deserialization without modifying the existing output value:
 
 ```cpp
 nlohmann::json data{{"level", 3}, {"unlocked", nlohmann::json::array({"forest"})}};
@@ -339,14 +341,14 @@ if (!Stratium::JsonDataSerializer::Deserialize(document, loaded, error)) {
 
 ## 11. Lua scripting
 
-`ScriptEngine`, sol2 ile seçilen Lua runtime'ını çalıştırır. Console ve entity başına Lua Script component'leri aynı allowlist tabanlı API'yi kullanır:
+`ScriptEngine` runs the selected Lua runtime through sol2. The console and entity Lua Script components share an allowlisted API:
 
 ```cpp
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
 Stratium::Scripting::ScriptEngine scripts;
 if (!scripts.Initialize(engine.GetWorld())) {
-    // scripts.GetLastError() başlatma hatasını verir.
+    // Inspect scripts.GetLastError().
 }
 
 if (!scripts.Execute(R"(
@@ -355,13 +357,13 @@ if (!scripts.Execute(R"(
     Stratium.Transform.set_position(
         entity, Stratium.Math.vec3(1.0, 2.0, 3.0))
 )", "startup")) {
-    // scripts.GetLastError() Lua hatasını ve chunk adını içerir.
+    // GetLastError() includes the Lua error and chunk name.
 }
 ```
 
-Editor Inspector'da seçili `.lua` asset'ini entity'ye ekleyin; `Enabled` durumu ve asset referansı sahne sürüm 6'da kaydedilir. Play başladığında her entity için ayrı global ortam oluşturulur. `on_start(self)` bir kez, `on_tick(self, dt)` sabit simülasyon adımında, `on_update(self, dt)` her frame ve `on_destroy(self)` instance kapanırken çağrılır. Play sırasında component eklenir/etkinleştirilir veya asset'i değiştirilirse runtime bunu senkronize eder; önceki instance `on_destroy`, yenisi `on_start` alır. Script dosyası değiştiğinde Play sırasında hot reload uygulanır. State taşımak için isteğe bağlı `on_save(self)` bir tablo döndürür; yeni ortam `on_reload(self, state)` tanımlayabilir. Bu callback yoksa yeni script `on_start` ile başlatılır. Ayrıntılar için [Lua rehberine](LUA_GUIDE.md) bakın.
+In the Editor Inspector, add the selected `.lua` asset to an entity; its enabled state and asset reference are stored in scene version 6. Play creates a separate global environment for each entity. `on_start(self)` runs once, `on_tick(self, dt)` runs on each fixed simulation step, `on_update(self, dt)` runs each frame, and `on_destroy(self)` runs when the instance stops. Components added/enabled or reassigned during Play are synchronized: the old instance receives `on_destroy` before the replacement receives `on_start`. Script file changes are hot-reloaded during Play. Optional `on_save(self)` can return a table for state migration to `on_reload(self, state)`; without `on_reload`, the replacement script starts through `on_start`. See the dedicated [Lua guide](LUA_GUIDE.md).
 
-Önerilen script iskeleti:
+Recommended script template:
 
 ```lua
 local Stratium = require("stratium")
@@ -376,14 +378,14 @@ function on_update(self, dt)
 end
 ```
 
-`stratium.core` çalışma durumu ve entity sayısını; `stratium.ecs` entity adını, aramayı, parent ilişkisini ve Transform varlığını; `stratium.entity`, `stratium.transform` ve `stratium.math` entity/Transform/vektör işlemlerini sağlar. `stratium.input` klavye, mouse, metin ve modifier durumlarını sorgular. `stratium.audio` proje içindeki WAV/OGG sesleri oynatıp durdurabilir ve ses düzeyini değiştirebilir; başarısız işlemler `(false, hata)` döndürür. `stratium.physics` body durumu ve 2D/3D raycast sorgularına ek olarak `on_collision(self, event)` callback'ini sunar; event tablosunda `type` (`"begin"`/`"end"`), `dimension` (`"2d"`/`"3d"`) ve `other` entity'si bulunur. Fizik oluşturma veya değiştirme API'si Lua'ya açılmaz.
+`stratium.core` exposes play state and entity count; `stratium.ecs` provides entity names, lookup, parent relationships, and Transform presence; `stratium.entity`, `stratium.transform`, and `stratium.math` provide entity, Transform, and vector operations. `stratium.input` queries keyboard, mouse, text, and modifier state. `stratium.audio` can play/stop project WAV/OGG assets and adjust volume; failed operations return `(false, error)`. `stratium.physics` exposes body-state and 2D/3D raycast queries, plus the `on_collision(self, event)` callback. The event table contains `type` (`"begin"`/`"end"`), `dimension` (`"2d"`/`"3d"`), and the `other` entity. Lua cannot create or modify Physics bodies.
 
-`stratium.assets.read_text(asset_id)` yalnızca `assets/` altındaki `.json`, `.toml`, `.txt` ve `.csv` dosyalarını, 1 MiB sınırıyla okur ve `(metin, hata)` döndürür. `stratium.graphics` yalnızca `is_available()` sorgusunu sağlar; render kaynaklarına erişim sunmaz. `stratium.editor` dahil diğer modüller allowlist dışında kalır. `require` ile yalnızca `stratium`, `stratium.core`, `stratium.ecs`, `stratium.entity`, `stratium.transform`, `stratium.math`, `stratium.input`, `stratium.audio`, `stratium.physics`, `stratium.assets` ve `stratium.graphics` yüklenebilir. Ana `stratium` tablosu da aynı modülleri alt tablolar olarak sunar.
+`stratium.assets.read_text(asset_id)` reads only `.json`, `.toml`, `.txt`, and `.csv` files under `assets/`, with a 1 MiB limit, and returns `(text, error)`. `stratium.graphics` only exposes the `is_available()` query; it does not expose render resources. Other modules, including `stratium.editor`, are not allowlisted. `require` only loads `stratium`, `stratium.core`, `stratium.ecs`, `stratium.entity`, `stratium.transform`, `stratium.math`, `stratium.input`, `stratium.audio`, `stratium.physics`, `stratium.assets`, and `stratium.graphics`. The root `stratium` table also exposes these modules as subtables.
 
-Her callback ve script yükleme 200.000 Lua instruction bütçesine, script dosyaları 1 MiB boyut sınırına tabidir. Her `ScriptEngine` VM'i, entity script'leri arasında paylaşılan 64 MiB Lua heap kotası uygular; native C++/Audio/Assets allocations bu kotaya dahil değildir. LuaJIT FFI, `io`, `os`, `debug`, `package`, `dofile`, `loadfile` ve dinamik `load` açılmaz. Instruction bütçesi ve heap kotası güvenlik sandbox'ı değildir; yalnızca güvenilen script'leri çalıştırın. Yükleme, callback ve hot-reload hataları asset/entity/callback bağlamıyla Editor Output ve Inspector'da gösterilir. `ScriptEngine` kapatılmadan önce bağlı `World` yaşamaya devam etmelidir.
+Script loading and each callback have a 200,000 Lua instruction budget; script files are limited to 1 MiB. Each `ScriptEngine` VM also has a shared 64 MiB Lua heap quota across all entity scripts; native C++/Audio/Assets allocations are outside this quota. LuaJIT FFI, `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, and dynamic `load` are unavailable. Neither the instruction budget nor the heap quota is a security sandbox; run trusted scripts only. Runtime load, callback, and hot-reload errors include asset/entity/callback context in Editor Output and Inspector. The bound `World` must outlive the `ScriptEngine`.
 
-`STRATIUM_LUA_BACKEND` değeri `AUTO`, `LUAJIT` veya `LUA54` olabilir. `AUTO`, gerekli MinGW araçları ve POSIX shell bulunduğunda LuaJIT 2.1'i, aksi halde Lua 5.4.8'i seçer. LuaJIT şu an MinGW ile sınırlıdır ve uygulamanın yanında `lua51.dll` gerektirir. Ayrıntılar için [Derleme ve test](BUILDING.md) belgesine bakın.
+`STRATIUM_LUA_BACKEND` accepts `AUTO`, `LUAJIT`, or `LUA54`. `AUTO` selects LuaJIT 2.1 when the required MinGW tools and POSIX shell are available, and Lua 5.4.8 otherwise. LuaJIT currently requires MinGW and `lua51.dll` beside the application. See [Building and testing](BUILDING.md).
 
-## Sonraki adımlar
+## Next steps
 
-Mevcut sınırlamalar ve planlanan geliştirmeler [Yol haritası](ROADMAP.md) dosyasında takip edilir.
+Current limitations and planned work are tracked in the [roadmap](ROADMAP.md).

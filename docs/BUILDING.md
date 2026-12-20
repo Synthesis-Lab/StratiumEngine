@@ -1,27 +1,29 @@
-# Derleme ve test
+# Building and testing
 
-Bu belge, Stratium Engine'i Windows üzerinde yapılandırmak, derlemek ve test etmek için gereken araçları ve komutları açıklar.
+**Language:** English · [Türkçe](tr/BUILDING.md)
 
-## Gereksinimler
+This guide covers the tools and commands needed to configure, build, and test Stratium Engine on Windows.
+
+## Requirements
 
 - Windows
-- CMake 3.21 veya üzeri; CLion ile gelen CMake de kullanılabilir
-- C++20 destekleyen bir derleyici
+- CMake 3.21 or newer (the CMake bundled with CLion is supported)
+- A C++20-capable compiler
 - Ninja
-- İlk yapılandırmada FetchContent bağımlılıklarını indirmek için internet erişimi
-- LuaJIT backend'i seçildiğinde MinGW, `mingw32-make` ve POSIX shell araçları (ör. Git for Windows)
+- Internet access on the first configure to fetch dependencies
+- For the LuaJIT backend: MinGW, `mingw32-make`, and POSIX shell utilities (for example, Git for Windows)
 
-SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2 ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
+SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
 
-SDL_GPU renderer Vulkan backend'ini kullanır. Vulkan SDK yapılandırma ve derleme için zorunlu değildir; kuruluysa GLSL shader'larını `glslc` ile yeniden derleyebilir. SDK olmadan depodaki önceden derlenmiş SPIR-V shader'ları kullanılır. Çalışma zamanında Vulkan destekleyen grafik sürücüsü gerekir.
+The SDL_GPU renderer uses the Vulkan backend. The Vulkan SDK is not required to configure or build; if installed, `glslc` can recompile GLSL shaders. Without it, the precompiled SPIR-V shaders in the repository are used. A Vulkan-capable graphics driver is required at runtime.
 
-## CLion ile
+## With CLion
 
-CLion'da `windows-debug` veya `windows-release` CMake preset'ini seçin. IDE'nin CMake ve Ninja araçları kullanılabilir.
+Select the `windows-debug` or `windows-release` CMake preset. CLion's bundled CMake and Ninja can be used.
 
-## PowerShell ile
+## With PowerShell
 
-CLion'un araçlarını kullanarak Debug yapılandırmasını hazırlayın ve derleyin:
+Use the tools bundled with CLion to configure and build Debug:
 
 ```powershell
 $cmake = "$env:LOCALAPPDATA\Programs\CLion\bin\cmake\win\x64\bin\cmake.exe"
@@ -30,11 +32,11 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 & $cmake --build --preset windows-debug
 ```
 
-Release için `windows-debug` yerine `windows-release` kullanın.
+For Release, replace `windows-debug` with `windows-release`.
 
 ## Vulkan demos
 
-Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik örnekleri derlenir. Hepsi gerçek SDL_GPU Vulkan penceresi açar:
+The 2D renderer, 2D physics, perspective 3D renderer, and 3D physics examples are built by default. All open real SDL_GPU Vulkan windows:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.2D.Renderer.Demo StratiumEngine.2D.Demo StratiumEngine.3D.Demo StratiumEngine.3D.Physics.Demo
@@ -44,7 +46,7 @@ Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik �
 & .\out\build\windows-debug\examples\StratiumEngine.3D.Physics.Demo.exe
 ```
 
-2D renderer örneği alfa karışımlı renkli şekilleri, Transform matrislerini ve çizim sırasını gösterir. 2D fizik örneği Box2D ile hareket eden bir kutuyu; 3D renderer örneği perspektifli, dönen bir küpü ve ECS `MeshRender` üçgenini çizer. 3D fizik örneği Jolt ile statik zeminde çarpışan kutuları ve bir küreyi simüle edip ECS Transform'larından render eder. Otomatik smoke run için sınırlı frame sayısı verin; 3D fizik örneği ayrıca simülasyon ilerlemesini ve Transform senkronizasyonunu doğrular:
+The 2D renderer example demonstrates alpha-blended colored shapes, Transform matrices, and draw ordering. The 2D physics example draws a Box2D-driven box; the 3D renderer example draws a perspective rotating cube and an ECS `MeshRender` triangle. The 3D physics example simulates boxes and a sphere colliding with a static floor using Jolt, then renders their ECS Transforms. Pass a frame limit for an automated smoke run; the 3D physics example also verifies physics advancement and Transform synchronization:
 
 ```powershell
 & .\out\build\windows-debug\examples\StratiumEngine.2D.Renderer.Demo.exe --frames=120
@@ -53,9 +55,9 @@ Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik �
 & .\out\build\windows-debug\examples\StratiumEngine.3D.Physics.Demo.exe --frames=120
 ```
 
-Örnekleri derlememek için CMake yapılandırmasına `-DSTRATIUM_BUILD_EXAMPLES=OFF` ekleyin.
+To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
 
-Dear ImGui tabanlı editör her CMake yapılandırmasında bulunur; eski CLion profillerindeki `STRATIUM_BUILD_EDITOR=OFF` ayarı da hedefi gizlemez. CMake modelini yenileyin; `StratiumEngine.Editor` hedefi ve Run yapılandırması listelenir. Komut satırından derleyip çalıştırmak için:
+The Dear ImGui-based editor is included in every CMake configuration; stale `STRATIUM_BUILD_EDITOR=OFF` values in existing CLion profiles will not hide the target. Reload the CMake project and `StratiumEngine.Editor` will appear as a build target and run configuration. To build and run from the command line:
 
 ```powershell
 & $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
@@ -63,15 +65,15 @@ Dear ImGui tabanlı editör her CMake yapılandırmasında bulunur; eski CLion p
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
 ```
 
-Editör MVP'si Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo ve Lua konsolunu içerir. PNG sprite'lar 2D, statik GLB modelleri 3D viewport'a bırakılabilir; destek ve sınırlamalar için [Editor hazırlık notlarına](EDITOR_PREPARATION.md) bakın. Gerçek Vulkan pencere smoke testi:
+The editor MVP includes Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo, and a Lua console. PNG sprites can be dropped into the 2D viewport and static GLB models into the 3D viewport; see the [Editor preparation notes](EDITOR_PREPARATION.md) for supported features and limitations. To run the real Vulkan-window smoke test:
 
 ```powershell
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe --frames=120
 ```
 
-Dear ImGui backend smoke uygulaması ayrıca şu şekilde etkinleştirilebilir:
+The Dear ImGui backend smoke app can be enabled separately:
 
-Scene görünümünde 2D pan için orta fare tuşuyla sürükleyin ve tekerlekle yakınlaştırın; 3D orbit için sağ fare tuşuyla sürükleyip tekerlekle yakınlaştırın/uzaklaştırın.
+In the Scene view, use middle-drag to pan in 2D and the wheel to zoom; in 3D, right-drag to orbit and the wheel to zoom.
 
 ```powershell
 & $cmake --preset windows-debug -DSTRATIUM_BUILD_EDITOR_BACKEND_DEMO=ON -DCMAKE_MAKE_PROGRAM="$ninja"
@@ -79,56 +81,56 @@ Scene görünümünde 2D pan için orta fare tuşuyla sürükleyin ve tekerlekle
 & .\out\build\windows-debug\examples\StratiumEngine.Editor.Backend.Demo.exe --frames=120
 ```
 
-Her iki uygulama Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend'lerini gerçek Vulkan render pass'inde kullanır.
+Both applications use Dear ImGui v1.92.5's SDL3 platform and SDL_GPU renderer backends on a real Vulkan render pass.
 
-## Lua backend seçimi
+## Selecting a Lua backend
 
-`STRATIUM_LUA_BACKEND` aşağıdaki değerleri alır:
+`STRATIUM_LUA_BACKEND` accepts:
 
-- `AUTO` (varsayılan): MinGW, `mingw32-make` ve POSIX shell bulunduğunda LuaJIT 2.1; aksi halde Lua 5.4.8 seçilir.
-- `LUAJIT`: LuaJIT'i açıkça seçer. Şu an MinGW ve POSIX shell gerektirir; Git for Windows shell'i otomatik aranır.
-- `LUA54`: standart Lua 5.4.8'i seçer.
+- `AUTO` (default): LuaJIT 2.1 when MinGW, `mingw32-make`, and a POSIX shell are available; otherwise Lua 5.4.8.
+- `LUAJIT`: explicitly selects LuaJIT. Currently requires MinGW and a POSIX shell; Git for Windows shell is searched automatically.
+- `LUA54`: selects standard Lua 5.4.8.
 
-Örneğin Lua 5.4'ü seçmek için CMake yapılandırmasına `-DSTRATIUM_LUA_BACKEND=LUA54` ekleyin. LuaJIT'in `lua51.dll` dosyası uygulamanın çalıştırılabilir dosyasıyla birlikte dağıtılmalıdır.
+To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure command. The LuaJIT `lua51.dll` must be deployed next to the application executable.
 
-`STRATIUM_RECOMPILE_SHADERS=OFF`, Vulkan SDK kurulu olsa bile shader derlemesini kapatır. İsteğe bağlı `STRATIUM_VULKAN_SDK_ROOT` veya `VULKAN_SDK` değişkenleri `glslc` aracını bulmak için kullanılabilir.
+`STRATIUM_RECOMPILE_SHADERS=OFF` disables shader compilation even if the Vulkan SDK is installed. The optional `STRATIUM_VULKAN_SDK_ROOT` or `VULKAN_SDK` variables can be used to locate `glslc`.
 
-## QC testlerini çalıştırma
+## Running QC tests
 
-Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser/history/viewport-math/palette/asset catalog testleri bulunur. Core scene testleri JSON serialization, legacy scene migration, schema validation ve scene loading davranışını da kapsar:
+After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math/palette/asset catalog. Core scene tests also cover JSON serialization, legacy scene migration, schema validation, and scene loading:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
 ```
 
-Ya da build dizininde doğrudan:
+Alternatively, run CTest directly:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\CLion\bin\cmake\win\x64\bin\ctest.exe" `
     --test-dir out\build\windows-debug --output-on-failure
 ```
 
-Audio testleri cihazsız kipte WAV/OGG decode ve oynatmayı, ses düzeyi/durdurma davranışını ve bozuk OGG hatasını doğrular. Gerçek aygıtta ses çıkışı ayrıca manuel doğrulama gerektirir.
+MinGW test targets copy required runtime DLLs next to their executables, so the compiler's DLL directory does not need to be added to the system `PATH`.
 
-Varsayılan Windows ses aygıtında kısa bir test tonu çalmak için:
+Audio tests verify WAV/OGG decoding and playback in no-device mode, volume/stop behavior, and malformed OGG errors. Actual audio output on a device requires a separate manual check.
+
+To play a short test tone through the default Windows audio device:
 
 ```powershell
 & .\out\build\windows-debug\modules\audio\StratiumEngine.Audio.Tests.exe --device-playback
 ```
 
-CTest Editor hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU gerektiren WAV/OGG preview play/stop, GLB upload/rollback, `BLEND` kaynaklarının yeniden bağlanması, gerçek `TrafficCone.glb` import'u, scene reopen, alpha-blended frame çizimi, desteklenen MSAA seviyelerinde frame submit, New/Load Scene kaydetme-atma-iptal kararları ve Play/Stop snapshot geri yüklemesi CTest'e kaydedilmemiş ayrı entegrasyon hedefindedir; Vulkan destekli makinede derleyip çalıştırın:
+CTest Editor targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. A separate Vulkan integration target, not registered with CTest, covers WAV/OGG preview play/stop, GPU GLB upload/rollback, rebinding `BLEND` resources, importing the real `TrafficCone.glb`, scene reopen, alpha-blended frame rendering, frame submission at supported MSAA levels, New/Load Scene save/discard/cancel decisions, and Play/Stop snapshot restoration. Build and run it on a Vulkan-capable machine:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
 & .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
 ```
 
-Release için `windows-debug` yollarını `windows-release` ile değiştirin. Dialog kararları ve Play/Stop motor geçişleri otomatik test edilir; gerçek fare/klavye UI akışları ayrıca manuel doğrulama gerektirir.
+Replace `windows-debug` with `windows-release` for Release. Dialog decisions and Play/Stop engine transitions are automated; real mouse/keyboard UI workflows still require separate manual verification.
 
-MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
+## Dependency versions
 
-## Bağımlılıkların sürümleri
+Dependency versions are pinned in the root CMake configuration. The current setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, toml++ `v3.4.0`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision.
 
-Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Güncel yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, toml++ `v3.4.0`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır.
-
-Linux ve macOS için CMake preset'leri veya desteklenen yapılandırmalar henüz sunulmamaktadır.
+CMake presets and supported configurations for Linux and macOS are not available yet.

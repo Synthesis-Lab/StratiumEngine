@@ -1,50 +1,52 @@
-# Editor entegrasyonu ve mevcut durum
+# Editor integration and current status
 
-Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır. Yeni Editor özellikleri dondurulmuştur; hedef build/test edilebilir bakım durumunda kalır ve yalnızca Core/runtime çalışmalarını engelleyen düzeltmeler sürer. Resmî geliştirme/doğrulama hedefi Windows'tur; ayrıntılı kullanıcı akışı için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
+**Language:** English · [Türkçe](tr/EDITOR_PREPARATION.md)
 
-## Proje ve çalışma alanı
+The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate from runtime modules. New Editor feature development is paused; the target remains buildable/testable in maintenance mode, with fixes limited to those blocking Core/runtime work. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) for user workflows and the [roadmap](ROADMAP.md) for product priorities.
 
-- Editor sahne açmadan proje merkezinde başlar. Kütüphane; proje oluşturma/içe aktarma, ad düzenleme, arama, sıralama, favori, yakın zamanda açılanlar ve kullanıcının seçtiği dizinlerin sınırlı taramasını destekler.
-- Kütüphaneden proje kaldırmak proje dosyalarını silmez. Import, `.stratium/project.toml` ve başlangıç sahnesi yollarını doğrular; eski `project.ini` okunabilir.
-- Yeni proje `scenes/main.stratium` içinde Camera/Light/Quad bileşenleri olan bir 2D sahneyle başlar. **File > New Scene** üzerinden yeni 2D ya da 3D sahne oluşturulur: 2D Camera/Light/Quad, 3D Camera/Light/Cube.
-- Pencere başlığı proje yokken `Stratium Engine`, proje açıkken `<sahne> - <proje> - Stratium Engine` biçimindedir.
-- Scene düzenleme ve Game runtime görünümü ayrı panellerdir. Game, Play sırasında sahnedeki birincil Camera'nın Transform ve projection değerlerini kullanır; editörün Scene orbit kamerasını kullanmaz.
-- Ayrı paneller: Hierarchy, Inspector, File System, Asset Inspector, Audio, Debugger, Scene ve Game. File System yalnızca proje kökü içindeki dosyalara erişir.
-- View menüsünde Stratium Dark/Light, UI Scale, Editor Font ve Scene MSAA ayarları bulunur. Scale değişimi temel ImGui stilini sıfırlayıp ölçeği bir kez uygular; tekrarlı ölçekleme `WindowBorderHoverPadding` değerini sıfırlamaz.
+## Project hub and workspace
 
-## ECS ve sahne düzenleme
+- The Editor opens at a project hub without loading a scene. The library supports project creation/import, display-name editing, search, sorting, favorites, recent projects, and bounded scans of user-selected directories.
+- Removing a library entry does not delete project files. Import validates `.stratium/project.toml` and startup-scene paths; legacy `project.ini` is readable.
+- New projects start with a 2D scene in `scenes/main.stratium` containing Camera/Light/Quad. **File > New Scene** creates a separate 2D or 3D scene: 2D Camera/Light/Quad or 3D Camera/Light/Cube.
+- The window title is `Stratium Engine` without a project, or `<scene> - <project> - Stratium Engine` with one open.
+- Scene editing and the Game runtime view are separate panels. During Play, Game uses the primary scene Camera's Transform and projection instead of the editor orbit camera.
+- Separate panels include Hierarchy, Inspector, File System, Asset Inspector, Audio, Debugger, Scene, and Game. File System is confined to the project root.
+- The View menu contains Stratium Dark/Light, UI Scale, Editor Font, and Scene MSAA settings. Scale changes rebuild the base ImGui style before applying the new scale, preventing cumulative reductions of `WindowBorderHoverPadding`.
 
-- Hierarchy entity oluşturma/silme/seçme, adlandırma, kopyalama ve parent seçimini sağlar. Inspector Transform, renderable, Camera, Light ve Lua Script bileşenlerini düzenler.
-- Scene 2D/3D türünü belge üzerinde saklar. 2D ve 3D renderable component'ları bir sahnede karıştırılmaz; UI, primitive oluşturma ve model import işlemlerinde tür uyumu doğrulanır.
-- Yeni sahnede Scene view için editör kamerası; Play sırasında Game paneli için birincil scene Camera kullanılır. Camera değerleri Inspector'da değiştirilebilir.
-- Light component'i yönlü/noktasal tür, renk, intensity ve enabled değerlerini taşır ve kaydedilir. Mevcut renderer scene Light component'larını aydınlatma kaynağı olarak henüz kullanmaz.
-- Undo/redo, transform ve scene editing işlemlerini snapshot history üzerinden geri alır. Physics body'li veya desteklenmeyen component havuzlu sahnelerde güvenli geri yükleme mümkün olmadığından history kapatılır.
-- Play başlangıcında edit scene snapshot'ı alınır; Stop, scene type dahil edit scene'i ve dirty state'i geri yükler.
+## ECS and scene editing
 
-## Asset ve File System akışı
+- Hierarchy creates, selects, names, duplicates, parents, and deletes entities. Inspector edits Transform, renderable, Camera, Light, and Lua Script components.
+- A scene stores its 2D/3D type. 2D and 3D renderable components cannot be mixed; primitive creation and model import validate scene type.
+- The Scene view uses the editor camera; during Play, Game uses the scene's primary Camera. Camera values are editable in the Inspector.
+- Light components store directional/point type, color, intensity, and enabled state. The renderer currently applies only the first enabled scene Light to 3D rendering.
+- Undo/redo uses snapshot history. It is disabled for scenes with Physics bodies or unsupported component pools where safe restoration is not available.
+- Play captures the edit-scene snapshot; Stop restores the edit scene, including scene type and dirty state.
 
-- `Editor::Initialize()` Engine `AssetManager`-ı proje `assets/` köküne bağlar. Asset ID'leri proje köküne göre çözülür; mutlak yol, traversal ve root dışına çıkan symlink reddedilir.
-- `Stratium::FileSystem::file_system` listeme, metin okuma/yazma, dizin oluşturma, yeniden adlandırma ve silme işlemlerini belirlenmiş proje kökü içinde sınırlar.
-- Asset catalog `.stratium/asset_catalog.v1` altında deterministik JSON metadata tutar. Asset import coverage format bazlıdır; Inspector CPU doğrulaması ve kullanıcıya açık unsupported/error tanıları sağlar.
-- GLB/OBJ 3D model import'u yalnızca 3D sahneye, sprite/görsel yerleştirme yalnızca 2D sahneye yapılır. GPU mesh/texture handle'ları scene dosyasında saklanmaz; asset ID'lerinden yeniden kurulur.
-- WAV/OGG sesleri Audio panelinde önizlenebilir. Lua script'leri `assets/` altında tutulur; detaylar [Lua rehberinde](LUA_GUIDE.md).
+## Asset and File System workflow
 
-## Kalıcılık ve geriye uyumluluk
+- `Editor::Initialize()` binds Engine `AssetManager` to the project `assets/` root. Asset IDs resolve from the project root; absolute paths, traversal, and symlinks resolving outside the root are rejected.
+- `Stratium::FileSystem::file_system` confines listing, text read/write, directory creation, rename, and deletion to its configured project root.
+- The asset catalog stores deterministic JSON metadata at `.stratium/asset_catalog.v1`. Import coverage is format-specific; the Inspector provides CPU validation and explicit unsupported/error diagnostics.
+- GLB/OBJ 3D models can be added only to 3D scenes; sprites/images only to 2D scenes. GPU mesh/texture handles are not serialized and are rebuilt from asset IDs.
+- WAV/OGG assets can be previewed in Audio. Lua scripts live under `assets/`; see the [Lua guide](LUA_GUIDE.md).
 
-- Proje ayarları `.stratium/project.toml`, Editor tercihleri kullanıcı dizinindeki `editor.toml` içinde tutulur. Proje merkezi JSON kütüphanesi atomik yazılır.
-- SceneSerializer JSON şema v1 yazar; internal scene serializer version 6 scene type, Camera, Light, Transform/hierarchy, renderable asset ID'leri, Physics ayarları ve Lua Script referanslarını saklar.
-- Legacy scene sürümleri 1–5 okunabilir. Eski sahnelerin türü renderable verilerinden çıkarılır; belirsiz veya karışık 2D/3D içerik reddedilir. Runtime/GPU handle'ları ve Physics hızları saklanmaz.
-- Sahne yükleme doğrulaması staging World üzerinde yapılır; başarısız dosya mevcut World'ü değiştirmez. Özel ECS component pool'ları serialize edilemiyorsa açık hata döner.
+## Persistence and compatibility
 
-## Renderer/runtime entegrasyonu
+- Project settings live in `.stratium/project.toml`; Editor preferences live in `editor.toml` under the user preferences directory. The project library uses atomic JSON writes.
+- SceneSerializer writes JSON schema v1; internal scene serializer version 7 stores scene type, Camera, Light, Transform/hierarchy, renderable asset IDs, Physics settings, Lua Script references, and Sprite Sheet metadata/playback state. Legacy versions 1–6 remain readable.
+- Legacy scene versions 1–6 remain readable. Legacy scene type is inferred from renderables; ambiguous or mixed 2D/3D content is rejected. Runtime/GPU handles and Physics velocities are not persisted.
+- Scene loading validates in a staging World; a failed document does not replace the active World. Unsupported custom ECS component pools fail explicitly.
 
-- `Engine::PollEvents(callback)` SDL event'lerini uygulama/overlay katmanına iletir. `Engine::SetPaused(true)` simulation ve Physics adımlarını durdurur, render döngüsünü korur.
-- 2D için `OrthographicCamera`/`Engine::BeginFrame2D`, 3D için `PerspectiveCamera`/`Engine::BeginFrame` kullanılır. Editor viewport ölçüleri drawable pixel cinsindendir.
-- Renderer Scene geometrisini swapchain viewport'una çizer; Dear ImGui overlay post-resolve UI pass'inde çizilir. Scene MSAA 1x/2x/4x/8x seçeneklerini yalnızca GPU destekliyorsa sunar.
-- Runtime modülleri Dear ImGui'ye bağlanmaz; Editor uygulaması UI ve proje iş akışının sahibidir.
+## Renderer/runtime integration
 
-## Doğrulama ve sınırlamalar
+- `Engine::PollEvents(callback)` forwards SDL events to the app/overlay layer. `Engine::SetPaused(true)` stops simulation and Physics steps while preserving rendering.
+- Use `OrthographicCamera`/`Engine::BeginFrame2D` for 2D and `PerspectiveCamera`/`Engine::BeginFrame` for 3D. Editor viewport dimensions are in drawable pixels.
+- The Renderer draws Scene geometry to the swapchain viewport; Dear ImGui renders in the post-resolve UI pass. Scene MSAA offers 1x/2x/4x/8x only when supported by the GPU.
+- Runtime modules do not depend on Dear ImGui; the Editor application owns UI and project workflows.
 
-- Test kapsamı scene serialization/migration, project library/startup, Editor history/theme/palette, FileSystem path containment, importer/parser ve Lua runtime testlerini içerir. SDL_GPU isteyen gerçek cihaz testleri ayrı entegrasyon testidir.
-- Editor üretime hazır değildir. Yeni Editor özellikleri beklemededir; Editor hedefi build/test edilebilir tutulur ve yalnızca Core/runtime ilerlemesini engelleyen bakım/hata düzeltmeleri yapılır. İlk güvenilirlik kapısı Windows Debug/Release build ve kayıtlı CTest sonuçlarıdır; GPU gerektiren Editor entegrasyonları ayrı doğrulanır. Windows export ve platform genişletmesi kapı sonrasında ayrıca kararlaştırılır; Linux/macOS desteği taahhüt edilmez.
-- Lua instruction/heap limitleri kaynak sınırlarıdır, güvenlik sandbox'ı değildir; yalnızca güvenilir script'ler çalıştırılmalıdır.
+## Validation and limitations
+
+- Tests cover scene serialization/migration, project library/startup, Editor history/theme/palette, File System path containment, importers/parsers, and Lua runtime behavior. SDL_GPU device tests are separate integration tests.
+- The Editor is not production-ready. New Editor features are deferred; the target remains buildable/testable, with maintenance fixes limited to those blocking Core/runtime progress. The initial reliability gate is Windows Debug/Release builds and registered CTest; GPU-required Editor integration tests are validated separately. Windows export and platform expansion require a post-gate decision; Linux/macOS support is not promised.
+- Lua instruction/heap limits are resource limits, not a security sandbox; run trusted scripts only.

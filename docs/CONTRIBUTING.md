@@ -1,52 +1,54 @@
-# Katkı ve işbirliği rehberi
+# Contributing and collaboration guide
 
-Stratium Engine açık kaynaklıdır ve katkılara açıktır. Hata bildirimi, fikir veya kod katkısı yaparken bu rehber; proje kapsamını, teknik standartları ve ortak çalışma biçimini tanımlar.
+**Language:** English · [Türkçe](tr/CONTRIBUTING.md)
 
-## Proje kapsamı ve gereksinimler
+Stratium Engine is open source and welcomes contributions. This guide describes the project scope, technical standards, and collaboration workflow for bug reports, ideas, and code changes.
 
-- Proje C++20 ile geliştirilir.
-- Şu an resmi geliştirme ve doğrulama hedefi Windows'tur. Linux/macOS için destek tamamlanmış kabul edilmemelidir.
-- CLion CMake profilleri veya CMake 3.21+ ve Ninja ile çalışılabilir.
-- Dış bağımlılıklar mümkün olduğunda CMake FetchContent ile sabitlenmiş revision/tag üzerinden yönetilir.
-- SDL3/SDL_GPU grafik ve girdi, Jolt 3D fizik, miniaudio ses, sol2 ile Lua scripting tercih edilen mevcut altyapıdır.
-- Projenin MIT lisansı ve bağımlılıkların kendi lisansları gözetilmelidir.
-- Konsol/Web, DirectX ve Metal şu an proje hedefi değildir.
+## Project scope and requirements
 
-## Kod ve mimari standartları
+- The project is developed in C++20.
+- Windows is currently the official development and validation target. Linux/macOS support should not be considered complete.
+- Use CLion CMake profiles, or CMake 3.21+ with Ninja.
+- Manage external dependencies through pinned revisions/tags with CMake FetchContent where practical.
+- The current technology choices are SDL3/SDL_GPU for graphics and input, Jolt for 3D physics, miniaudio for audio, and Lua through sol2.
+- Respect the MIT license of this project and the license terms of its dependencies.
+- Consoles/Web, DirectX, and Metal are not current project targets.
 
-- Modülleri `modules/<module>/` altında tutun; public başlıkları `include/StratiumEngine/<Module>/`, uygulamayı `src/`, ilgili testleri `tests/` altında düzenleyin.
-- Yeni modül için CMake alias'ını `Stratium::<Module>` ad alanında tanımlayın ve bağımlılıklarını açıkça belirtin.
-- Var olan kod biçimini izleyin: dört boşlukla girinti, açılış süslü parantezini yeni satırda kullanma ve açıklayıcı isimlendirme.
-- Public API'lerde mevcut sahiplik ve yaşam döngüsü kurallarını koruyun. Kaynak handle'larının kime ait olduğunu ve nasıl serbest bırakılacağını açıkça belirtin.
-- Hataları sessizce yutmayın. İlgili modülün mevcut hata raporlama yaklaşımını kullanın; belirsiz veya geçersiz girdi için açık hata sonucu sağlayın.
-- ECS `Each` callback'i içinde yapısal değişiklik yapmayın. `DeferredCommands`, `Registry&` alan kopyalanabilir komutları kuyruğa alır. `Flush`, Registry iterasyonu sırasında veya iç içe çağrıldığında hata verir ve yalnızca çağrı başında kuyrukta olan komutları çalıştırır; flush sırasında eklenenler sonraki flush'a kalır, boş komutlar reddedilir.
-- Yeni bağımlılık veya genel amaçlı soyutlama eklemeden önce mevcut modülleri ve tekrar kullanılabilir yardımcıları inceleyin.
-- Gereksiz yorum, ilgisiz refactor ve mevcut davranışı kapsamsız değiştiren düzenlemelerden kaçının.
+## Code and architecture standards
 
-## Katkı akışı
+- Keep modules under `modules/<module>/`; place public headers in `include/StratiumEngine/<Module>/`, implementation in `src/`, and related tests in `tests/`.
+- Define new module CMake aliases in the `Stratium::<Module>` namespace and declare dependencies explicitly.
+- Follow the existing style: four-space indentation, opening braces on a new line, and descriptive names.
+- Preserve ownership and lifecycle rules in public APIs. State clearly who owns each resource handle and how it is released.
+- Do not silently swallow errors. Use the module's existing error-reporting approach and return explicit failures for invalid input.
+- Do not perform structural changes inside ECS `Each` callbacks. `DeferredCommands` queues copyable commands that receive `Registry&`. `Flush` fails during Registry iteration or reentrant calls and executes only commands pending when that flush begins; commands added during a flush wait for the next one, and empty commands are rejected.
+- Inspect existing modules and reusable helpers before adding dependencies or generic abstractions.
+- Avoid unnecessary comments, unrelated refactors, and behavior changes outside the scope of the contribution.
 
-1. Hata veya özellik isteğinde beklenen davranışı, tekrar üretme adımlarını ve ilgili yapılandırmayı açıklayan bir issue açın. Küçük ve açık değişikliklerde doğrudan pull request gönderebilirsiniz.
-2. Değişikliği tek bir amaç etrafında tutun; modülün API'si veya kullanıcı davranışı değişiyorsa dokümantasyonu da güncelleyin.
-3. Uygun testleri ekleyin veya güncelleyin. Platforma bağlı olmayan mantığı mümkün olduğunca deterministik test edin.
-4. Pull request açıklamasında neyin değiştiğini, neden gerektiğini ve doğrulamak için hangi komutların çalıştırıldığını belirtin.
-5. Değişikliği incelemeye hazır, küçük ve anlaşılır tutun; inceleme geri bildirimlerini teknik gerekçelerle ele alın.
+## Contribution workflow
 
-## Derleme ve doğrulama
+1. For a bug or feature, open an issue describing expected behavior, reproduction steps, and relevant configuration. Small, well-scoped changes may go directly to a pull request.
+2. Keep each change focused; update documentation when module APIs or user-visible behavior change.
+3. Add or update relevant tests. Prefer deterministic tests for logic that does not depend on a platform.
+4. In the pull request description, explain what changed, why it is needed, and which commands were used to validate it.
+5. Keep changes reviewable and address review feedback with technical reasoning.
 
-Önce `` adımlarını izleyerek değişikliğinizi derleyin. Windows Debug testlerini çalıştırmak için:
+## Build and validation
+
+Follow [Building and testing](BUILDING.md) first. To build and run Windows Debug tests:
 
 ```powershell
 cmake --build --preset windows-debug
 cmake --build --preset windows-debug --target test
 ```
 
-Release yapılandırmasında da build veya davranış etkileniyorsa karşılık gelen `windows-release` preset'ini doğrulayın. Değişiklik Lua/CMake backend'ine özgüyse, mümkün olduğunda hem LuaJIT hem Lua 5.4 yapılandırmalarını test edin. Yerel ortam nedeniyle bir doğrulama yapılamadıysa bunu pull request'te açıkça belirtin.
+Also validate the `windows-release` preset when the change affects Release builds or behavior. For Lua/CMake backend changes, test both LuaJIT and Lua 5.4 where possible. Clearly report validation that could not be performed due to local environment limitations.
 
-Göndermeden önce `git diff --check` çalıştırın ve değişiklik kapsamını gözden geçirin. Bu proje için ayrı bir otomatik formatter/linter zorunluluğu tanımlanmamıştır; mevcut dosya biçimine uyun.
+Before submitting, run `git diff --check` and review the scope of the change. The project does not currently require a separate automated formatter or linter; follow the existing file style.
 
-## İletişim ve davranış
+## Communication and conduct
 
-- Teknik tartışmalarda saygılı, konuya odaklı ve yapıcı olun.
-- Hata raporlarında mümkünse işletim sistemi, derleyici, CMake preset'i ve ilgili hata çıktısını ekleyin; kişisel yolları, token'ları veya gizli bilgileri paylaşmayın.
-- Büyük tasarım değişikliklerini uygulamadan önce issue veya tartışma üzerinden kapsamı netleştirin.
-- Katkılar MIT lisanslı projeye uygun olmalı; üçüncü taraf kod ve içeriklerin lisans koşulları korunmalıdır.
+- Keep technical discussions respectful, constructive, and focused.
+- When reporting an issue, include the OS, compiler, CMake preset, and relevant output where possible. Do not share personal paths, tokens, or other sensitive information.
+- Discuss the scope of large design changes in an issue or discussion before implementation.
+- Contributions must comply with this project's MIT license and preserve third-party license terms.
