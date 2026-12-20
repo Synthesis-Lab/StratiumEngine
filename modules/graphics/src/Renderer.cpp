@@ -469,7 +469,8 @@ namespace Stratium::Graphics {
             std::uint32_t width, std::uint32_t height,
             std::span<const std::byte> pixels,
             SDL_GPUTextureFormat format =
-                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+            bool generate_mipmaps = false)
         {
             constexpr std::uint64_t BytesPerPixel = 4;
             const std::uint64_t texel_count =
@@ -496,7 +497,16 @@ namespace Stratium::Graphics {
             texture_info.width = width;
             texture_info.height = height;
             texture_info.layer_count_or_depth = 1;
-            texture_info.num_levels = 1;
+            std::uint32_t num_levels = 1;
+            if (generate_mipmaps) {
+                auto largest_dimension = std::max(width, height);
+                while (largest_dimension > 1 && num_levels < 16) {
+                    largest_dimension =
+                        std::max(1u, largest_dimension / 2);
+                    ++num_levels;
+                }
+            }
+            texture_info.num_levels = num_levels;
             texture_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
             SDL_GPUTexture* gpu_texture =
                 SDL_CreateGPUTexture(device, &texture_info);
@@ -555,6 +565,10 @@ namespace Stratium::Graphics {
                 gpu_texture, 0, 0, 0, 0, 0, width, height, 1};
             SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
             SDL_EndGPUCopyPass(copy_pass);
+            if (generate_mipmaps) {
+                SDL_GenerateMipmapsForGPUTexture(
+                    upload_command_buffer, gpu_texture);
+            }
             if (!SDL_SubmitGPUCommandBuffer(upload_command_buffer)) {
                 last_error = "Could not submit texture upload: ";
                 last_error += SDL_GetError();
@@ -1271,7 +1285,7 @@ namespace Stratium::Graphics {
     }
 
     TextureHandle Renderer::CreateTextureFromPNG(
-        std::span<const std::byte> png_data)
+        std::span<const std::byte> png_data, bool generate_mipmaps)
     {
         if (!m_impl) {
             return {};
@@ -1282,7 +1296,9 @@ namespace Stratium::Graphics {
             return {};
         }
         return m_impl->CreateTexture(
-            image.width, image.height, image.rgba8);
+            image.width, image.height, image.rgba8,
+            SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+            generate_mipmaps);
     }
 
     TextureHandle Renderer::CreateTextureFromJPEG(

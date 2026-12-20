@@ -12,6 +12,7 @@
 #include "EditorFontValidation.hpp"
 #include "EditorPalette.hpp"
 #include "SpriteSheetMetadata.hpp"
+#include "LuaTemplateMigration.hpp"
 #include "GltfAssetParser.hpp"
 #include "ObjAssetParser.hpp"
 #include "ViewportMath.hpp"
@@ -55,6 +56,8 @@ namespace Stratium::Editor {
         constexpr std::size_t MaximumGltfAssetBytes = 256u * 1024u * 1024u;
         constexpr std::size_t MaximumGltfPrimitiveVertices = 5u * 1024u * 1024u;
         constexpr std::uintmax_t MaximumEditorFontBytes = 32u * 1024u * 1024u;
+        constexpr std::uintmax_t MaximumScriptMigrationBytes =
+            1024u * 1024u;
         constexpr float EditorFontSizePixels = 16.0f;
 
         struct MSAASampleOption {
@@ -400,12 +403,14 @@ namespace Stratium::Editor {
 
         m_layout_initialized =
             std::filesystem::exists(
-                m_preferences_directory / "layout-v4.ini", filesystem_error);
+                m_preferences_directory / "layout-v5.ini",
+                filesystem_error);
         if (filesystem_error) {
             SetLastError("Could not inspect editor layout preferences: " +
                          filesystem_error.message());
         }
         initialize_theme();
+        MigrateGeneratedLuaTemplates();
         std::string vscode_error;
         if (!ConfigureVisualStudioCodeIntegration(vscode_error)) {
             PushOutput(
@@ -581,7 +586,7 @@ namespace Stratium::Editor {
             const ImGuiID bottom = ImGui::DockBuilderSplitNode(
                 center, ImGuiDir_Down, 0.22f, nullptr, &center);
             const ImGuiID top = ImGui::DockBuilderSplitNode(
-                center, ImGuiDir_Up, 0.105f, nullptr, &center);
+                center, ImGuiDir_Up, 0.12f, nullptr, &center);
             ImGuiID assets = bottom;
             const ImGuiID diagnostics = ImGui::DockBuilderSplitNode(
                 assets, ImGuiDir_Right, 0.42f, nullptr, &assets);
@@ -969,19 +974,6 @@ namespace Stratium::Editor {
             "Toolbar", nullptr,
             ImGuiWindowFlags_NoScrollbar |
                 ImGuiWindowFlags_NoScrollWithMouse);
-        if (m_branding_texture && m_branding_texture_width != 0 &&
-            m_branding_texture_height != 0) {
-            const float max_height =
-                std::max(28.0f, ImGui::GetFrameHeightWithSpacing() * 1.25f);
-            const float width = max_height *
-                static_cast<float>(m_branding_texture_width) /
-                static_cast<float>(m_branding_texture_height);
-            ImGui::Image(
-                static_cast<ImTextureID>(
-                    reinterpret_cast<intptr_t>(m_branding_texture)),
-                {width, max_height});
-            ImGui::SameLine();
-        }
         const auto place_toolbar_item = [](float item_width) {
             const auto& style = ImGui::GetStyle();
             if (ImGui::GetCursorPosX() >
@@ -997,8 +989,10 @@ namespace Stratium::Editor {
                 ImGui::GetStyle().FramePadding.x * 2.0f;
         };
         const bool paused = m_engine.IsPaused();
+        const float toolbar_height =
+            std::max(30.0f, ImGui::GetFrameHeightWithSpacing());
         ImGui::BeginDisabled(!paused || m_play_session_active);
-        if (ImGui::Button("New Scene")) {
+        if (ImGui::Button("New Scene", {0.0f, toolbar_height})) {
             m_show_new_scene_confirmation = true;
             m_open_new_scene_popup_pending = true;
         }
@@ -1008,11 +1002,13 @@ namespace Stratium::Editor {
                              ? (paused ? "\ue13b  Resume" : "\ue12b  Pause")
                              : "\ue13b  Play"));
         if (!m_play_session_active) {
-            if (ImGui::Button("\ue13b  Play")) {
+            if (ImGui::Button("\ue13b  Play", {0.0f, toolbar_height})) {
                 StartPlaySession();
             }
         } else {
-            if (ImGui::Button(paused ? "\ue13b  Resume" : "\ue12b  Pause")) {
+            if (ImGui::Button(
+                    paused ? "\ue13b  Resume" : "\ue12b  Pause",
+                    {0.0f, toolbar_height})) {
                 if (!m_engine.SetPaused(!paused)) {
                     SetLastError("Could not change simulation state: " +
                                  m_engine.GetLastError());
@@ -1021,13 +1017,14 @@ namespace Stratium::Editor {
                 }
             }
             place_toolbar_item(button_width("\ue169  Stop"));
-            if (ImGui::Button("\ue169  Stop")) {
+            if (ImGui::Button(
+                    "\ue169  Stop", {0.0f, toolbar_height})) {
                 StopPlaySession();
             }
         }
         place_toolbar_item(button_width("\ue14f  Save"));
         ImGui::BeginDisabled(!paused || m_play_session_active);
-        if (ImGui::Button("\ue14f  Save")) {
+        if (ImGui::Button("\ue14f  Save", {0.0f, toolbar_height})) {
             SaveScene();
         }
         ImGui::EndDisabled();
@@ -1035,7 +1032,7 @@ namespace Stratium::Editor {
         ImGui::BeginDisabled(
             !paused || m_play_session_active || !CanUseHistory() ||
             !m_history->CanUndo());
-        if (ImGui::Button("\ue18c  Undo")) {
+        if (ImGui::Button("\ue18c  Undo", {0.0f, toolbar_height})) {
             RestoreHistoryState(false);
         }
         ImGui::EndDisabled();
@@ -1043,7 +1040,7 @@ namespace Stratium::Editor {
         ImGui::BeginDisabled(
             !paused || m_play_session_active || !CanUseHistory() ||
             !m_history->CanRedo());
-        if (ImGui::Button("\ue145  Redo")) {
+        if (ImGui::Button("\ue145  Redo", {0.0f, toolbar_height})) {
             RestoreHistoryState(true);
         }
         ImGui::EndDisabled();
@@ -2478,7 +2475,7 @@ namespace Stratium::Editor {
                 start_file_operation(FileOperation::CreateDirectory);
             }
             ImGui::BeginDisabled(!browsing_assets);
-            if (ImGui::MenuItem("Rigidbody Script")) {
+            if (ImGui::MenuItem("New Script")) {
                 CreateLuaScriptAsset();
             }
             ImGui::EndDisabled();
@@ -2984,15 +2981,6 @@ namespace Stratium::Editor {
         ImGui::End();
     }
 
-    void Editor::SetBrandingTexture(
-        SDL_GPUTexture* texture, std::uint32_t width,
-        std::uint32_t height) noexcept
-    {
-        m_branding_texture = texture;
-        m_branding_texture_width = width;
-        m_branding_texture_height = height;
-    }
-
     bool Editor::OpenSelectedLuaAsset()
     {
         std::string extension = m_selected_asset_path.extension().string();
@@ -3087,7 +3075,8 @@ namespace Stratium::Editor {
         }
 
         constexpr std::string_view LuaDeclarations = R"lua(
----@meta stratium
+---@meta
+---@module 'stratium'
 
 ---@class StratiumEntity
 ---@field index integer
@@ -3102,24 +3091,45 @@ namespace Stratium::Editor {
 ---@field w number
 ---@class StratiumQuat: StratiumVec4
 
+---@type StratiumRuntime
 local Stratium = {}
+
+---@class StratiumRuntime
+---@field Core StratiumCore
+---@field Entity StratiumEntityApi
+---@field ECS StratiumEcsApi
+---@field Transform StratiumTransformApi
+---@field Math StratiumMathApi
+---@field Input StratiumInputApi
+---@field Audio StratiumAudioApi
+---@field Physics StratiumPhysicsApi
+---@field Assets StratiumAssetsApi
+---@field Graphics StratiumGraphicsApi
+---@field Scene StratiumSceneApi
 
 ---@class StratiumCore
 ---@field is_playing fun(): boolean
 ---@field entity_count fun(): integer
+---@type StratiumCore
 Stratium.Core = {}
 
 ---@class StratiumEntityApi
 ---@field create fun(name: string): StratiumEntity
 ---@field destroy fun(entity: StratiumEntity): boolean
 ---@field is_alive fun(entity: StratiumEntity): boolean
+---@type StratiumEntityApi
 Stratium.Entity = {}
 
 ---@class StratiumEcsApi
+---@field entity_count fun(): integer
 ---@field get_name fun(entity: StratiumEntity): string|nil
----@field find fun(name: string): StratiumEntity|nil
+---@field set_name fun(entity: StratiumEntity, name: string): boolean
+---@field find_by_name fun(name: string): StratiumEntity|nil
+---@field has_transform fun(entity: StratiumEntity): boolean
+---@field get_parent fun(entity: StratiumEntity): StratiumEntity|nil
 ---@field set_parent fun(child: StratiumEntity, parent: StratiumEntity): boolean
 ---@field clear_parent fun(child: StratiumEntity): boolean
+---@type StratiumEcsApi
 Stratium.ECS = {}
 
 ---@class StratiumTransformApi
@@ -3128,6 +3138,10 @@ Stratium.ECS = {}
 ---@field translate fun(entity: StratiumEntity, offset: StratiumVec3): boolean
 ---@field get_scale fun(entity: StratiumEntity): StratiumVec3
 ---@field set_scale fun(entity: StratiumEntity, scale: StratiumVec3): boolean
+---@field get_rotation fun(entity: StratiumEntity): StratiumQuat
+---@field set_rotation fun(entity: StratiumEntity, rotation: StratiumQuat): boolean
+---@field rotate fun(entity: StratiumEntity, rotation: StratiumQuat): boolean
+---@type StratiumTransformApi
 Stratium.Transform = {}
 
 ---@class StratiumMathApi
@@ -3135,10 +3149,36 @@ Stratium.Transform = {}
 ---@field vec3 fun(x?: number, y?: number, z?: number): StratiumVec3
 ---@field vec4 fun(x?: number, y?: number, z?: number, w?: number): StratiumVec4
 ---@field quat fun(): StratiumQuat
+---@field length fun(value: StratiumVec3): number
 ---@field normalize fun(value: StratiumVec3): StratiumVec3
 ---@field dot fun(left: StratiumVec3, right: StratiumVec3): number
 ---@field cross fun(left: StratiumVec3, right: StratiumVec3): StratiumVec3
+---@field distance fun(left: StratiumVec3, right: StratiumVec3): number
+---@field lerp fun(left: StratiumVec3, right: StratiumVec3, amount: number): StratiumVec3
+---@type StratiumMathApi
 Stratium.Math = {}
+
+---@class StratiumInputApi
+---@field is_available fun(): boolean
+---@field is_key_down fun(name: string): boolean
+---@field is_key_pressed fun(name: string): boolean
+---@field is_mouse_button_down fun(button: integer): boolean
+---@field is_mouse_button_pressed fun(button: integer): boolean
+---@field mouse_position fun(): StratiumVec2
+---@field mouse_delta fun(): StratiumVec2
+---@field mouse_wheel fun(): StratiumVec2
+---@field text_input fun(): string
+---@type StratiumInputApi
+Stratium.Input = {}
+
+---@class StratiumAudioApi
+---@field play fun(asset_id: string): boolean, string?
+---@field stop fun(asset_id: string): boolean, string?
+---@field is_playing fun(asset_id: string): boolean
+---@field set_volume fun(asset_id: string, volume: number): boolean, string?
+---@field set_master_volume fun(volume: number): boolean, string?
+---@type StratiumAudioApi
+Stratium.Audio = {}
 
 ---@class StratiumGraphicsApi
 ---@field create_quad fun(entity: StratiumEntity, color: StratiumVec4, layer?: integer): boolean, string?
@@ -3150,6 +3190,7 @@ Stratium.Math = {}
 ---@field sprite_pause fun(entity: StratiumEntity): boolean
 ---@field sprite_set_frame fun(entity: StratiumEntity, frame: integer): boolean
 ---@field sprite_state fun(entity: StratiumEntity): table|nil
+---@type StratiumGraphicsApi
 Stratium.Graphics = {}
 
 ---@class StratiumSceneCamera
@@ -3174,25 +3215,22 @@ Stratium.Graphics = {}
 ---@field get_light fun(entity: StratiumEntity): StratiumSceneLight|nil
 ---@field set_light fun(entity: StratiumEntity, type: string, color: StratiumVec3, intensity: number, enabled: boolean): boolean
 ---@field remove_light fun(entity: StratiumEntity): boolean
+---@type StratiumSceneApi
 Stratium.Scene = {}
 
----@class StratiumRuntime
----@field Core StratiumCore
----@field Entity StratiumEntityApi
----@field ECS StratiumEcsApi
----@field Transform StratiumTransformApi
----@field Math StratiumMathApi
----@field Graphics StratiumGraphicsApi
----@field Scene StratiumSceneApi
-Stratium.Input = {}
-Stratium.Audio = {}
 ---@class StratiumPhysicsApi
 ---@field get_body_state fun(entity: StratiumEntity): table|nil
+---@field raycast_2d fun(origin: StratiumVec2, direction: StratiumVec2, max_distance: number): table|nil, string?
+---@field raycast_3d fun(origin: StratiumVec3, direction: StratiumVec3, max_distance: number): table|nil, string?
 ---@field set_linear_velocity_2d fun(entity: StratiumEntity, velocity: StratiumVec2): boolean
 ---@field set_linear_velocity_3d fun(entity: StratiumEntity, velocity: StratiumVec3): boolean
 ---@field apply_impulse_2d fun(entity: StratiumEntity, impulse: StratiumVec2): boolean
 ---@field apply_impulse_3d fun(entity: StratiumEntity, impulse: StratiumVec3): boolean
+---@type StratiumPhysicsApi
 Stratium.Physics = {}
+---@class StratiumAssetsApi
+---@field read_text fun(asset_id: string): string|nil, string?
+---@type StratiumAssetsApi
 Stratium.Assets = {}
 
 ---@param self StratiumEntity
@@ -3300,6 +3338,65 @@ return Stratium
         }
         error.clear();
         return true;
+    }
+
+    void Editor::MigrateGeneratedLuaTemplates()
+    {
+        std::error_code directory_error;
+        if (!std::filesystem::is_directory(
+                m_asset_root, directory_error) || directory_error) {
+            return;
+        }
+        std::filesystem::recursive_directory_iterator iterator{
+            m_asset_root, std::filesystem::directory_options::skip_permission_denied,
+            directory_error};
+        const std::filesystem::recursive_directory_iterator end;
+        while (!directory_error && iterator != end) {
+            const auto path = iterator->path();
+            std::error_code entry_error;
+            const auto status =
+                iterator->symlink_status(entry_error);
+            const bool is_file =
+                !entry_error &&
+                std::filesystem::is_regular_file(status);
+            if (!entry_error && is_file &&
+                path.extension() == ".lua") {
+                const auto file_size =
+                    std::filesystem::file_size(path, entry_error);
+                if (!entry_error && file_size > 0 &&
+                    file_size <= MaximumScriptMigrationBytes) {
+                    std::ifstream input(path, std::ios::binary);
+                    std::string contents{
+                        std::istreambuf_iterator<char>{input},
+                        std::istreambuf_iterator<char>{}};
+                    if (!input.bad() &&
+                        Detail::MigrateGeneratedRigidbodyTemplate(contents)) {
+                            std::ofstream output(
+                                path, std::ios::binary | std::ios::trunc);
+                            output.write(
+                                contents.data(),
+                                static_cast<std::streamsize>(
+                                    contents.size()));
+                            if (output) {
+                                PushOutput(
+                                    "Migrated generated Lua script: " +
+                                    path.lexically_relative(
+                                        m_asset_root).generic_string());
+                            } else {
+                                PushOutput(
+                                    "Could not migrate generated Lua script: " +
+                                    path.string());
+                            }
+                    }
+                }
+            }
+            iterator.increment(directory_error);
+        }
+        if (directory_error) {
+            PushOutput(
+                "Lua template migration scan ended with an error: " +
+                directory_error.message());
+        }
     }
 
     void Editor::DrawDebugger()
@@ -3535,8 +3632,7 @@ return Stratium
             "local Stratium = require(\"stratium\")\n\n"
             "local move_speed = 5.0\n\n"
             "function on_start(self)\n"
-            "    assert(Stratium.Physics.get_body_state(self),\n"
-            "        \"This script requires a 2D or 3D Rigidbody component\")\n"
+            "    -- Add movement input here. A Rigidbody is optional until used.\n"
             "end\n\n"
             "function on_tick(self, dt)\n"
             "    local state = Stratium.Physics.get_body_state(self)\n"
@@ -3571,8 +3667,8 @@ return Stratium
         std::string asset_path;
         for (std::size_t suffix = 1; suffix <= 1000; ++suffix) {
             const auto filename = suffix == 1
-                ? "RigidbodyController.lua"
-                : "RigidbodyController_" + std::to_string(suffix) + ".lua";
+                ? "NewScript.lua"
+                : "NewScript_" + std::to_string(suffix) + ".lua";
             script_path = m_asset_directory / filename;
             const auto relative_path = script_path.lexically_relative(asset_root);
             asset_path = relative_path.generic_string();
@@ -3603,7 +3699,7 @@ return Stratium
         }
         m_selected_asset_path = script_path;
         InspectSelectedAsset();
-        PushOutput("Created Rigidbody Lua script asset: " + asset_path);
+        PushOutput("Created Lua script asset: " + asset_path);
     }
 
     void Editor::RunSelectedLuaAsset()

@@ -24,7 +24,7 @@ Scene editing and Game preview are separate panels. Play runs the runtime world;
 
 ## File System actions
 
-The File System panel provides **New > File**, **New > Folder**, and **New > Rigidbody Script**, plus **Edit > Cut/Copy/Paste/Rename/Delete**. The Rigidbody template creates an input-driven 2D/3D controller and expects a Physics body on the same entity. Cut, copy, and paste work for files and directories; pasting into an occupied name creates a numbered copy. Delete asks for confirmation and removes a folder's contents. Keyboard shortcuts are `Ctrl+Shift+N` (new file), `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `F2`, and `Delete`. Double-click folders to navigate; double-click a `.stratium` scene to load it. Other files are selected for inspection without opening an external editor.
+The File System panel provides **New > File**, **New > Folder**, and **New > New Script**, plus **Edit > Cut/Copy/Paste/Rename/Delete**. The script includes optional 2D/3D Rigidbody movement and does not fail before a Physics body is attached. Cut, copy, and paste work for files and directories; pasting into an occupied name creates a numbered copy. Delete asks for confirmation and removes a folder's contents. Keyboard shortcuts are `Ctrl+Shift+N` (new file), `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `F2`, and `Delete`. Double-click folders to navigate; double-click a `.stratium` scene to load it. Other files are selected for inspection without opening an external editor.
 
 The File System API rejects paths outside the project. Symbolic links are not listed, and directory copy rejects symbolic links rather than following them.
 

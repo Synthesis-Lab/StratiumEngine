@@ -243,19 +243,23 @@ namespace {
                 ImGuiWindowFlags_NoBringToFrontOnFocus);
         constexpr float HorizontalPadding = 34.0f;
         ImGui::SetCursorPos({HorizontalPadding * scale, 24.0f * scale});
+        float logo_height = 0.0f;
         if (branding_texture && branding_width != 0 &&
             branding_height != 0) {
-            const float width = 190.0f * scale;
-            const float height = width * static_cast<float>(branding_height) /
-                static_cast<float>(branding_width);
+            const float width = std::min(
+                300.0f * scale,
+                ImGui::GetContentRegionAvail().x * 0.42f);
+            logo_height = width * static_cast<float>(branding_height) /
+                          static_cast<float>(branding_width);
             ImGui::Image(
                 static_cast<ImTextureID>(
                     reinterpret_cast<intptr_t>(branding_texture)),
-                {width, height});
+                {width, logo_height});
         } else {
             ImGui::TextUnformatted("STRATIUM ENGINE");
         }
-        float header_height = 82.0f * scale;
+        float header_height =
+            24.0f * scale + logo_height + 14.0f * scale;
         ImGui::SetCursorPos({HorizontalPadding * scale, header_height});
         ImGui::TextUnformatted("Your projects");
         header_height += 24.0f * scale;
@@ -439,15 +443,25 @@ namespace {
                 ImGuiChildFlags_Borders);
             ImGui::SetCursorPos({16.0f * scale, 12.0f * scale});
             ImGui::TextUnformatted(project.display_name.c_str());
-            ImGui::SameLine();
-            const std::string favorite_label =
-                project.favorite ? "★ Favorite" : "☆ Favorite";
-            if (ImGui::SmallButton(favorite_label.c_str())) {
+            const float favorite_width = 34.0f * scale;
+            ImGui::SetCursorPos({
+                ImGui::GetContentRegionAvail().x - favorite_width,
+                10.0f * scale});
+            const char* favorite_icon =
+                project.favorite ? "★" : "☆";
+            if (ImGui::Button(
+                    favorite_icon, {favorite_width, 28.0f * scale})) {
                 std::string error;
                 if (!library.set_favorite(
                         project.path, !project.favorite, error)) {
                     state.status = "Could not update favorite: " + error;
                 }
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip(
+                    project.favorite
+                        ? "Remove from favorites"
+                        : "Add to favorites");
             }
             ImGui::SetCursorPos({16.0f * scale, 40.0f * scale});
             const auto project_path = path_to_utf8(project.path);
@@ -701,7 +715,7 @@ int main(int argc, char** argv)
     }
     io.FontDefault = interface_font;
     apply_hub_appearance(hub_state);
-    const auto layout_path = preferences_directory / "layout-v4.ini";
+    const auto layout_path = preferences_directory / "layout-v5.ini";
     const std::string layout_path_string = layout_path.string();
     io.IniFilename = layout_path_string.c_str();
     if (!ImGui_ImplSDL3_InitForSDLGPU(engine.GetRenderer().GetNativeWindow())) {
@@ -737,7 +751,8 @@ int main(int argc, char** argv)
     const auto branding_texture =
         engine.GetRenderer().CreateTextureFromPNG(
             {static_cast<const std::byte*>(branding_file_data),
-             branding_file_size});
+             branding_file_size},
+            true);
     SDL_free(branding_file_data);
     std::uint32_t branding_width = 0;
     std::uint32_t branding_height = 0;
@@ -822,9 +837,6 @@ int main(int argc, char** argv)
         } else if (active_view ==
                 Stratium::Editor::Detail::startup_view::workspace &&
             editor) {
-            editor->SetBrandingTexture(
-                engine.GetRenderer().GetNativeTexture(branding_texture),
-                branding_width, branding_height);
             editor->Draw();
             const auto title =
                 Stratium::Editor::Detail::project_window_title(

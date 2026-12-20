@@ -70,9 +70,6 @@ namespace Stratium::Editor {
         void ProcessPendingResources();
         void FixedUpdateScripts(float delta_seconds);
         void UpdateScripts(float delta_seconds);
-        void SetBrandingTexture(
-            SDL_GPUTexture* texture, std::uint32_t width,
-            std::uint32_t height) noexcept;
 
         const Graphics::Viewport& GetSceneViewport() const noexcept;
         const glm::mat4& GetViewProjection() const noexcept;
@@ -116,6 +113,7 @@ namespace Stratium::Editor {
         void RunSelectedLuaAsset();
         bool OpenSelectedLuaAsset();
         bool ConfigureVisualStudioCodeIntegration(std::string& error);
+        void MigrateGeneratedLuaTemplates();
         bool PlaySelectedAudioPreview();
         bool StopAudioPreview();
         void CreateSpriteFromSelectedAsset();
@@ -290,9 +288,6 @@ namespace Stratium::Editor {
         float m_rendered_ui_scale = 1.0f;
         Graphics::MeshHandle m_builtin_2d_quad;
         Graphics::MeshHandle m_builtin_3d_cube;
-        SDL_GPUTexture* m_branding_texture = nullptr;
-        std::uint32_t m_branding_texture_width = 0;
-        std::uint32_t m_branding_texture_height = 0;
         ImFont* m_default_editor_font = nullptr;
         ImFont* m_custom_editor_font = nullptr;
         ImFont* m_mono_editor_font = nullptr;

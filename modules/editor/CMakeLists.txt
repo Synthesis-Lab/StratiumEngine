@@ -4,6 +4,7 @@ add_library(StratiumEngine.Editor.UI STATIC
     src/EditorConfig.cpp
     src/EditorFontValidation.cpp
     src/SpriteSheetMetadata.cpp
+    src/LuaTemplateMigration.cpp
     src/EditorTheme.cpp
     src/GltfAssetParser.cpp
     src/EditorHistory.cpp
@@ -279,5 +280,18 @@ if(BUILD_TESTING)
     add_test(
         NAME StratiumEngine.Editor.SpriteSheet.Tests
         COMMAND StratiumEngine.Editor.SpriteSheet.Tests
+    )
+
+    add_executable(StratiumEngine.Editor.LuaTemplateMigration.Tests
+        tests/LuaTemplateMigrationTests.cpp
+        src/LuaTemplateMigration.cpp
+    )
+    target_include_directories(
+        StratiumEngine.Editor.LuaTemplateMigration.Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    add_test(
+        NAME StratiumEngine.Editor.LuaTemplateMigration.Tests
+        COMMAND StratiumEngine.Editor.LuaTemplateMigration.Tests
     )
 endif()
