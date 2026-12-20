@@ -65,3 +65,9 @@ if(BUILD_TESTING)
         )
     endif()
 endif()
+add_custom_command(
+        TARGET StratiumEngine.Runtime.App POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/examples/lua/main.lua"
+        "$<TARGET_FILE_DIR:StratiumEngine.Runtime.App>/main.lua"
+)
