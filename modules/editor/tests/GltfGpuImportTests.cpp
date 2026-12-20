@@ -467,7 +467,8 @@ namespace {
         renderer_config.window_title = "Stratium GLB GPU integration test";
         renderer_config.window_width = 640;
         renderer_config.window_height = 480;
-        Check(engine.Initialize(renderer_config),
+        Check(engine.Initialize(
+                  renderer_config, {}, Assets::AssetManagerConfig{asset_root}),
             "Engine/Vulkan initialization failed: " + engine.GetLastError());
         struct ShutdownEngine {
             Engine& engine;
@@ -477,10 +478,6 @@ namespace {
             }
         } shutdown_engine{engine};
 
-        Check(
-            engine.GetAssets().Initialize({asset_root}),
-            "Temporary AssetManager initialization failed: " +
-                engine.GetAssets().GetLastError());
         auto& renderer = engine.GetRenderer();
         constexpr std::array<Graphics::Vertex3D, 3> sentinel_vertices{{
             {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
@@ -527,15 +524,15 @@ namespace {
 
             const auto mesh_probe = renderer.CreateMesh(sentinel_vertices);
             Check(mesh_probe && mesh_probe.index == sentinel_mesh.index + 1 &&
-                      mesh_probe.generation == 2,
-                "Failed GLB import did not release its partial GPU mesh.");
+                      mesh_probe.generation == 1,
+                "CPU validation failure should not allocate a partial GPU mesh.");
             const auto texture_probe =
                 renderer.CreateTextureFromPNG(EmbeddedPng);
             Check(
                 renderer.IsTextureValid(texture_probe) &&
                     texture_probe.index == sentinel_texture.index + 1 &&
-                    texture_probe.generation == 2,
-                "Failed GLB import did not release its partial GPU texture.");
+                    texture_probe.generation == 1,
+                "CPU validation failure should not allocate a partial GPU texture.");
             Check(renderer.DestroyMesh(mesh_probe),
                 "Could not release mesh rollback probe.");
             Check(renderer.DestroyTexture(texture_probe),
@@ -1080,7 +1077,11 @@ int main()
         renderer_config.window_title = "Stratium Editor workflow integration test";
         renderer_config.window_width = 640;
         renderer_config.window_height = 480;
-        Check(engine.Initialize(renderer_config),
+        const auto project_root = temporary_directory.Path();
+        std::filesystem::create_directories(project_root / "assets");
+        Check(engine.Initialize(
+                  renderer_config, {},
+                  Assets::AssetManagerConfig{project_root / "assets"}),
             "Engine/Vulkan initialization failed for workflow test: " +
                 engine.GetLastError());
         struct ShutdownEngine {
@@ -1090,12 +1091,6 @@ int main()
                 engine.Shutdown();
             }
         } shutdown_engine{engine};
-        const auto project_root = temporary_directory.Path();
-        std::filesystem::create_directories(project_root / "assets");
-        Check(
-            engine.GetAssets().Initialize({project_root / "assets"}),
-            "Temporary workflow AssetManager initialization failed: " +
-                engine.GetAssets().GetLastError());
         TestEditorSceneTransitionsAndPlayRestore(engine, project_root);
     } catch (const std::exception& exception) {
         std::cerr << "Editor GLB GPU integration test failed: "

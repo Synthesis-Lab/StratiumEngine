@@ -2,10 +2,11 @@
 #include "StratiumEngine/Core/World.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
-#include "ObjAssetParser.hpp"
+#include "StratiumEngine/Assets/ObjImporter.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -97,27 +98,11 @@ namespace Stratium::Editor {
         }
 
         auto& assets = m_engine.GetAssets();
-        const auto asset = assets.Load(asset_path);
-        if (!asset) {
-            SetLastError(
-                "Could not load OBJ asset '" + asset_path + "': " +
-                assets.GetLastError());
-            return false;
-        }
-        const auto* asset_data = assets.Get(asset);
-        if (!asset_data) {
-            const bool unloaded = assets.Unload(asset);
-            SetLastError(
-                "Loaded OBJ asset could not be accessed." +
-                (unloaded
-                     ? std::string{}
-                     : " Asset cleanup failed: " + assets.GetLastError()));
-            return false;
-        }
 
         struct RuntimeMesh {
             std::string asset_id;
             Graphics::MeshHandle mesh;
+            Graphics::TextureHandle texture;
             bool alpha_blended;
         };
         std::vector<RuntimeMesh> imported_meshes;
@@ -129,91 +114,133 @@ namespace Stratium::Editor {
                     message +=
                         " GPU rollback failed: " + renderer.GetLastError();
                 }
-            }
-            if (!assets.Unload(asset)) {
-                message += " Asset cleanup failed: " + assets.GetLastError();
+                if (renderer.IsTextureValid(imported.texture) &&
+                    !renderer.DestroyTexture(imported.texture)) {
+                    message +=
+                        " GPU texture rollback failed: " +
+                        renderer.GetLastError();
+                }
             }
             SetLastError(std::move(message));
             return false;
         };
 
-        const auto load_material_library =
-            [&assets](
-                std::string_view material_path,
-                std::vector<std::byte>& material_bytes,
-                std::string& error) {
-                const auto material_asset = assets.Load(material_path);
-                if (!material_asset) {
-                    error =
-                        "Could not load OBJ material library '" +
-                        std::string{material_path} + "': " +
-                        assets.GetLastError();
-                    return false;
-                }
-                const auto* material_data = assets.Get(material_asset);
-                if (!material_data) {
-                    error =
-                        "Loaded OBJ material library could not be accessed.";
-                    if (!assets.Unload(material_asset)) {
-                        error +=
-                            " Asset cleanup failed: " + assets.GetLastError();
-                    }
-                    return false;
-                }
-                const auto& source_bytes = material_data->GetBytes();
-                material_bytes.assign(
-                    source_bytes.begin(), source_bytes.end());
-                if (!assets.Unload(material_asset)) {
-                    error =
-                        "Could not release OBJ material library: " +
-                        assets.GetLastError();
-                    return false;
-                }
-                return true;
-            };
-        const auto upload_mesh =
-            [&renderer, &imported_meshes](
-                Detail::ImportedObjMesh&& parsed_mesh,
-                std::string& error) {
-                imported_meshes.reserve(imported_meshes.size() + 1);
-                imported_meshes.push_back({
-                    std::move(parsed_mesh.asset_id), {},
-                    parsed_mesh.alpha_blended});
-                const auto mesh = renderer.CreateMesh(parsed_mesh.vertices);
-                if (!mesh) {
-                    imported_meshes.pop_back();
-                    error =
-                        "Could not upload imported OBJ geometry: " +
-                        renderer.GetLastError();
-                    return false;
-                }
-                imported_meshes.back().mesh = mesh;
-                return true;
-            };
-
-        std::string parse_error;
-        if (!Detail::ParseObjMeshes(
-                asset_path, asset_data->GetBytes(), load_material_library,
-                upload_mesh, parse_error)) {
-            return fail_import(std::move(parse_error));
+        Assets::ModelAsset model;
+        std::string import_error;
+        if (!Assets::ImportObjAsset(
+                assets, asset_path, model, import_error)) {
+            return fail_import(std::move(import_error));
         }
-        const auto mesh_count = imported_meshes.size();
-        if (!assets.Unload(asset)) {
-            std::string error =
-                "Could not release imported OBJ data: " + assets.GetLastError();
-            for (const auto& imported : imported_meshes) {
-                if (renderer.IsMeshValid(imported.mesh) &&
-                    !renderer.DestroyMesh(imported.mesh)) {
-                    error += " GPU rollback failed: " + renderer.GetLastError();
+        const auto upload_texture = [&](
+            std::uint32_t texture_index, Graphics::TextureHandle& texture,
+            std::string& error) {
+            if (texture_index == Assets::InvalidModelIndex) {
+                return true;
+            }
+            if (texture_index >= model.textures.size()) {
+                error = "OBJ material references a missing texture entry.";
+                return false;
+            }
+            const auto& texture_reference = model.textures[texture_index];
+            const auto texture_asset = assets.Load(texture_reference.uri);
+            if (!texture_asset) {
+                error = "Could not load OBJ material texture '" +
+                    texture_reference.uri + "': " + assets.GetLastError();
+                return false;
+            }
+            const auto* texture_data = assets.Get(texture_asset);
+            if (texture_data == nullptr) {
+                error = "Loaded OBJ material texture could not be accessed.";
+                if (!assets.Unload(texture_asset)) {
+                    error += " Asset cleanup failed: " + assets.GetLastError();
+                }
+                return false;
+            }
+
+            const auto texture_bytes = texture_data->GetBytes();
+            auto extension =
+                std::filesystem::path{texture_reference.uri}.extension().string();
+            std::transform(
+                extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char character) {
+                    return static_cast<char>(std::tolower(character));
+                });
+            if (extension == ".png") {
+                texture = renderer.CreateTextureFromPNG(texture_bytes);
+            } else if (extension == ".jpg" || extension == ".jpeg") {
+                texture = renderer.CreateTextureFromJPEG(texture_bytes);
+            } else if (extension == ".ktx2") {
+                texture = renderer.CreateTextureFromKTX2(texture_bytes);
+            } else {
+                error = "OBJ material texture format is unsupported: " +
+                    texture_reference.uri;
+            }
+            if (!error.empty() && !texture) {
+                if (!assets.Unload(texture_asset)) {
+                    error += " Asset cleanup failed: " + assets.GetLastError();
+                }
+                return false;
+            }
+            if (!texture) {
+                error = "Could not upload OBJ material texture '" +
+                    texture_reference.uri + "': " + renderer.GetLastError();
+                if (!assets.Unload(texture_asset)) {
+                    error += " Asset cleanup failed: " + assets.GetLastError();
+                }
+                return false;
+            }
+            if (!assets.Unload(texture_asset)) {
+                error = "Could not release OBJ material texture: " +
+                    assets.GetLastError();
+                if (renderer.IsTextureValid(texture)) {
+                    renderer.DestroyTexture(texture);
+                    texture = {};
+                }
+                return false;
+            }
+            return true;
+        };
+
+        imported_meshes.reserve(model.primitives.size());
+        for (const auto& primitive : model.primitives) {
+            imported_meshes.push_back({
+                primitive.asset_id, {}, {}, primitive.alpha_blended});
+            auto& imported = imported_meshes.back();
+            std::vector<Graphics::Vertex3D> vertices;
+            vertices.reserve(primitive.vertices.size());
+            for (const auto& vertex : primitive.vertices) {
+                vertices.push_back({
+                    vertex.position, vertex.color, vertex.uv, vertex.alpha,
+                    vertex.alpha_cutoff, vertex.normal, vertex.metallic,
+                    vertex.roughness, vertex.lighting_enabled});
+            }
+            imported.mesh = renderer.CreateMesh(vertices);
+            if (!imported.mesh) {
+                return fail_import(
+                    "Could not upload imported OBJ geometry: " +
+                    renderer.GetLastError());
+            }
+            if (primitive.material_index != Assets::InvalidModelIndex) {
+                if (primitive.material_index >= model.materials.size()) {
+                    return fail_import(
+                        "OBJ primitive references a missing material entry.");
+                }
+                const auto texture_index = model.materials[
+                    primitive.material_index].base_color_texture;
+                std::string texture_error;
+                if (!upload_texture(
+                        texture_index, imported.texture, texture_error)) {
+                    return fail_import(std::move(texture_error));
                 }
             }
-            SetLastError(std::move(error));
-            return false;
         }
+        const auto mesh_count = imported_meshes.size();
 
         std::vector<std::string> registered_ids;
         try {
             m_obj_meshes.reserve(m_obj_meshes.size() + imported_meshes.size());
+            m_obj_mesh_textures.reserve(
+                m_obj_mesh_textures.size() + imported_meshes.size());
             m_obj_mesh_alpha_blending.reserve(
                 m_obj_mesh_alpha_blending.size() + imported_meshes.size());
             m_loaded_obj_assets.reserve(m_loaded_obj_assets.size() + 1);
@@ -225,6 +252,11 @@ namespace Stratium::Editor {
                         "An OBJ mesh asset ID is already registered.");
                 }
                 registered_ids.push_back(imported.asset_id);
+                if (!m_obj_mesh_textures.emplace(
+                        imported.asset_id, imported.texture).second) {
+                    throw std::runtime_error(
+                        "An OBJ mesh texture is already registered.");
+                }
                 if (!m_obj_mesh_alpha_blending.emplace(
                         imported.asset_id, imported.alpha_blended).second) {
                     throw std::runtime_error(
@@ -238,12 +270,18 @@ namespace Stratium::Editor {
                 std::string{exception.what()};
             for (const auto& asset_id : registered_ids) {
                 m_obj_meshes.erase(asset_id);
+                m_obj_mesh_textures.erase(asset_id);
                 m_obj_mesh_alpha_blending.erase(asset_id);
             }
             for (const auto& imported : imported_meshes) {
                 if (renderer.IsMeshValid(imported.mesh) &&
                     !renderer.DestroyMesh(imported.mesh)) {
                     error += " GPU rollback failed: " + renderer.GetLastError();
+                }
+                if (renderer.IsTextureValid(imported.texture) &&
+                    !renderer.DestroyTexture(imported.texture)) {
+                    error += " GPU texture rollback failed: " +
+                        renderer.GetLastError();
                 }
             }
             SetLastError(std::move(error));
@@ -308,7 +346,8 @@ namespace Stratium::Editor {
                 world.GetRegistry().Emplace<Graphics::MeshRender>(
                     entity,
                     Graphics::MeshRender{
-                        mesh->second, true, asset_ids[index], {},
+                        mesh->second, true, asset_ids[index],
+                        m_obj_mesh_textures.at(asset_ids[index]),
                         m_obj_mesh_alpha_blending.at(asset_ids[index])});
             }
         } catch (const std::exception& exception) {
@@ -348,6 +387,10 @@ namespace Stratium::Editor {
                 const auto found = m_obj_meshes.find(mesh.asset_id);
                 if (found != m_obj_meshes.end()) {
                     mesh.mesh = found->second;
+                    const auto texture = m_obj_mesh_textures.find(mesh.asset_id);
+                    mesh.texture = texture != m_obj_mesh_textures.end()
+                        ? texture->second
+                        : Graphics::TextureHandle{};
                     const auto alpha_blending =
                         m_obj_mesh_alpha_blending.find(mesh.asset_id);
                     mesh.alpha_blended =

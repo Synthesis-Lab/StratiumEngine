@@ -10,6 +10,7 @@ Bu dizin, Stratium Engine belgelerinin Türkçe sürümlerini içerir. İngilizc
 - [Öğrenme ve kullanım rehberi](USER_GUIDE.md): modüller, temel kavramlar ve API örnekleri.
 - [Editor rehberi](EDITOR_GUIDE.md): proje merkezi, sahne iş akışı, paneller ve mevcut sınırlamalar.
 - [Lua rehberi](LUA_GUIDE.md): script yaşam döngüsü, modüller, kotalar ve hata tanılama.
+- [Asset biçimleri](ASSET_FORMATS.md): CPU OBJ/MTL import sınırları ve görüntü decode testleri.
 - [Yol haritası](ROADMAP.md): tamamlanan temeller ve planlanan geliştirmeler.
 - [Editor entegrasyonu ve mevcut durum](EDITOR_PREPARATION.md): mimari, sahiplik ve sahne biçimi sözleşmeleri.
 - [Katkı rehberi](CONTRIBUTING.md): proje kapsamı, standartlar ve katkı süreci.

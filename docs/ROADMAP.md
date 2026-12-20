@@ -15,13 +15,15 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 - **2D physics:** A fixed-step Box2D world with body-to-Transform synchronization.
 - **Audio and Input:** Audio playback with miniaudio; keyboard, mouse, and event processing with SDL3.
 - **Initial asset infrastructure:** Root-restricted file loading, in-memory cache, and generation-checked handles.
+- **Lua-first Runtime host:** `StratiumEngine.Runtime.exe` runs project `main.lua` with `init`, `update(dt)`, `draw`, and `quit` callbacks; it binds Core and ScriptEngine without making Core depend on Scripting.
+- **CPU asset pipeline:** typed model data, OBJ/MTL import, and `.gltf`/`.glb` glTF 2.0 core CPU import now live in Assets, including sparse accessors, scenes, core PBR metadata, images, animation, skins, and morph targets. CPU import owns no GPU handles; Runtime/Renderer limits are documented in [asset formats](ASSET_FORMATS.md).
 - **Initial scripting infrastructure:** LuaJIT/Lua 5.4 runtime selection through sol2, basic World/Transform bindings, and restricted standard-library access.
 - **Editor runtime foundation:** named entities, versioned Transform/hierarchy scenes and stable mesh asset IDs, Engine Play/Pause, 2D/3D viewport rendering, an SDL_GPU overlay integration seam, and Engine-owned AssetManager lifecycle.
 - **Initial editor slice:** a separate `modules/editor` Dear ImGui target with dockable panels, dark/light themes, ECS hierarchy/Transform editing, interactive 2D/3D scene view, scene load/save, Play/Pause, and a Lua console.
 - **Editor workflow:** device-theme following and edit-scene snapshot/restore when entering and stopping Play mode.
 - **Editor content workflows:** scene/asset persistence, unsaved-change protection, PNG Asset Inspector and 2D sprite drag-and-drop, plus external VS Code integration.
 - **Simplified Editor and scene types:** File System, Asset Inspector, Audio, and Debugger are separate panels; Scene and Game are distinct panels. New projects start with a 2D Camera/Light/Quad scene, while new 3D scenes contain Camera/Light/Cube; 2D and 3D renderables cannot be mixed in one scene. SceneSerializer v7 persists scene type, Camera, Light, and Sprite Sheet metadata/playback state; versions 1–6 remain readable.
-- **Initial glTF 2.0 workflow:** static triangle mesh import from `.glb`, node transforms, embedded PNG base-color textures, `MASK` cutoff and basic `BLEND` alpha blending, 3D viewport placement, and asset-ID-based GPU resource resolution after reopening a scene. This is not full glTF material/animation support.
+- **Frozen legacy Editor workflow:** The existing Editor GPU path remains static-mesh-focused; no Editor source, feature, or bug-fix work is planned before Beta. It is not the Alpha Lua Runtime path and is not changed by the shared Assets importer work.
 - **Scene/Physics persistence:** SceneSerializer v5 stores sprite, 2D/3D Physics, and Lua Script asset settings; v1-v4 files remain readable. Runtime Physics velocities and GPU handles are not persisted.
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
@@ -30,21 +32,22 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 1. Runtime reliability baseline (current priority)
 
-- The initial gate is passing the `windows-debug` and `windows-release` configure, build, and CTest steps in `.github/workflows/windows.yml`.
+- The initial gate is passing the Editor-free `windows-debug` and `windows-release` configure, build, and CTest steps in `.github/workflows/windows.yml`. The separate `windows-editor-maintenance` preset validates the frozen Editor target and its CPU tests.
 - This gate covers registered CPU-based CTest tests; Editor integration tests requiring SDL_GPU/Vulkan are not part of automated CTest and must be validated separately on a Vulkan-capable machine.
 - Reliability work starts with ECS/Core lifecycle, scene serialization/migration, error behavior, and resource-ownership regressions identified by existing tests and bug data.
 
-### 2. Editor maintenance freeze
+### 2. Editor deferred to Beta
 
-- The Editor target remains in the default CMake configuration and must remain buildable with its existing tests runnable.
-- New Editor features are deferred. Only Editor maintenance or bug fixes that block Core/runtime progress are in scope.
+- The standard Alpha CMake configuration excludes the Editor and its UI-only dependencies. The separate `windows-editor-maintenance` preset exists only to build and regression-test the frozen code; it does not authorize Alpha Editor changes.
+- The Editor module is fully frozen until Beta: no feature, maintenance, or bug-fix edits are in scope during Alpha. Core/runtime work and the Lua host remain independent of Editor.
 
 ### 3. Other product scope deferred
 
-Editor features, Windows export, and platform expansion do not resume until runtime reliability work is complete and reconsidered. The product goals below describe deferred scope, not the current implementation priority.
+Windows export and platform expansion do not resume until runtime reliability work is complete and reconsidered. Editor product development remains deferred to Beta. The product goals below describe deferred scope, not the current implementation priority.
 
 ### Phase 1 — ECS/Core and runtime reliability
 
+- **Current regression coverage:** `modules/core/tests/EngineTests.cpp` verifies invalid timing rejection and explicit pre-initialization `Tick`/`SetPaused` errors without starting the Renderer, Vulkan, or an audio device. Extend this suite based on observed lifecycle/resource failures.
 - Verify ECS/World entity and component lifecycle, plus structural-mutation boundaries around Registry iteration, with deterministic regression tests; handle structural work inside `Each` according to the existing `DeferredCommands` contract.
 - Cover valid scene serialization/loading and supported legacy migrations; malformed or unsupported input must report an explicit error, and failed loading must leave the active World unchanged.
 - Test error paths and resource ownership at existing API boundaries, including Asset handle generation/validity, cleanup after failed loads, and Physics–Transform synchronization.
@@ -69,11 +72,11 @@ Editor features, Windows export, and platform expansion do not resume until runt
 
 ## Deferred product features
 
-### 1. Extend GLB and 3D visual workflows
+### 1. Runtime rendering coverage beyond the CPU importer
 
-- Automated GLB coverage for malformed files, resource rollback, real asset import, and scene reopen is in place; keep expanding it with new material features.
-- Completed: GLB embedded PNG base-color textures, UV0, `MASK`/basic `BLEND`, imported normals with geometric fallback, metallic/roughness factors, and basic GGX/Cook-Torrance shading with a fixed directional light. Normal maps and metallic-roughness textures remain unsupported and report explicit errors. Vulkan integration tests cover rollback, the real `TrafficCone.glb`, scene reopen, and material rendering.
-- Design requirements and resource lifetimes for skinning/animation, indexed geometry, and external URI buffers; report unsupported cases explicitly.
+- CPU CTest now covers `.gltf`/`.glb` core import, dense/sparse accessors, scenes, PBR/image metadata, animation sampling, skin palettes, and morph deformation; the Lua Runtime exposes model load/instance/animation controls.
+- Runtime currently uploads triangle-based meshes, base-color textures, and scalar material values; other PBR texture slots are preserved as CPU data but are not yet sampled by the Renderer. Shear/perspective node matrices and point/line topologies fail explicitly at Runtime instantiation.
+- The Editor GPU workflow remains frozen and unchanged through Alpha. Optional glTF extensions are rejected explicitly; see [asset formats](ASSET_FORMATS.md) for importer and Runtime limits.
 
 ### 2. Mature editor workflows
 
@@ -93,7 +96,9 @@ Editor features, Windows export, and platform expansion do not resume until runt
 
 ### 4. Prepare Lua scripting for game development
 
-This work is split into two phases. **Phase 1 is complete**: the lifecycle and allowlisted subsystem bindings were validated with LuaJIT and Lua 5.4.
+The Lua-first Runtime host, lifecycle callbacks, and allowlisted subsystem bindings are implemented; model loading and animation control are available through the Assets and Graphics Lua modules.
+
+The Lua API remains intentionally narrower than a compatibility layer such as LÖVE2D. Future API expansion is separate scope; existing Runtime lifecycle and error/resource-boundary regressions remain part of the reliability work.
 
 - **Completed:** SceneSerializer v5 stores `LuaScriptComponent` asset IDs and enabled state; v1-v4 scenes remain compatible.
 - **Completed:** Separate Lua environments per entity with `on_start(self)`, fixed-step `on_tick(self, dt)`, per-frame `on_update(self, dt)`, and `on_destroy(self)` callbacks.
@@ -102,9 +107,9 @@ This work is split into two phases. **Phase 1 is complete**: the lifecycle and a
 - **Completed:** Each load/callback has a 200,000-instruction budget; a failing instance is disabled without stopping other entity scripts. Script assets are limited to 1 MiB.
 - **Completed:** Lifecycle, hot reload, and entity destruction during callbacks are tested with both LuaJIT and Lua 5.4 backends.
 - **Completed:** Lua Script components added, enabled, or reassigned during Play are reconciled; the old instance receives `on_destroy` before the replacement receives `on_start`. Start, tick, update, and stop callbacks run in deterministic entity-index order.
-- **Completed:** Allowlisted Lua modules now expose Core/ECS, Input, Audio, Physics, Assets, and Graphics. Physics is limited to body-state/raycast queries and bounded begin/end contact events; Assets only reads text, Graphics only reports availability, and Editor is not exposed to Lua.
+- **Completed:** Allowlisted Lua modules expose Core/ECS, Input, Audio, Physics, Assets, and Graphics. Assets reads text and imports CPU `.gltf`/`.glb` model resources; Graphics creates Runtime model instances and controls animation playback. Editor is not exposed to Lua.
 - **Completed:** Lua `on_collision(self, event)` dispatches 2D/3D contact begin/end events per entity in deterministic order; event-queue overflow is reported as an explicit runtime error.
-- `DeferredCommands` batches structural work outside Registry iteration; commands enqueued during a batch run on the next flush. The current script API calls World operations outside Registry iteration; defer/rollback semantics must be designed as the structural API expands.
+- `DeferredCommands` batches structural work outside Registry iteration; commands enqueued during a batch run on the next flush. Runtime model creation rejects Registry iteration and rolls back partial entity/mesh setup; future structural APIs must preserve these boundaries.
 
 #### Phase 2 — Lua runtime resource limits and error observability (complete)
 
@@ -113,7 +118,7 @@ This work is split into two phases. **Phase 1 is complete**: the lifecycle and a
 - Allocation/reallocation/free and quota exhaustion are accounted for; load, callback, and hot-reload failures include script asset, entity, and callback context in Editor Output/Inspector. Repeated diagnostics are deduplicated.
 - Tests cover allocator boundaries and growth/shrink/free, load/callback/hot-reload failures, instance isolation, recovery, and cleanup. The 200,000-instruction budget is preserved; neither it nor the heap quota is a security sandbox.
 - **Phase 2 acceptance gate: passed.** Full builds/CTest passed **22/22** on LuaJIT Debug, LuaJIT Release, and Lua 5.4 Debug.
-- Out of scope: expanding Lua APIs, per-entity heap quotas, a native debugger, and a security sandbox for untrusted scripts. Debugger tooling can be considered as a later phase.
+- Out of scope: per-entity heap quotas, a native debugger, and a security sandbox for untrusted scripts. Debugger tooling can be considered as a later phase.
 
 ## Deferred product phases
 
@@ -158,13 +163,13 @@ Linux export is out of scope unless Linux Engine support is separately approved.
 
 ## Alpha content scope — current status
 
-Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial-scope KTX2 integration are complete in the current scope. This does not create a new Editor feature priority; future importer/pipeline expansion is reconsidered after the reliability gate. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
+Audio, JSON, TOML, TTF, OBJ/MTL, glTF 2.0 core CPU import, PNG/JPEG decode, and initial-scope KTX2 integration are implemented in their documented scopes. This does not create a new Editor feature priority; Editor remains frozen until Beta. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
 
 - **Audio — complete:** The Editor recognizes WAV and OGG Vorbis assets and provides preview play/stop and volume controls in the Asset Inspector. Audio tests cover WAV/OGG decoding and playback, volume, stopping, and malformed OGG errors; the Editor GPU integration test verifies preview/stop.
 - **JSON data — complete:** SceneSerializer and Asset Catalog use versioned JSON while retaining legacy scene/catalog compatibility and migration. `JsonDataSerializer` serializes and deserializes arbitrary game-data payloads in a `stratium.data` v1 envelope; it rejects unknown versions and malformed/missing fields without modifying the output on failure.
 - **TOML configuration — complete:** The project startup scene is stored in `.stratium/project.toml`, and Editor theme/MSAA preferences in `editor.toml` under the user preferences directory. Both documents have format/version fields; missing files use defaults and malformed/unsupported files report errors. Legacy `.ini` settings remain readable, Editor preferences migrate to TOML, and new writes are atomic. Dear ImGui's layout file remains `layout.ini`.
 - **TrueType fonts — complete:** The File System recognizes `.ttf` assets; the Asset Inspector can select/reload an Editor font or restore the built-in default. Paths are confined to project `assets/`, sources are validated before atlas loading and limited to 32 MiB, atlas changes run outside ImGui frames, and font lifetime/DPI scaling are handled.
-- **3D models — basic OBJ support complete:** The File System recognizes `.obj`/`.mtl`; static polygon faces are triangulated, positive/negative indices and normals/UVs are supported, along with basic MTL `Kd`, `d`, and `Tr`. The Asset Inspector validates OBJ data on the CPU, and imported models can be placed in a scene and restored after reopening. Limits are 128 MiB per OBJ, 16 MiB per MTL, 1 MiB per line, and 5 million elements; MTL texture maps are explicitly rejected. Object/group splitting, animation, and advanced materials are unsupported.
+- **3D models — CPU import and Lua Runtime slice:** OBJ/MTL supports the documented static geometry/material subset. Assets imports glTF 2.0 core scenes, mesh attributes, core PBR/image data, animation, skins, and morph targets; Lua loads model resources and creates Runtime instances. Runtime currently supports triangle rendering, base-color texture sampling, and CPU skin/morph updates; Editor scene placement remains frozen and is not part of this Alpha path.
 - **2D images/textures — JPEG/JPG complete:** `.jpg`/`.jpeg` extensions are recognized case-insensitively; SDL_image/STB decodes JPEG to RGBA8 for Asset Inspector validation, viewport sprite placement, and GPU upload. Encoded images are limited to 128 MiB, dimensions to 16384 per edge and 64 million pixels total; malformed files report explicit errors.
 - **2D images/textures — KTX2 complete (initial scope):** Single-layer 2D `R8G8B8A8_UNORM`/`SRGB` KTX2 with validated descriptors is supported; the base mip is uploaded as RGBA8 and the sRGB GPU format is preserved. Limits are 128 MiB per file, 16384 pixels per edge, and 64 million pixels. Basis/ETC1S/UASTC and other supercompression, GPU block-compressed formats, arrays, cubemaps, and 3D textures have no transcode/fallback and are rejected with actionable errors. Mip tables are validated, but only the base mip is used.
 

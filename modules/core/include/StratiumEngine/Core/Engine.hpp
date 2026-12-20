@@ -23,7 +23,9 @@ namespace Stratium {
     public:
         bool Initialize(
             const Graphics::RendererConfig& renderer_config = {},
-            const EngineTimingConfig& timing_config = {});
+            const EngineTimingConfig& timing_config = {},
+            const Assets::AssetManagerConfig& assets_config =
+                Assets::AssetManagerConfig{"."});
         bool SetPaused(bool paused);
         bool IsPaused() const noexcept;
         bool Tick(const TickCallbacks& callbacks = {}, EngineTiming* timing = nullptr);

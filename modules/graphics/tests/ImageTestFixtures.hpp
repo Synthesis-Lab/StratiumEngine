@@ -13,6 +13,48 @@
 
 namespace Stratium::Graphics::TestFixtures {
 
+    inline std::vector<std::byte> MakePng()
+    {
+        SDL_Surface* surface =
+            SDL_CreateSurface(2, 2, SDL_PIXELFORMAT_RGBA32);
+        if (!surface || !SDL_LockSurface(surface)) {
+            if (surface) {
+                SDL_DestroySurface(surface);
+            }
+            return {};
+        }
+        constexpr std::array<std::uint8_t, 16> Pixels{
+            0x10, 0x20, 0x30, 0x40,
+            0x50, 0x60, 0x70, 0x80,
+            0x90, 0xA0, 0xB0, 0xC0,
+            0xD0, 0xE0, 0xF0, 0xFF};
+        auto* destination = static_cast<std::byte*>(surface->pixels);
+        for (int row = 0; row < surface->h; ++row) {
+            std::memcpy(
+                destination + static_cast<std::size_t>(row) * surface->pitch,
+                Pixels.data() + static_cast<std::size_t>(row) * surface->w * 4,
+                static_cast<std::size_t>(surface->w) * 4);
+        }
+        SDL_UnlockSurface(surface);
+
+        std::vector<std::byte> encoded(4096);
+        SDL_IOStream* stream = SDL_IOFromMem(encoded.data(), encoded.size());
+        if (!stream) {
+            SDL_DestroySurface(surface);
+            return {};
+        }
+        const bool saved = SDL_SavePNG_IO(surface, stream, false);
+        const Sint64 encoded_size = SDL_TellIO(stream);
+        SDL_CloseIO(stream);
+        SDL_DestroySurface(surface);
+        if (!saved || encoded_size <= 0 ||
+            static_cast<std::uint64_t>(encoded_size) > encoded.size()) {
+            return {};
+        }
+        encoded.resize(static_cast<std::size_t>(encoded_size));
+        return encoded;
+    }
+
     inline std::vector<std::byte> MakeJpeg()
     {
         SDL_Surface* surface =

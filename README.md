@@ -33,7 +33,7 @@
 
 Stratium Engine is an open-source C++20 game engine for 2D and 3D development, focused on strategy and real-time strategy games. It is MIT-licensed and in early development, with Windows as the official development and validation target.
 
-> **Status:** The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua scripting, but is not production-ready. New Editor feature development is paused; the target remains buildable and testable in maintenance mode, with fixes limited to those blocking Core/runtime work. Core/runtime reliability is the priority, gated by Windows Debug/Release builds and registered CTest; GPU-required Editor validation is separate. Windows export and platform expansion are post-gate decisions; Linux/macOS support is not promised.
+> **Status:** The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua scripting, but is not production-ready. The Editor is excluded from standard Alpha builds and its source/features are frozen until Beta; `windows-editor-maintenance` is regression-only and does not authorize Editor code changes. Core/runtime reliability is the priority, gated by Windows Debug/Release builds and registered CTest; GPU-required Editor validation is separate. Windows export and platform expansion are post-gate decisions; Linux/macOS support is not promised.
 
 ### 2D and 3D foundations
 
@@ -45,7 +45,7 @@ Stratium Engine is an open-source C++20 game engine for 2D and 3D development, f
 | **3D physics** | Jolt Physics with World/Transform synchronization |
 | **Shared systems** | C++20 Core, ECS, cross-platform FileSystem, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
 
-JPEG/JPG and KTX2 support is limited; GLB supports a defined subset of material/normal/PBR features, not all glTF features, animation/skinning, batching, or production-ready Editor workflows. Camera and Light components are persisted, and the first enabled Light currently affects 3D rendering. See the [Editor guide](docs/EDITOR_GUIDE.md), [Lua guide](docs/LUA_GUIDE.md), [user guide](docs/USER_GUIDE.md), and [roadmap](docs/ROADMAP.md) for current capabilities and limitations.
+JPEG/JPG and KTX2 support is limited. The Assets CPU importer handles glTF 2.0 core scene, material, animation, skinning, and morph data; the Lua Runtime uploads triangle meshes and currently samples base-color textures, with other PBR texture slots retained as CPU data. The Editor remains frozen on its existing static workflow until Beta. See the [asset format matrix](docs/ASSET_FORMATS.md), [Lua guide](docs/LUA_GUIDE.md), and [roadmap](docs/ROADMAP.md) for current capabilities and limitations.
 
 ### Getting started and project guides
 
@@ -64,7 +64,7 @@ For Windows setup, build instructions, and runnable 2D/3D demos, see the **[Buil
 
 Stratium Engine, strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D ve 3D geliştirme temelleri sunan açık kaynaklı bir C++20 oyun motorudur. MIT lisanslıdır ve resmi geliştirme/doğrulama hedefi Windows olan erken geliştirme aşamasındadır.
 
-> **Durum:** Motor çalıştırılabilir 2D/3D grafik ve fizik temelleri, asset iş akışları ve Lua scripting sunar; ancak üretime hazır değildir. Yeni Editor özelliklerinin geliştirilmesi duraklatılmıştır; hedef, Core/runtime çalışmalarını engelleyen düzeltmelerle bakım durumunda build/test edilebilir kalmaktır. Öncelik Windows Debug/Release build'leri ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir; GPU gerektiren Editor doğrulamaları ayrıdır. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
+> **Durum:** Motor çalıştırılabilir 2D/3D grafik ve fizik temelleri, asset iş akışları ve Lua scripting sunar; ancak üretime hazır değildir. Editor standart Alpha build'lerine dahil edilmez; kaynak kodu/özellikleri Beta'ya kadar dondurulmuştur. `windows-editor-maintenance` yalnızca regresyon doğrulaması içindir, Editor kod değişikliğine izin vermez. Öncelik Windows Debug/Release build'leri ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir; GPU gerektiren doğrulamalar ayrıdır. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
 
 ### 2D ve 3D temelleri
 
@@ -76,7 +76,7 @@ Stratium Engine, strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D
 | **3D fizik** | Jolt Physics ve World/Transform senkronizasyonu |
 | **Ortak sistemler** | C++20 Core, ECS, çapraz platform FileSystem, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 üzerinden Lua scripting |
 
-JPEG/JPG ve KTX2 desteği sınırlıdır; GLB materyal/normal/PBR özelliklerinin belirli bir altkümesini işler, tam glTF özelliklerini, animasyon/skinning'i, batching'i veya üretime hazır Editor iş akışlarını kapsamaz. Camera ve Light bileşenleri sahnede saklanır; şu an yalnızca ilk etkin Light 3D çizimini etkiler. Mevcut yetenek ve sınırlar için [Editor rehberine](docs/tr/EDITOR_GUIDE.md), [Lua rehberine](docs/tr/LUA_GUIDE.md), [kullanım rehberine](docs/tr/USER_GUIDE.md) ve [yol haritasına](docs/tr/ROADMAP.md) bakın.
+JPEG/JPG ve KTX2 desteği sınırlıdır. Assets CPU importer glTF 2.0 core scene, material, animation, skinning ve morph verisini işler; Lua Runtime triangle mesh yükler ve şu an base-color texture kullanır, diğer PBR texture slotları CPU verisinde korunur. Editor Beta'ya kadar mevcut statik iş akışında dondurulmuştur. Güncel yetenek ve sınırlar için [asset biçimleri](docs/tr/ASSET_FORMATS.md), [Lua rehberi](docs/tr/LUA_GUIDE.md) ve [yol haritasına](docs/tr/ROADMAP.md) bakın.
 
 ### Başlangıç ve proje rehberi
 

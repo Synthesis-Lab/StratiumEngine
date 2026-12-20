@@ -10,6 +10,7 @@ English is the primary documentation language. Turkish guides are collected in [
 - [Learning and user guide](USER_GUIDE.md): modules, core concepts, and API examples.
 - [Editor guide](EDITOR_GUIDE.md): project hub, scene workflow, panels, and current limitations.
 - [Lua guide](LUA_GUIDE.md): script lifecycle, modules, quotas, and diagnostics.
+- [Asset formats](ASSET_FORMATS.md): CPU OBJ/MTL import boundaries and image decoding coverage.
 - [Roadmap](ROADMAP.md): completed foundations and planned work.
 - [Editor integration and current status](EDITOR_PREPARATION.md): architecture, ownership, and scene-format contracts.
 - [Contributing](CONTRIBUTING.md): project scope, standards, and contribution workflow.

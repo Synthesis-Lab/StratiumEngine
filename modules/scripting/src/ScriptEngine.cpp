@@ -1,6 +1,9 @@
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
+#include "StratiumEngine/Assets/AnimationSampler.hpp"
 #include "StratiumEngine/Assets/AssetManager.hpp"
+#include "StratiumEngine/Assets/GltfImporter.hpp"
+#include "StratiumEngine/Assets/ModelAsset.hpp"
 #include "StratiumEngine/Audio/AudioEngine.hpp"
 #include "StratiumEngine/Core/LuaScriptComponent.hpp"
 #include "StratiumEngine/Core/RigidBody.hpp"
@@ -20,6 +23,9 @@
 #include <sol/sol.hpp>
 
 #include <SDL3/SDL.h>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/matrix_decompose.hpp>
+#undef GLM_ENABLE_EXPERIMENTAL
 #include <lua.h>
 
 #include <algorithm>
@@ -32,6 +38,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -49,6 +56,8 @@ namespace Stratium::Scripting {
         constexpr std::uint64_t MaximumInstructionsPerCall = 200'000;
         constexpr std::uintmax_t MaximumScriptReadableAssetBytes = 1024u * 1024u;
         constexpr std::uintmax_t MaximumScriptAudioAssetBytes = 128u * 1024u * 1024u;
+        constexpr std::uintmax_t MaximumScriptModelAssetBytes =
+            256u * 1024u * 1024u;
         constexpr auto HotReloadPollInterval = std::chrono::milliseconds{250};
 
         thread_local std::uint64_t InstructionsRemaining = 0;
@@ -129,6 +138,33 @@ namespace Stratium::Scripting {
             sol::protected_function on_collision;
             std::string error;
             bool enabled = false;
+        };
+
+        struct ModelResource {
+            std::string source_asset_id;
+            Assets::ModelAsset asset;
+            std::vector<Graphics::TextureHandle> textures;
+        };
+
+        struct ModelPrimitiveInstance {
+            std::uint32_t node_index = Assets::InvalidModelIndex;
+            std::uint32_t primitive_index = Assets::InvalidModelIndex;
+            ECS::Entity entity;
+            Graphics::MeshHandle mesh;
+            bool needs_deformation = false;
+        };
+
+        struct ModelInstance {
+            std::uint64_t resource_id = 0;
+            ECS::Entity root;
+            std::vector<ECS::Entity> node_entities;
+            std::vector<ECS::Entity> owned_entities;
+            std::vector<ModelPrimitiveInstance> primitives;
+            std::optional<std::uint32_t> animation_index;
+            float animation_time = 0.0f;
+            bool looping = true;
+            bool playing = false;
+            bool reset_pose = false;
         };
 
         bool Initialize(
@@ -254,6 +290,128 @@ namespace Stratium::Scripting {
                 return false;
             }
             return Execute(source, path);
+        }
+
+        bool LoadApplicationFile(const std::filesystem::path& path)
+        {
+            if (!m_initialized) {
+                m_last_error = "Scripting engine is not initialized.";
+                return false;
+            }
+            if (m_application_loaded) {
+                m_last_error = "Lua application is already loaded.";
+                return false;
+            }
+            if (!ExecuteFile(path.string())) {
+                return false;
+            }
+
+            if (!CaptureApplicationCallback("init", m_application_init) ||
+                !CaptureApplicationCallback("update", m_application_update) ||
+                !CaptureApplicationCallback("draw", m_application_draw) ||
+                !CaptureApplicationCallback("quit", m_application_quit)) {
+                ResetApplicationCallbacks();
+                return false;
+            }
+            m_application_loaded = true;
+            m_last_error.clear();
+            return true;
+        }
+
+        bool StartApplication()
+        {
+            if (!m_initialized) {
+                m_last_error = "Scripting engine is not initialized.";
+                return false;
+            }
+            if (!m_application_loaded) {
+                m_last_error = "Lua application must be loaded before starting.";
+                return false;
+            }
+            if (m_application_started) {
+                m_last_error = "Lua application is already started.";
+                return false;
+            }
+            if (!InvokeApplicationCallback(m_application_init, "init")) {
+                return false;
+            }
+            m_application_started = true;
+            m_last_error.clear();
+            return true;
+        }
+
+        bool UpdateApplication(float delta_seconds)
+        {
+            if (!IsApplicationStarted()) {
+                return false;
+            }
+            if (!std::isfinite(delta_seconds) || delta_seconds < 0.0f) {
+                m_last_error =
+                    "Lua application update delta must be finite and non-negative.";
+                return false;
+            }
+            if (!InvokeApplicationCallback(
+                    m_application_update, "update", delta_seconds)) {
+                return false;
+            }
+            std::string update_error;
+            if (!UpdateModelInstances(delta_seconds, update_error)) {
+                m_last_error = "Runtime model update failed: " + update_error;
+                return false;
+            }
+            m_last_error.clear();
+            return true;
+        }
+
+        bool DrawApplication()
+        {
+            if (!IsApplicationStarted()) {
+                return false;
+            }
+            return InvokeApplicationCallback(m_application_draw, "draw");
+        }
+
+        bool StopApplication()
+        {
+            if (!m_initialized) {
+                m_last_error = "Scripting engine is not initialized.";
+                return false;
+            }
+            if (!m_application_loaded) {
+                std::string cleanup_error;
+                if (!DestroyAllModelInstances(cleanup_error)) {
+                    m_last_error = "Could not stop Runtime model instances: " +
+                        cleanup_error;
+                    return false;
+                }
+                m_last_error.clear();
+                return true;
+            }
+
+            const bool should_invoke_quit = m_application_started;
+            m_application_started = false;
+            const bool callback_succeeded = !should_invoke_quit ||
+                InvokeApplicationCallback(m_application_quit, "quit");
+            std::string stop_error = callback_succeeded
+                ? std::string{}
+                : m_last_error;
+            std::string cleanup_error;
+            const bool cleanup_succeeded =
+                DestroyAllModelInstances(cleanup_error);
+            if (!cleanup_succeeded) {
+                if (!stop_error.empty()) {
+                    stop_error += " ";
+                }
+                stop_error += "Could not stop Runtime model instances: " +
+                    cleanup_error;
+            }
+            ResetApplicationCallbacks();
+            if (callback_succeeded && cleanup_succeeded) {
+                m_last_error.clear();
+            } else {
+                m_last_error = std::move(stop_error);
+            }
+            return callback_succeeded && cleanup_succeeded;
         }
 
         bool StartScripts(const std::filesystem::path& asset_root)
@@ -487,7 +645,22 @@ namespace Stratium::Scripting {
 
         void Shutdown()
         {
+            std::string shutdown_error;
+            if (m_application_loaded && m_application_started &&
+                !StopApplication()) {
+                shutdown_error = m_last_error;
+            }
+            ResetApplicationCallbacks();
             StopScripts();
+            std::string cleanup_error;
+            if (!DestroyAllModelInstances(cleanup_error) &&
+                shutdown_error.empty()) {
+                shutdown_error = cleanup_error;
+            }
+            if (!DestroyAllModelTextures(cleanup_error) &&
+                shutdown_error.empty()) {
+                shutdown_error = cleanup_error;
+            }
             m_lua = sol::state{};
             m_heap_allocator.ClearQuotaExceeded();
             m_lua = sol::state{
@@ -496,7 +669,7 @@ namespace Stratium::Scripting {
             m_world = nullptr;
             m_services = {};
             m_initialized = false;
-            m_last_error.clear();
+            m_last_error = std::move(shutdown_error);
         }
 
         bool IsInitialized() const noexcept
@@ -529,6 +702,79 @@ namespace Stratium::Scripting {
             }
             m_heap_allocator.ClearQuotaExceeded();
             return true;
+        }
+
+        bool CaptureApplicationCallback(
+            const char* name, sol::protected_function& function)
+        {
+            const sol::object callback = m_lua.globals()[name];
+            if (callback == sol::nil) {
+                function = sol::protected_function{};
+                return true;
+            }
+            if (!callback.is<sol::function>()) {
+                m_last_error = std::string{"Lua application callback '"} +
+                    name + "' must be a function.";
+                return false;
+            }
+            function = callback.as<sol::protected_function>();
+            return true;
+        }
+
+        bool InvokeApplicationCallback(
+            sol::protected_function& function, std::string_view callback_name)
+        {
+            if (!function.valid()) {
+                m_last_error.clear();
+                return true;
+            }
+            if (!RunProtected([&]() { return function(); })) {
+                m_last_error = "Lua application callback '" +
+                    std::string{callback_name} + "': " + m_last_error;
+                return false;
+            }
+            m_last_error.clear();
+            return true;
+        }
+
+        bool InvokeApplicationCallback(
+            sol::protected_function& function, std::string_view callback_name,
+            float delta_seconds)
+        {
+            if (!function.valid()) {
+                m_last_error.clear();
+                return true;
+            }
+            if (!RunProtected([&]() { return function(delta_seconds); })) {
+                m_last_error = "Lua application callback '" +
+                    std::string{callback_name} + "': " + m_last_error;
+                return false;
+            }
+            m_last_error.clear();
+            return true;
+        }
+
+        bool IsApplicationStarted()
+        {
+            if (!m_initialized) {
+                m_last_error = "Scripting engine is not initialized.";
+                return false;
+            }
+            if (!m_application_started) {
+                m_last_error = "Lua application is not started.";
+                return false;
+            }
+            return true;
+        }
+
+        void ResetApplicationCallbacks()
+        {
+            m_application_init = sol::protected_function{};
+            m_application_update = sol::protected_function{};
+            m_application_draw = sol::protected_function{};
+            m_application_quit = sol::protected_function{};
+            m_application_loaded = false;
+            m_application_started = false;
         }
 
         sol::protected_function_result CallProtected(
@@ -638,6 +884,10 @@ namespace Stratium::Scripting {
                 return {
                     sol::make_object(m_lua, CreateSceneModule()), {}};
             }
+            if (name == "stratium.runtime") {
+                return {
+                    sol::make_object(m_lua, CreateRuntimeModule()), {}};
+            }
             return {
                 sol::make_object(m_lua, sol::nil),
                 "Lua module is not allowlisted: " + name};
@@ -661,6 +911,25 @@ namespace Stratium::Scripting {
         sol::table CreateSceneModule()
         {
             auto module = m_lua.create_table();
+            module.set_function(
+                "set_mode", [this](const std::string& mode) {
+                    if (mode != "2d" && mode != "3d") {
+                        return std::tuple{
+                            false,
+                            std::string{"Scene mode must be '2d' or '3d'."}};
+                    }
+                    if (m_world->GetRegistry().IsIterating() ||
+                        !m_world->GetRegistry().GetAliveEntities().empty()) {
+                        return std::tuple{
+                            false,
+                            std::string{
+                                "Scene mode can only change before entities are created."}};
+                    }
+                    m_world->set_scene_type(mode == "3d"
+                        ? World::scene_type::three_dimensional
+                        : World::scene_type::two_dimensional);
+                    return std::tuple{true, std::string{}};
+                });
             module.set_function("is_2d", [this] {
                 return m_world->get_scene_type() ==
                        World::scene_type::two_dimensional;
@@ -1057,6 +1326,21 @@ namespace Stratium::Scripting {
             return module;
         }
 
+        sol::table CreateRuntimeModule()
+        {
+            auto module = m_lua.create_table();
+            module.set_function("quit", [this] {
+                if (!m_services.request_quit) {
+                    return std::tuple{
+                        false,
+                        std::string{"Runtime quit service is unavailable."}};
+                }
+                m_services.request_quit();
+                return std::tuple{true, std::string{}};
+            });
+            return module;
+        }
+
         sol::table CreateInputModule()
         {
             auto module = m_lua.create_table();
@@ -1438,6 +1722,75 @@ namespace Stratium::Scripting {
                     return {
                         sol::make_object(m_lua, std::move(contents)), {}};
                 });
+            module.set_function(
+                "load_model",
+                [this](const std::string& asset_id)
+                    -> std::tuple<sol::object, std::string> {
+                    if (!m_services.assets ||
+                        !m_services.assets->IsInitialized()) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "AssetManager is unavailable."};
+                    }
+                    std::filesystem::path absolute_path;
+                    std::string relative_path;
+                    std::string error;
+                    if (!ResolveProjectAsset(
+                            asset_id, {".gltf", ".glb"},
+                            MaximumScriptModelAssetBytes, absolute_path,
+                            relative_path, error)) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            std::move(error)};
+                    }
+                    Assets::ModelAsset asset;
+                    if (!Assets::ImportGltfModel(
+                            *m_services.assets, relative_path, asset, error)) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            std::move(error)};
+                    }
+                    if (m_next_model_resource_id == 0) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "Model resource handle capacity is exhausted."};
+                    }
+
+                    const auto resource_id = m_next_model_resource_id++;
+                    ModelResource resource;
+                    resource.source_asset_id = asset_id;
+                    resource.asset = std::move(asset);
+                    resource.textures.resize(resource.asset.textures.size());
+                    const auto [resource_iterator, inserted] =
+                        m_model_resources.emplace(resource_id, std::move(resource));
+                    if (!inserted) {
+                        return {
+                            sol::make_object(m_lua, sol::nil),
+                            "Could not allocate a unique model resource handle."};
+                    }
+
+                    auto result = m_lua.create_table();
+                    result["handle"] = resource_id;
+                    result["source"] = asset_id;
+                    result["primitive_count"] =
+                        resource_iterator->second.asset.primitives.size();
+                    result["texture_count"] =
+                        resource_iterator->second.asset.textures.size();
+                    auto animations = m_lua.create_table();
+                    for (std::size_t index = 0;
+                         index < resource_iterator->second.asset.animations.size();
+                         ++index) {
+                        const auto& animation =
+                            resource_iterator->second.asset.animations[index];
+                        auto animation_info = m_lua.create_table();
+                        animation_info["index"] = index + 1;
+                        animation_info["name"] = animation.name;
+                        animation_info["channel_count"] = animation.channels.size();
+                        animations[index + 1] = animation_info;
+                    }
+                    result["animations"] = animations;
+                    return {sol::make_object(m_lua, result), {}};
+                });
             return module;
         }
 
@@ -1741,7 +2094,816 @@ namespace Stratium::Scripting {
                     result["ping_pong"] = sheet->ping_pong;
                     return sol::make_object(m_lua, result);
                 });
+            module.set_function(
+                "create_model",
+                [this](ECS::Entity root, std::uint64_t resource_id) {
+                    std::string error;
+                    if (!CreateModelInstance(root, resource_id, error)) {
+                        return std::tuple{false, std::move(error)};
+                    }
+                    return std::tuple{true, std::string{}};
+                });
+            module.set_function(
+                "play_animation",
+                [this](ECS::Entity root, std::uint32_t animation_number,
+                       bool loop) {
+                    const auto found =
+                        m_model_instances.find(MakeEntityKey(root));
+                    if (found == m_model_instances.end()) {
+                        return std::tuple{
+                            false, std::string{"Entity has no imported model."}};
+                    }
+                    const auto resource =
+                        m_model_resources.find(found->second.resource_id);
+                    if (resource == m_model_resources.end() ||
+                        animation_number == 0 ||
+                        animation_number > resource->second.asset.animations.size()) {
+                        return std::tuple{
+                            false, std::string{"Model animation index is invalid."}};
+                    }
+                    found->second.animation_index = animation_number - 1;
+                    found->second.animation_time = 0.0f;
+                    found->second.looping = loop;
+                    found->second.playing = true;
+                    found->second.reset_pose = false;
+                    return std::tuple{true, std::string{}};
+                });
+            module.set_function(
+                "pause_animation", [this](ECS::Entity root) {
+                    const auto found =
+                        m_model_instances.find(MakeEntityKey(root));
+                    if (found == m_model_instances.end()) {
+                        return false;
+                    }
+                    found->second.playing = false;
+                    return true;
+                });
+            module.set_function(
+                "stop_animation", [this](ECS::Entity root) {
+                    const auto found =
+                        m_model_instances.find(MakeEntityKey(root));
+                    if (found == m_model_instances.end()) {
+                        return false;
+                    }
+                    found->second.animation_index.reset();
+                    found->second.animation_time = 0.0f;
+                    found->second.playing = false;
+                    found->second.reset_pose = true;
+                    return true;
+                });
+            module.set_function(
+                "animation_state", [this](ECS::Entity root) -> sol::object {
+                    const auto found =
+                        m_model_instances.find(MakeEntityKey(root));
+                    if (found == m_model_instances.end()) {
+                        return sol::make_object(m_lua, sol::nil);
+                    }
+                    auto result = m_lua.create_table();
+                    result["playing"] = found->second.playing;
+                    result["loop"] = found->second.looping;
+                    result["time"] = found->second.animation_time;
+                    if (found->second.animation_index) {
+                        result["index"] =
+                            *found->second.animation_index + 1;
+                    }
+                    return sol::make_object(m_lua, result);
+                });
             return module;
+        }
+
+        bool BuildModelRenderVertices(
+            const ModelResource& resource, std::uint32_t primitive_index,
+            std::span<const float> morph_weights,
+            std::span<const glm::mat4> joint_palette,
+            std::vector<Graphics::Vertex3D>& vertices, std::string& error) const
+        {
+            vertices.clear();
+            if (primitive_index >= resource.asset.primitives.size()) {
+                error = "Model primitive index is outside the imported asset.";
+                return false;
+            }
+            const auto& primitive = resource.asset.primitives[primitive_index];
+            std::vector<Assets::ModelVertex> deformed_vertices;
+            if (!Assets::DeformModelPrimitive(
+                    primitive, morph_weights, joint_palette,
+                    deformed_vertices, error)) {
+                return false;
+            }
+
+            std::vector<std::uint32_t> triangle_indices;
+            switch (primitive.mode) {
+            case Assets::ModelPrimitiveMode::Triangles:
+                if (primitive.indices.size() % 3 != 0) {
+                    error = "Triangle primitive has an incomplete index triplet.";
+                    return false;
+                }
+                triangle_indices = primitive.indices;
+                break;
+            case Assets::ModelPrimitiveMode::TriangleStrip:
+                for (std::size_t index = 2; index < primitive.indices.size(); ++index) {
+                    if (index % 2 == 0) {
+                        triangle_indices.insert(
+                            triangle_indices.end(),
+                            {primitive.indices[index - 2],
+                             primitive.indices[index - 1],
+                             primitive.indices[index]});
+                    } else {
+                        triangle_indices.insert(
+                            triangle_indices.end(),
+                            {primitive.indices[index - 1],
+                             primitive.indices[index - 2],
+                             primitive.indices[index]});
+                    }
+                }
+                break;
+            case Assets::ModelPrimitiveMode::TriangleFan:
+                for (std::size_t index = 2; index < primitive.indices.size(); ++index) {
+                    triangle_indices.insert(
+                        triangle_indices.end(),
+                        {primitive.indices.front(), primitive.indices[index - 1],
+                         primitive.indices[index]});
+                }
+                break;
+            case Assets::ModelPrimitiveMode::Points:
+            case Assets::ModelPrimitiveMode::Lines:
+            case Assets::ModelPrimitiveMode::LineLoop:
+            case Assets::ModelPrimitiveMode::LineStrip:
+                error = "The Runtime renderer currently supports triangle primitives only.";
+                return false;
+            }
+            if (triangle_indices.empty()) {
+                error = "Model primitive contains no renderable triangles.";
+                return false;
+            }
+
+            const Assets::ModelMaterial* material = nullptr;
+            Assets::ModelMaterial default_material;
+            if (primitive.material_index != Assets::InvalidModelIndex) {
+                if (primitive.material_index >= resource.asset.materials.size()) {
+                    error = "Model primitive references a missing material.";
+                    return false;
+                }
+                material = &resource.asset.materials[primitive.material_index];
+            } else {
+                material = &default_material;
+            }
+            if (material->base_color_texcoord >= 8) {
+                error = "Material references an unsupported texture coordinate set.";
+                return false;
+            }
+
+            vertices.reserve(triangle_indices.size());
+            for (const auto source_index : triangle_indices) {
+                if (source_index >= deformed_vertices.size()) {
+                    error = "Model primitive index references a missing vertex.";
+                    vertices.clear();
+                    return false;
+                }
+                const auto& source = deformed_vertices[source_index];
+                Graphics::Vertex3D vertex;
+                vertex.position = source.position;
+                vertex.color = source.color *
+                    glm::vec3{material->base_color_factor};
+                vertex.uv = source.texcoords[material->base_color_texcoord];
+                vertex.alpha = source.alpha * material->base_color_factor.a;
+                vertex.alpha_cutoff = material->alpha_mode ==
+                    Assets::ModelAlphaMode::Mask
+                    ? material->alpha_cutoff
+                    : 0.0f;
+                vertex.normal = source.normal;
+                vertex.metallic = material->metallic_factor;
+                vertex.roughness = material->roughness_factor;
+                vertex.lighting_enabled = 1.0f;
+                vertices.push_back(vertex);
+            }
+            error.clear();
+            return true;
+        }
+
+        bool SetModelNodeTransform(
+            ECS::Entity entity, std::size_t node_index,
+            const Assets::ModelPose& pose, std::string& error)
+        {
+            auto* transform = m_world->TryGetTransform(entity);
+            if (transform == nullptr || node_index >= pose.node_uses_matrix.size()) {
+                error = "Model node entity or transform is unavailable.";
+                return false;
+            }
+            auto position = pose.node_translations[node_index];
+            auto rotation = pose.node_rotations[node_index];
+            auto scale = pose.node_scales[node_index];
+            if (pose.node_uses_matrix[node_index] != 0) {
+                glm::vec3 skew{0.0f};
+                glm::vec4 perspective{0.0f, 0.0f, 0.0f, 1.0f};
+                if (!glm::decompose(
+                        pose.node_local_matrices[node_index], scale, rotation,
+                        position, skew, perspective) ||
+                    glm::length(skew) > 1.0e-4f ||
+                    glm::length(glm::vec3{perspective}) > 1.0e-4f ||
+                    std::abs(perspective.w - 1.0f) > 1.0e-4f) {
+                    error =
+                        "Runtime Transform cannot represent a glTF node matrix with shear or perspective.";
+                    return false;
+                }
+            }
+            if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+                !std::isfinite(position.z) || !std::isfinite(rotation.w) ||
+                !std::isfinite(rotation.x) || !std::isfinite(rotation.y) ||
+                !std::isfinite(rotation.z) || !std::isfinite(scale.x) ||
+                !std::isfinite(scale.y) || !std::isfinite(scale.z)) {
+                error = "Model node transform contains non-finite values.";
+                return false;
+            }
+            transform->SetLocalPosition(position);
+            transform->SetLocalRotation(glm::normalize(rotation));
+            transform->SetLocalScale(scale);
+            return true;
+        }
+
+        bool BuildModelSceneTraversal(
+            const Assets::ModelAsset& asset,
+            std::vector<std::uint32_t>& traversal, std::string& error) const
+        {
+            traversal.clear();
+            std::vector<std::uint32_t> parents(
+                asset.nodes.size(), Assets::InvalidModelIndex);
+            for (std::size_t parent = 0; parent < asset.nodes.size(); ++parent) {
+                for (const auto child : asset.nodes[parent].children) {
+                    if (child >= asset.nodes.size() ||
+                        parents[child] != Assets::InvalidModelIndex) {
+                        error = "Model scene contains an invalid node hierarchy.";
+                        return false;
+                    }
+                    parents[child] = static_cast<std::uint32_t>(parent);
+                }
+            }
+
+            std::vector<std::uint32_t> roots;
+            if (!asset.scenes.empty()) {
+                const auto scene_index =
+                    asset.default_scene_index == Assets::InvalidModelIndex
+                    ? 0u
+                    : asset.default_scene_index;
+                if (scene_index >= asset.scenes.size()) {
+                    error = "Model default scene index is outside the imported asset.";
+                    return false;
+                }
+                roots = asset.scenes[scene_index].root_nodes;
+            } else {
+                for (std::size_t node_index = 0;
+                     node_index < asset.nodes.size(); ++node_index) {
+                    if (parents[node_index] == Assets::InvalidModelIndex) {
+                        roots.push_back(static_cast<std::uint32_t>(node_index));
+                    }
+                }
+            }
+
+            std::vector<std::uint8_t> included(asset.nodes.size(), 0);
+            std::vector<std::uint32_t> pending;
+            for (auto root = roots.rbegin(); root != roots.rend(); ++root) {
+                pending.push_back(*root);
+            }
+            while (!pending.empty()) {
+                const auto node_index = pending.back();
+                pending.pop_back();
+                if (node_index >= asset.nodes.size() || included[node_index] != 0) {
+                    error = "Model scene contains an invalid or repeated root node.";
+                    traversal.clear();
+                    return false;
+                }
+                included[node_index] = 1;
+                traversal.push_back(node_index);
+                const auto& children = asset.nodes[node_index].children;
+                for (auto child = children.rbegin(); child != children.rend(); ++child) {
+                    pending.push_back(*child);
+                }
+            }
+            error.clear();
+            return true;
+        }
+
+        bool EnsureModelTextures(
+            ModelResource& resource, std::vector<std::size_t>& created_indices,
+            std::string& error)
+        {
+            if (resource.textures.size() != resource.asset.textures.size()) {
+                resource.textures.resize(resource.asset.textures.size());
+            }
+            for (std::size_t index = 0; index < resource.asset.textures.size(); ++index) {
+                auto& handle = resource.textures[index];
+                if (m_services.graphics->IsTextureValid(handle)) {
+                    continue;
+                }
+                const auto& texture = resource.asset.textures[index];
+                if (texture.encoded_bytes.empty()) {
+                    error = "Imported model texture contains no encoded image bytes.";
+                    return false;
+                }
+                if (texture.mime_type == "image/png") {
+                    handle = m_services.graphics->CreateTextureFromPNG(
+                        std::span<const std::byte>{texture.encoded_bytes});
+                } else if (texture.mime_type == "image/jpeg" ||
+                           texture.mime_type == "image/jpg") {
+                    handle = m_services.graphics->CreateTextureFromJPEG(
+                        std::span<const std::byte>{texture.encoded_bytes});
+                } else {
+                    error = "Runtime model textures must use PNG or JPEG.";
+                    return false;
+                }
+                if (!m_services.graphics->IsTextureValid(handle)) {
+                    error = "Could not upload model texture: " +
+                        m_services.graphics->GetLastError();
+                    return false;
+                }
+                created_indices.push_back(index);
+            }
+            error.clear();
+            return true;
+        }
+
+        void RollbackModelTextures(
+            ModelResource& resource,
+            const std::vector<std::size_t>& created_indices,
+            std::string& error)
+        {
+            if (!m_services.graphics) {
+                return;
+            }
+            for (auto index = created_indices.rbegin();
+                 index != created_indices.rend(); ++index) {
+                auto& texture = resource.textures[*index];
+                if (m_services.graphics->IsTextureValid(texture) &&
+                    !m_services.graphics->DestroyTexture(texture)) {
+                    if (!error.empty()) {
+                        error += " ";
+                    }
+                    error += "Model texture rollback failed: " +
+                        m_services.graphics->GetLastError();
+                } else {
+                    texture = {};
+                }
+            }
+        }
+
+        bool DestroyModelInstanceResources(
+            ModelInstance& instance, std::string& error)
+        {
+            bool succeeded = true;
+            if (m_world != nullptr) {
+                for (auto entity = instance.owned_entities.rbegin();
+                     entity != instance.owned_entities.rend(); ++entity) {
+                    if (m_world->IsAlive(*entity) &&
+                        !m_world->DestroyEntity(*entity)) {
+                        succeeded = false;
+                        if (error.empty()) {
+                            error = m_world->GetLastError();
+                        }
+                    }
+                }
+            }
+            if (succeeded && m_services.graphics != nullptr) {
+                for (auto primitive = instance.primitives.rbegin();
+                     primitive != instance.primitives.rend(); ++primitive) {
+                    if (m_services.graphics->IsMeshValid(primitive->mesh) &&
+                        !m_services.graphics->DestroyMesh(primitive->mesh)) {
+                        succeeded = false;
+                        if (error.empty()) {
+                            error = m_services.graphics->GetLastError();
+                        }
+                    } else {
+                        primitive->mesh = {};
+                    }
+                }
+            }
+            if (succeeded) {
+                instance.owned_entities.clear();
+                instance.primitives.clear();
+                instance.node_entities.clear();
+                error.clear();
+            }
+            return succeeded;
+        }
+
+        bool CreateModelInstance(
+            ECS::Entity root, std::uint64_t resource_id, std::string& error)
+        {
+            error.clear();
+            if (m_world == nullptr || !m_world->IsAlive(root)) {
+                error = "Model root entity is not alive.";
+                return false;
+            }
+            if (m_world->GetRegistry().IsIterating()) {
+                error =
+                    "Model entities cannot be created during ECS component iteration.";
+                return false;
+            }
+            if (m_world->get_scene_type() !=
+                World::scene_type::three_dimensional) {
+                error = "Imported models require a 3D scene.";
+                return false;
+            }
+            if (m_services.graphics == nullptr ||
+                !m_services.graphics->IsInitialized()) {
+                error = "Renderer is unavailable.";
+                return false;
+            }
+            if (m_world->GetRegistry().Has<Graphics::MeshRender>(root) ||
+                m_world->GetRegistry().Has<Graphics::MeshRender2D>(root)) {
+                error = "Model root entity already has a render component.";
+                return false;
+            }
+            const auto resource_iterator = m_model_resources.find(resource_id);
+            if (resource_iterator == m_model_resources.end()) {
+                error = "Model resource handle is invalid.";
+                return false;
+            }
+            const auto entity_key = MakeEntityKey(root);
+            if (m_model_instances.contains(entity_key)) {
+                error = "Entity already owns an imported model instance.";
+                return false;
+            }
+
+            auto& resource = resource_iterator->second;
+            const auto& asset = resource.asset;
+            Assets::ModelPose pose;
+            if (!Assets::BuildModelPose(asset, pose, error)) {
+                return false;
+            }
+
+            ModelInstance instance;
+            instance.resource_id = resource_id;
+            instance.root = root;
+            instance.node_entities.resize(asset.nodes.size());
+            std::vector<std::size_t> created_texture_indices;
+            const auto fail = [&](std::string failure) {
+                std::string cleanup_error;
+                DestroyModelInstanceResources(instance, cleanup_error);
+                RollbackModelTextures(
+                    resource, created_texture_indices, cleanup_error);
+                if (!cleanup_error.empty()) {
+                    failure += " Cleanup also failed: " + cleanup_error;
+                }
+                error = std::move(failure);
+                return false;
+            };
+
+            if (!EnsureModelTextures(
+                    resource, created_texture_indices, error)) {
+                return fail(error);
+            }
+            std::vector<std::uint32_t> traversal;
+            if (!BuildModelSceneTraversal(asset, traversal, error)) {
+                return fail(error);
+            }
+            if (!m_world->TryGetTransform(root)) {
+                m_world->AddTransform(root);
+            }
+
+            std::vector<std::uint32_t> parents(
+                asset.nodes.size(), Assets::InvalidModelIndex);
+            for (std::size_t parent = 0; parent < asset.nodes.size(); ++parent) {
+                for (const auto child : asset.nodes[parent].children) {
+                    if (child >= asset.nodes.size() ||
+                        parents[child] != Assets::InvalidModelIndex) {
+                        return fail("Model node hierarchy has multiple parents.");
+                    }
+                    parents[child] = static_cast<std::uint32_t>(parent);
+                }
+            }
+
+            for (const auto node_index : traversal) {
+                const auto& node = asset.nodes[node_index];
+                auto name = node.name.empty()
+                    ? resource.source_asset_id + "#node/" +
+                        std::to_string(node_index)
+                    : node.name;
+                const auto entity = m_world->CreateEntity(std::move(name));
+                if (!m_world->IsAlive(entity)) {
+                    return fail("Could not create an entity for a model node.");
+                }
+                m_world->AddTransform(entity);
+                instance.node_entities[node_index] = entity;
+                instance.owned_entities.push_back(entity);
+            }
+            for (const auto node_index : traversal) {
+                const auto parent_index = parents[node_index];
+                const auto parent_entity = parent_index == Assets::InvalidModelIndex
+                    ? root
+                    : instance.node_entities[parent_index];
+                if (!parent_entity ||
+                    !m_world->SetParent(
+                        instance.node_entities[node_index], parent_entity)) {
+                    return fail("Could not attach a model node to its parent: " +
+                        m_world->GetLastError());
+                }
+                if (!SetModelNodeTransform(
+                        instance.node_entities[node_index], node_index,
+                        pose, error)) {
+                    return fail(error);
+                }
+            }
+
+            auto& registry = m_world->GetRegistry();
+            for (const auto node_index : traversal) {
+                const auto& node = asset.nodes[node_index];
+                for (const auto primitive_index : node.primitives) {
+                    std::vector<glm::mat4> joint_palette;
+                    if (node.skin_index != Assets::InvalidModelIndex &&
+                        !Assets::BuildSkinPalette(
+                            asset, node.skin_index, node_index, pose,
+                            joint_palette, error)) {
+                        return fail(error);
+                    }
+                    if (primitive_index >= asset.primitives.size()) {
+                        return fail(
+                            "Model node references a missing mesh primitive.");
+                    }
+                    const auto& primitive = asset.primitives[primitive_index];
+                    std::vector<Graphics::Vertex3D> vertices;
+                    if (!BuildModelRenderVertices(
+                            resource, primitive_index,
+                            pose.node_morph_weights[node_index], joint_palette,
+                            vertices, error)) {
+                        return fail(error);
+                    }
+                    const auto mesh = m_services.graphics->CreateMesh(vertices);
+                    if (!m_services.graphics->IsMeshValid(mesh)) {
+                        return fail("Could not create a model mesh: " +
+                            m_services.graphics->GetLastError());
+                    }
+                    const auto entity = m_world->CreateEntity(
+                        resource.source_asset_id + "#primitive/" +
+                        std::to_string(primitive_index));
+                    if (!m_world->IsAlive(entity)) {
+                        m_services.graphics->DestroyMesh(mesh);
+                        return fail("Could not create a model primitive entity.");
+                    }
+                    m_world->AddTransform(entity);
+                    instance.owned_entities.push_back(entity);
+                    if (!m_world->SetParent(
+                            entity, instance.node_entities[node_index])) {
+                        m_services.graphics->DestroyMesh(mesh);
+                        return fail("Could not attach a mesh primitive: " +
+                            m_world->GetLastError());
+                    }
+
+                    auto& render = registry.Emplace<Graphics::MeshRender>(entity);
+                    render.mesh = mesh;
+                    render.asset_id = resource.source_asset_id;
+                    if (primitive.material_index != Assets::InvalidModelIndex) {
+                        const auto& material =
+                            asset.materials[primitive.material_index];
+                        render.alpha_blended =
+                            material.alpha_mode == Assets::ModelAlphaMode::Blend ||
+                            primitive.alpha_blended;
+                        if (material.base_color_texture !=
+                            Assets::InvalidModelIndex) {
+                            if (material.base_color_texture >= resource.textures.size() ||
+                                !m_services.graphics->IsTextureValid(
+                                    resource.textures[material.base_color_texture])) {
+                                m_services.graphics->DestroyMesh(mesh);
+                                return fail(
+                                    "Model material references an unavailable base-color texture.");
+                            }
+                            render.texture =
+                                resource.textures[material.base_color_texture];
+                        }
+                    } else {
+                        render.alpha_blended = primitive.alpha_blended;
+                    }
+                    instance.primitives.push_back({
+                        node_index, primitive_index, entity, mesh,
+                        node.skin_index != Assets::InvalidModelIndex ||
+                            !primitive.morph_targets.empty()});
+                }
+            }
+
+            const auto [instance_iterator, inserted] =
+                m_model_instances.try_emplace(entity_key, std::move(instance));
+            static_cast<void>(instance_iterator);
+            if (!inserted) {
+                return fail("Could not register the model instance for its root entity.");
+            }
+            error.clear();
+            return true;
+        }
+
+        bool ApplyModelPose(
+            ModelInstance& instance, const Assets::ModelPose& pose,
+            bool update_deformed_meshes, std::string& error)
+        {
+            const auto resource = m_model_resources.find(instance.resource_id);
+            if (resource == m_model_resources.end() || m_world == nullptr) {
+                error = "Model instance resource or World is unavailable.";
+                return false;
+            }
+            for (std::size_t node_index = 0;
+                 node_index < instance.node_entities.size(); ++node_index) {
+                const auto entity = instance.node_entities[node_index];
+                if (m_world->IsAlive(entity) &&
+                    !SetModelNodeTransform(entity, node_index, pose, error)) {
+                    return false;
+                }
+            }
+            if (!update_deformed_meshes || instance.primitives.empty()) {
+                error.clear();
+                return true;
+            }
+            if (m_services.graphics == nullptr ||
+                !m_services.graphics->IsInitialized() ||
+                m_world->GetRegistry().IsIterating()) {
+                error = "Animated model meshes cannot be updated in the current Runtime phase.";
+                return false;
+            }
+
+            struct MeshReplacement {
+                std::size_t instance_index = 0;
+                Graphics::MeshHandle mesh;
+            };
+            std::vector<MeshReplacement> replacements;
+            const auto rollback_replacements = [&] {
+                for (const auto& replacement : replacements) {
+                    if (m_services.graphics->IsMeshValid(replacement.mesh)) {
+                        m_services.graphics->DestroyMesh(replacement.mesh);
+                    }
+                }
+            };
+            for (std::size_t index = 0; index < instance.primitives.size(); ++index) {
+                const auto& render_primitive = instance.primitives[index];
+                if (!render_primitive.needs_deformation ||
+                    render_primitive.node_index >= pose.node_morph_weights.size()) {
+                    continue;
+                }
+                const auto& node = resource->second.asset.nodes[
+                    render_primitive.node_index];
+                std::vector<glm::mat4> joint_palette;
+                if (node.skin_index != Assets::InvalidModelIndex &&
+                    !Assets::BuildSkinPalette(
+                        resource->second.asset, node.skin_index,
+                        render_primitive.node_index, pose,
+                        joint_palette, error)) {
+                    rollback_replacements();
+                    return false;
+                }
+                std::vector<Graphics::Vertex3D> vertices;
+                if (!BuildModelRenderVertices(
+                        resource->second, render_primitive.primitive_index,
+                        pose.node_morph_weights[render_primitive.node_index],
+                        joint_palette, vertices, error)) {
+                    rollback_replacements();
+                    return false;
+                }
+                const auto mesh = m_services.graphics->CreateMesh(vertices);
+                if (!m_services.graphics->IsMeshValid(mesh)) {
+                    error = "Could not update an animated model mesh: " +
+                        m_services.graphics->GetLastError();
+                    rollback_replacements();
+                    return false;
+                }
+                replacements.push_back({index, mesh});
+            }
+
+            auto& registry = m_world->GetRegistry();
+            for (const auto& replacement : replacements) {
+                const auto entity =
+                    instance.primitives[replacement.instance_index].entity;
+                if (registry.TryGet<Graphics::MeshRender>(entity) == nullptr) {
+                    error = "Animated model render component is unavailable.";
+                    rollback_replacements();
+                    return false;
+                }
+            }
+            for (const auto& replacement : replacements) {
+                auto& render_primitive =
+                    instance.primitives[replacement.instance_index];
+                const auto old_mesh = render_primitive.mesh;
+                render_primitive.mesh = replacement.mesh;
+                registry.TryGet<Graphics::MeshRender>(render_primitive.entity)->mesh =
+                    replacement.mesh;
+                if (m_services.graphics->IsMeshValid(old_mesh) &&
+                    !m_services.graphics->DestroyMesh(old_mesh)) {
+                    error = "Could not release a replaced model mesh: " +
+                        m_services.graphics->GetLastError();
+                    return false;
+                }
+            }
+            error.clear();
+            return true;
+        }
+
+        bool UpdateModelInstances(float delta_seconds, std::string& error)
+        {
+            if (m_world == nullptr) {
+                error = "World is unavailable for Runtime model updates.";
+                return false;
+            }
+            for (auto instance = m_model_instances.begin();
+                 instance != m_model_instances.end();) {
+                if (!m_world->IsAlive(instance->second.root)) {
+                    if (!DestroyModelInstanceResources(instance->second, error)) {
+                        return false;
+                    }
+                    instance = m_model_instances.erase(instance);
+                    continue;
+                }
+                auto& model_instance = instance->second;
+                if (model_instance.reset_pose) {
+                    const auto resource =
+                        m_model_resources.find(model_instance.resource_id);
+                    Assets::ModelPose pose;
+                    if (resource == m_model_resources.end() ||
+                        !Assets::BuildModelPose(
+                            resource->second.asset, pose, error) ||
+                        !ApplyModelPose(model_instance, pose, true, error)) {
+                        return false;
+                    }
+                    model_instance.reset_pose = false;
+                }
+                if (!model_instance.playing ||
+                    !model_instance.animation_index) {
+                    ++instance;
+                    continue;
+                }
+                const auto resource =
+                    m_model_resources.find(model_instance.resource_id);
+                if (resource == m_model_resources.end() ||
+                    *model_instance.animation_index >=
+                        resource->second.asset.animations.size()) {
+                    error = "Playing model animation resource is unavailable.";
+                    return false;
+                }
+                const auto& animation = resource->second.asset.animations[
+                    *model_instance.animation_index];
+                float duration = 0.0f;
+                for (const auto& sampler : animation.samplers) {
+                    if (!sampler.input_times.empty()) {
+                        duration = std::max(
+                            duration, sampler.input_times.back());
+                    }
+                }
+                if (!std::isfinite(delta_seconds) || delta_seconds < 0.0f ||
+                    !std::isfinite(duration) || duration <= 0.0f) {
+                    error = "Model animation has invalid timing data.";
+                    return false;
+                }
+                model_instance.animation_time += delta_seconds;
+                if (!std::isfinite(model_instance.animation_time)) {
+                    error = "Model animation time exceeded the supported range.";
+                    return false;
+                }
+                if (model_instance.looping) {
+                    model_instance.animation_time = std::fmod(
+                        model_instance.animation_time, duration);
+                } else if (model_instance.animation_time >= duration) {
+                    model_instance.animation_time = duration;
+                    model_instance.playing = false;
+                }
+                Assets::ModelPose pose;
+                if (!Assets::SampleModelAnimation(
+                        resource->second.asset,
+                        *model_instance.animation_index,
+                        model_instance.animation_time, pose, error) ||
+                    !ApplyModelPose(model_instance, pose, true, error)) {
+                    return false;
+                }
+                ++instance;
+            }
+            error.clear();
+            return true;
+        }
+
+        bool DestroyAllModelInstances(std::string& error)
+        {
+            for (auto instance = m_model_instances.begin();
+                 instance != m_model_instances.end();) {
+                if (!DestroyModelInstanceResources(instance->second, error)) {
+                    return false;
+                }
+                instance = m_model_instances.erase(instance);
+            }
+            error.clear();
+            return true;
+        }
+
+        bool DestroyAllModelTextures(std::string& error)
+        {
+            if (m_services.graphics != nullptr) {
+                for (auto& [resource_id, resource] : m_model_resources) {
+                    static_cast<void>(resource_id);
+                    for (auto& texture : resource.textures) {
+                        if (m_services.graphics->IsTextureValid(texture) &&
+                            !m_services.graphics->DestroyTexture(texture)) {
+                            error = "Could not release a model texture: " +
+                                m_services.graphics->GetLastError();
+                            return false;
+                        }
+                        texture = {};
+                    }
+                }
+            }
+            m_model_resources.clear();
+            error.clear();
+            return true;
         }
 
         bool EnsureScriptQuad(
@@ -1795,6 +2957,7 @@ namespace Stratium::Scripting {
             module["Assets"] = CreateAssetsModule();
             module["Graphics"] = CreateGraphicsModule();
             module["Scene"] = CreateSceneModule();
+            module["Runtime"] = CreateRuntimeModule();
             return module;
         }
 
@@ -2624,6 +3787,8 @@ namespace Stratium::Scripting {
         std::filesystem::path m_asset_root;
         std::unordered_map<std::string, Audio::SoundHandle> m_audio_sounds;
         std::unordered_map<std::string, Graphics::TextureHandle> m_script_textures;
+        std::unordered_map<std::uint64_t, ModelResource> m_model_resources;
+        std::unordered_map<std::uint64_t, ModelInstance> m_model_instances;
         Graphics::MeshHandle m_script_quad_mesh;
         std::unordered_map<std::uint64_t, std::unique_ptr<RuntimeInstance>>
             m_instances;
@@ -2632,8 +3797,15 @@ namespace Stratium::Scripting {
         std::unordered_set<std::uint64_t> m_pending_destroy_entities;
         ECS::DeferredCommands m_deferred_commands;
         std::chrono::steady_clock::time_point m_last_reload_poll{};
+        std::uint64_t m_next_model_resource_id = 1;
+        sol::protected_function m_application_init;
+        sol::protected_function m_application_update;
+        sol::protected_function m_application_draw;
+        sol::protected_function m_application_quit;
         bool m_initialized = false;
         bool m_scripts_running = false;
+        bool m_application_loaded = false;
+        bool m_application_started = false;
         std::string m_last_error;
         std::string m_last_script_error;
     };
@@ -2673,6 +3845,31 @@ namespace Stratium::Scripting {
     bool ScriptEngine::ExecuteFile(const std::string& path)
     {
         return m_impl && m_impl->ExecuteFile(path);
+    }
+
+    bool ScriptEngine::LoadApplicationFile(const std::filesystem::path& path)
+    {
+        return m_impl && m_impl->LoadApplicationFile(path);
+    }
+
+    bool ScriptEngine::StartApplication()
+    {
+        return m_impl && m_impl->StartApplication();
+    }
+
+    bool ScriptEngine::UpdateApplication(float delta_seconds)
+    {
+        return m_impl && m_impl->UpdateApplication(delta_seconds);
+    }
+
+    bool ScriptEngine::DrawApplication()
+    {
+        return m_impl && m_impl->DrawApplication();
+    }
+
+    bool ScriptEngine::StopApplication()
+    {
+        return m_impl && m_impl->StopApplication();
     }
 
     bool ScriptEngine::StartScripts(const std::filesystem::path& asset_root)

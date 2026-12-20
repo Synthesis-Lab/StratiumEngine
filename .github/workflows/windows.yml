@@ -18,6 +18,7 @@ jobs:
         preset:
           - windows-debug
           - windows-release
+          - windows-editor-maintenance
 
     steps:
       - name: Checkout

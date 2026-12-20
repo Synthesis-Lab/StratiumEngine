@@ -51,6 +51,13 @@ if(BUILD_TESTING)
     stratium_copy_mingw_runtime(StratiumEngine.Core.Tests)
     add_test(NAME StratiumEngine.Core.Tests COMMAND StratiumEngine.Core.Tests)
 
+    add_executable(StratiumEngine.Core.Engine.Tests
+        tests/EngineTests.cpp
+    )
+    target_link_libraries(StratiumEngine.Core.Engine.Tests PRIVATE Stratium::Core)
+    stratium_copy_mingw_runtime(StratiumEngine.Core.Engine.Tests)
+    add_test(NAME StratiumEngine.Core.Engine.Tests COMMAND StratiumEngine.Core.Engine.Tests)
+
     add_executable(StratiumEngine.Core.Timing.Tests
         tests/TimingTests.cpp
     )

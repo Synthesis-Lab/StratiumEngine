@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/EDITOR_PREPARATION.md)
 
-The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate from runtime modules. New Editor feature development is paused; the target remains buildable/testable in maintenance mode, with fixes limited to those blocking Core/runtime work. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) for user workflows and the [roadmap](ROADMAP.md) for product priorities.
+The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate from runtime modules. It is excluded from the standard Alpha CMake configuration; the separate `windows-editor-maintenance` preset exists only to build and regression-test the frozen target. Editor source, features, maintenance, and bug-fix work are frozen until Beta; the preset does not authorize Alpha Editor changes. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) for existing workflows and the [roadmap](ROADMAP.md) for product priorities.
 
 ## Project hub and workspace
 
@@ -47,6 +47,6 @@ The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate fro
 
 ## Validation and limitations
 
-- Tests cover scene serialization/migration, project library/startup, Editor history/theme/palette, File System path containment, importers/parsers, and Lua runtime behavior. SDL_GPU device tests are separate integration tests.
-- The Editor is not production-ready. New Editor features are deferred; the target remains buildable/testable, with maintenance fixes limited to those blocking Core/runtime progress. The initial reliability gate is Windows Debug/Release builds and registered CTest; GPU-required Editor integration tests are validated separately. Windows export and platform expansion require a post-gate decision; Linux/macOS support is not promised.
+- Standard Alpha CTest covers runtime modules only. The `windows-editor-maintenance` preset enables the Editor CPU tests; SDL_GPU device tests are separate integration tests.
+- The Editor is not production-ready and is fully frozen until Beta; no Alpha Editor source or feature changes are in scope. It is excluded from standard Alpha builds; the maintenance preset is regression-only. The initial reliability gate is Windows Debug/Release builds and registered CTest; GPU-required Editor integration tests are separate. Windows export and platform expansion require a post-gate decision; Linux/macOS support is not promised.
 - Lua instruction/heap limits are resource limits, not a security sandbox; run trusted scripts only.

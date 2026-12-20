@@ -223,6 +223,8 @@ namespace Stratium::Editor {
         std::unordered_map<std::string, Graphics::TextureHandle> m_sprite_textures;
         std::unordered_map<std::string, Graphics::MeshHandle> m_gltf_meshes;
         std::unordered_map<std::string, Graphics::MeshHandle> m_obj_meshes;
+        std::unordered_map<std::string, Graphics::TextureHandle>
+            m_obj_mesh_textures;
         std::unordered_map<std::string, Graphics::TextureHandle> m_gltf_textures;
         std::unordered_map<std::string, Graphics::TextureHandle>
             m_gltf_mesh_textures;

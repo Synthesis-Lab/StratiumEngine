@@ -1,6 +1,6 @@
 # Editor entegrasyonu ve mevcut durum (Türkçe)
 
-Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır. Yeni Editor özellikleri dondurulmuştur; hedef build/test edilebilir bakım durumunda kalır ve yalnızca Core/runtime çalışmalarını engelleyen düzeltmeler sürer. Resmî geliştirme/doğrulama hedefi Windows'tur; ayrıntılı kullanıcı akışı için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
+Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır. Standart Alpha CMake yapılandırmasına dahil değildir; ayrı `windows-editor-maintenance` preset'i dondurulmuş hedefi yalnızca build/regresyon testi için yapılandırır. Editor kaynak kodu, özellikleri, bakımı ve hata düzeltmeleri Beta'ya kadar tamamen dondurulmuştur; preset Alpha Editor değişikliğine izin vermez. Resmî geliştirme/doğrulama hedefi Windows'tur; mevcut iş akışları için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
 
 ## Proje ve çalışma alanı
 
@@ -45,6 +45,6 @@ Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uyg
 
 ## Doğrulama ve sınırlamalar
 
-- Test kapsamı scene serialization/migration, project library/startup, Editor history/theme/palette, FileSystem path containment, importer/parser ve Lua runtime testlerini içerir. SDL_GPU isteyen gerçek cihaz testleri ayrı entegrasyon testidir.
-- Editor üretime hazır değildir. Yeni Editor özellikleri beklemededir; Editor hedefi build/test edilebilir tutulur ve yalnızca Core/runtime ilerlemesini engelleyen bakım/hata düzeltmeleri yapılır. İlk güvenilirlik kapısı Windows Debug/Release build ve kayıtlı CTest sonuçlarıdır; GPU gerektiren Editor entegrasyonları ayrı doğrulanır. Windows export ve platform genişletmesi kapı sonrasında ayrıca kararlaştırılır; Linux/macOS desteği taahhüt edilmez.
+- Standart Alpha CTest yalnızca runtime modüllerini kapsar. `windows-editor-maintenance` preset'i Editor CPU testlerini etkinleştirir; SDL_GPU cihaz testleri ayrı entegrasyon testleridir.
+- Editor üretime hazır değildir ve Beta'ya kadar tamamen dondurulmuştur; Alpha'da Editor kaynak kodu veya özellik değişikliği yapılmaz. Standart Alpha build'lerinden çıkarılmıştır; bakım preset'i yalnızca regresyon doğrulamasıdır. İlk güvenilirlik kapısı Windows Debug/Release build ve kayıtlı CTest sonuçlarıdır; GPU gerektiren testler ayrıdır. Windows export ve platform genişletmesi kapı sonrasında ayrıca kararlaştırılır; Linux/macOS desteği taahhüt edilmez.
 - Lua instruction/heap limitleri kaynak sınırlarıdır, güvenlik sandbox'ı değildir; yalnızca güvenilir script'ler çalıştırılmalıdır.

@@ -13,6 +13,7 @@ namespace {
     using Stratium::Graphics::DecodeImageAsset;
     using Stratium::Graphics::DecodedImage;
     using Stratium::Graphics::ImageAssetFormat;
+    using Stratium::Graphics::TestFixtures::MakePng;
     using Stratium::Graphics::TestFixtures::MakeJpeg;
     using Stratium::Graphics::TestFixtures::MakeKtx2;
     using Stratium::Graphics::TestFixtures::WriteU32;
@@ -38,6 +39,10 @@ namespace {
                   decoded.rgba8.size() == 16 &&
                   decoded.rgba8[3] == std::byte{0xFF},
             "JPEG should decode to RGBA8 with opaque alpha");
+        Check(std::to_integer<unsigned int>(decoded.rgba8[0]) > 160u &&
+                  std::to_integer<unsigned int>(decoded.rgba8[1]) < 100u &&
+                  std::to_integer<unsigned int>(decoded.rgba8[2]) < 80u,
+            "JPEG decoder should preserve the fixture's dominant pixel colors");
 
         constexpr std::array<std::byte, 4> Malformed{
             std::byte{0xFF}, std::byte{0xD8},
@@ -46,6 +51,34 @@ namespace {
                   ImageAssetFormat::JPEG, Malformed, decoded, error) &&
                   !error.empty() && decoded.rgba8.empty(),
             "malformed JPEG should fail and clear the output image");
+    }
+
+    void TestPngDecodingPreservesPixelsAndAlpha()
+    {
+        const auto png = MakePng();
+        Check(!png.empty(), "PNG fixture should encode successfully");
+        DecodedImage decoded;
+        std::string error;
+        Check(DecodeImageAsset(ImageAssetFormat::PNG, png, decoded, error),
+            "valid PNG should decode");
+        Check(decoded.width == 2 && decoded.height == 2 &&
+                  decoded.rgba8.size() == 16,
+            "PNG should decode to a 2x2 RGBA8 image");
+        Check(decoded.rgba8[0] == std::byte{0x10} &&
+                  decoded.rgba8[1] == std::byte{0x20} &&
+                  decoded.rgba8[2] == std::byte{0x30} &&
+                  decoded.rgba8[3] == std::byte{0x40} &&
+                  decoded.rgba8[4] == std::byte{0x50} &&
+                  decoded.rgba8[7] == std::byte{0x80},
+            "PNG decoder should preserve channel order and per-pixel alpha");
+
+        constexpr std::array<std::byte, 4> Malformed{
+            std::byte{0x89}, std::byte{0x50},
+            std::byte{0x4E}, std::byte{0x47}};
+        Check(!DecodeImageAsset(
+                  ImageAssetFormat::PNG, Malformed, decoded, error) &&
+                  !error.empty() && decoded.rgba8.empty(),
+            "malformed PNG should fail and clear the output image");
     }
 
     void TestKtx2RgbaDecodingAndUnsupportedContent()
@@ -98,6 +131,7 @@ namespace {
 int main()
 {
     TestJpegDecodingAndMalformedInput();
+    TestPngDecodingPreservesPixelsAndAlpha();
     TestKtx2RgbaDecodingAndUnsupportedContent();
     std::cout << "Image decoder tests passed.\n";
     return EXIT_SUCCESS;

@@ -6,11 +6,9 @@ add_library(StratiumEngine.Editor.UI STATIC
     src/SpriteSheetMetadata.cpp
     src/LuaTemplateMigration.cpp
     src/EditorTheme.cpp
-    src/GltfAssetParser.cpp
     src/EditorHistory.cpp
     src/ProjectLibrary.cpp
     src/GltfImport.cpp
-    src/ObjAssetParser.cpp
     src/ObjImport.cpp
     include/StratiumEngine/Editor/Editor.hpp
 )
@@ -18,9 +16,6 @@ add_library(Stratium::Editor ALIAS StratiumEngine.Editor.UI)
 
 target_include_directories(StratiumEngine.Editor.UI PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-)
-target_include_directories(StratiumEngine.Editor.UI PRIVATE
-    "${cgltf_SOURCE_DIR}"
 )
 
 target_compile_features(StratiumEngine.Editor.UI PUBLIC cxx_std_20)
@@ -30,7 +25,7 @@ target_compile_definitions(StratiumEngine.Editor.UI PRIVATE
 target_link_libraries(StratiumEngine.Editor.UI
     PUBLIC Stratium::Core Stratium::Scripting Stratium::FileSystem
     PRIVATE StratiumDearImGui nlohmann_json::nlohmann_json
-            tomlplusplus::tomlplusplus
+            tomlplusplus::tomlplusplus Stratium::Assets
 )
 set(STRATIUM_EDITOR_ICON_ICO_PATH
     "${PROJECT_SOURCE_DIR}/resources/StratiumIcon.ico"
@@ -102,17 +97,6 @@ if(TARGET StratiumEngine.LuaJIT)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(StratiumEngine.Editor.Tests
-        tests/GltfAssetParserTests.cpp
-    )
-    target_include_directories(StratiumEngine.Editor.Tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    )
-    target_link_libraries(StratiumEngine.Editor.Tests PRIVATE Stratium::Editor)
-    add_test(
-        NAME StratiumEngine.Editor.Tests
-        COMMAND StratiumEngine.Editor.Tests
-    )
 
     add_executable(StratiumEngine.Editor.Gltf.GPU.Tests
         tests/GltfGpuImportTests.cpp
@@ -252,20 +236,6 @@ if(BUILD_TESTING)
         COMMAND StratiumEngine.Editor.Font.Tests
     )
 
-    add_executable(StratiumEngine.Editor.Obj.Tests
-        tests/ObjAssetParserTests.cpp
-        src/ObjAssetParser.cpp
-    )
-    target_include_directories(StratiumEngine.Editor.Obj.Tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    )
-    target_compile_features(StratiumEngine.Editor.Obj.Tests PRIVATE cxx_std_20)
-    target_link_libraries(
-        StratiumEngine.Editor.Obj.Tests PRIVATE Stratium::Graphics)
-    add_test(
-        NAME StratiumEngine.Editor.Obj.Tests
-        COMMAND StratiumEngine.Editor.Obj.Tests
-    )
 
     add_executable(StratiumEngine.Editor.SpriteSheet.Tests
         tests/SpriteSheetMetadataTests.cpp

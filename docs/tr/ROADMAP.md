@@ -13,13 +13,15 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 - **2D Physics:** Box2D tabanlı sabit-adım dünya ve body-Transform senkronizasyonu.
 - **Audio ve Input:** miniaudio ile ses oynatma; SDL3 ile klavye, fare ve olay işleme.
 - **Assets başlangıç altyapısı:** Asset kök dizininden güvenli dosya yükleme, bellek içi cache ve generation-checked handle'lar.
+- **Lua ana girişli Runtime host'u:** `StratiumEngine.Runtime.exe`, Core'u Scripting'e bağımlı kılmadan Core ile ScriptEngine'i bağlayıp proje `main.lua` dosyasının `init`, `update(dt)`, `draw` ve `quit` callback'lerini çalıştırır.
+- **CPU asset pipeline'ı:** typed model verisi, OBJ/MTL import'u ve sparse accessor, scene, core PBR metadata, image, animation, skin ve morph hedeflerini kapsayan glTF 2.0 core CPU importer Assets içindedir. CPU import GPU handle'ı sahiplenmez; Runtime/Renderer sınırları için [asset biçimleri](ASSET_FORMATS.md) belgesine bakın.
 - **Scripting başlangıç altyapısı:** sol2 ile LuaJIT/Lua 5.4 runtime seçimi, temel World/Transform bağlamaları ve kontrollü standart kütüphane erişimi.
 - **Editör runtime temeli:** isimli entity'ler, sürümlü Transform/hiyerarşi ve kararlı mesh asset ID'leri, Engine Play/Pause, 2D/3D viewport çizimi, SDL_GPU overlay entegrasyon noktası ve Engine-owned AssetManager yaşam döngüsü.
 - **Editör ilk dikey dilimi:** ayrı `modules/editor` Dear ImGui hedefi; dockable paneller, koyu/açık tema, ECS hierarchy/Transform düzenleme, etkileşimli 2D/3D scene view, scene load/save, Play/Pause ve Lua konsolu.
 - **Editör çalışma akışı:** sistem temasını izleyen cihaz teması seçimi ve Play/Stop sırasında edit sahnesini geri yükleyen snapshot/restore.
 - **Editör içerik akışları:** sahne/asset kalıcılığı, kaydedilmemiş değişiklik koruması, PNG Asset Inspector ve 2D sprite sürükle-bırak; VS Code harici editör bağlantısı.
 - **Editör sadeleştirmesi ve sahne türleri:** File System, Asset Inspector, Audio ve Debugger panelleri ayrıldı; Scene ve Game panelleri bağımsız hale getirildi. Yeni projeler Camera/Light/Quad içeren 2D sahneyle, yeni 3D sahneler Camera/Light/Cube ile başlar; 2D ve 3D renderable'lar aynı sahneye karıştırılamaz. SceneSerializer v7 scene type, Camera, Light ve Sprite Sheet metadata/oynatma durumunu saklar; 1–6 sürümleri okunabilir.
-- **İlk glTF 2.0 akışı:** `.glb` statik üçgen mesh import'u, node dönüşümleri, base-color faktörü ve gömülü PNG base-color texture/`MASK` alpha; 3D viewport'a bırakma ve sahne tekrar açıldığında asset ID ile GPU kaynak çözümleme. Transparan materyaller opaklardan sonra, mesh origin derinliğine göre geriden öne çizilir. Tam glTF materyal/animasyon desteği değildir.
+- **Dondurulmuş eski Editor akışı:** Mevcut Editor GPU yolu statik mesh odaklı kalır; Beta öncesinde Editor kaynak kodu, özellik veya hata düzeltme çalışması yapılmayacaktır. Alpha Lua Runtime yolu değildir ve ortak Assets importer değişikliklerinden bağımsızdır.
 - **Sahne/Physics kalıcılığı:** SceneSerializer v5, Lua Script asset referansları dahil sprite ve 2D/3D Physics ayarlarını saklar; v1-v4 dosyaları okunur. Physics runtime hızları ve GPU handle'ları kalıcı değildir.
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
@@ -28,21 +30,22 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ### 1. Runtime güvenilirlik tabanı (mevcut öncelik)
 
-- İlk kapı, `.github/workflows/windows.yml` içindeki `windows-debug` ve `windows-release` yapılandırma, build ve CTest adımlarının geçmesidir.
+- İlk kapı, Editor'sız `windows-debug` ve `windows-release` yapılandırma, build ve CTest adımlarının `.github/workflows/windows.yml` içinde geçmesidir. Ayrı `windows-editor-maintenance` preset'i dondurulmuş Editor hedefini ve CPU testlerini doğrular.
 - Kapı, kayıtlı CPU tabanlı CTest testlerini kapsar; SDL_GPU/Vulkan gerektiren Editor entegrasyon testleri otomatik CTest kapısına dahil değildir ve Vulkan destekli makinede ayrıca doğrulanır.
 - Güvenilirlik işleri, mevcut test ve hata verisinin gösterdiği ECS/Core yaşam döngüsü, scene serialization/migration, hata davranışı ve kaynak sahipliği regresyonlarından başlar.
 
-### 2. Editor bakım dondurması
+### 2. Editor Beta'ya ertelendi
 
-- Editor hedefi varsayılan CMake yapılandırmasında kalır; build edilebilir ve mevcut testleri çalıştırılabilir olmalıdır.
-- Yeni Editor özellikleri ertelenir. Yalnızca Core/runtime ilerlemesini engelleyen Editor bakım veya hata düzeltmeleri yapılır.
+- Standart Alpha CMake yapılandırması Editor'ı ve yalnızca UI için gereken bağımlılıkları eklemez. Ayrı `windows-editor-maintenance` preset'i dondurulmuş kodu yalnızca build/regresyon testi için yapılandırır; Alpha Editor değişikliği izni vermez.
+- Editor modülü Beta'ya kadar tamamen dondurulmuştur: Alpha'da özellik, bakım veya hata düzeltme değişikliği yapılmaz. Core/runtime ve Lua host'u Editor'dan bağımsızdır.
 
 ### 3. Diğer ürün kapsamı ertelendi
 
-Editor özellikleri, Windows export ve platform genişletmesi runtime güvenilirlik çalışmaları tamamlanıp yeniden değerlendirilene kadar başlatılmaz. Aşağıdaki ürün hedefleri bu sırada ertelenmiş kapsamı gösterir; mevcut uygulama önceliği değildir.
+Windows export ve platform genişletmesi runtime güvenilirlik çalışmaları tamamlanıp yeniden değerlendirilene kadar başlatılmaz. Editor ürün geliştirmesi Beta'ya ertelenmiştir. Aşağıdaki ürün hedefleri bu sırada ertelenmiş kapsamı gösterir; mevcut uygulama önceliği değildir.
 
 ### Faz 1 — ECS/Core ve runtime güvenilirliği
 
+- **Mevcut regresyon kapsamı:** `modules/core/tests/EngineTests.cpp`, geçersiz timing konfigürasyonunun reddini ve başlatılmamış Engine'de `Tick`/`SetPaused` işlemlerinin açık hata vermesini Renderer, Vulkan veya audio device başlatmadan doğrular. Testleri gözlenen lifecycle/kaynak hatalarına göre genişlet.
 - ECS/World entity ve component yaşam döngüsünü, Registry iterasyonu çevresindeki yapısal değişiklik sınırlarını deterministik regresyon testleriyle doğrula; `Each` içindeki yapısal işlemleri mevcut `DeferredCommands` sözleşmesine göre ele al.
 - Scene serialization için geçerli kayıt/yükleme ve desteklenen eski sürüm migration'larını; bozuk veya desteklenmeyen girdilerin açık hata vermesini ve başarısız yüklemenin aktif World'ü değiştirmemesini doğrula.
 - Hata yolları ve kaynak sahipliğinde Asset handle generation/geçerliliği, başarısız yükleme sonrası temizleme ve Physics–Transform senkronizasyonunu mevcut API sınırlarında test et.
@@ -67,11 +70,11 @@ Editor özellikleri, Windows export ve platform genişletmesi runtime güvenilir
 
 ## Ertelenen ürün özellikleri
 
-### 1. GLB ve 3D görsel iş akışını derinleştirme
+### 1. CPU importer sonrasında Runtime görsel kapsamı
 
-- GLB importer'ını gerçek varlıklar, hatalı/güvenilmeyen dosyalar, kaynak temizliği ve sahne tekrar açma senaryolarıyla otomatik test etmek.
-- Tamamlandı: GLB gömülü PNG base-color texture, UV0, `MASK`/temel `BLEND`, normal okuma ve eksik normallerin üçgenlerden üretilmesi; metallic/roughness faktörleri ve sabit yönlü ışıkla temel GGX/Cook-Torrance shading. Normal-map ve metallic-roughness texture'ları henüz desteklenmez ve açık hata verir. GPU import rollback'i, gerçek `TrafficCone.glb` import'u, scene reopen ve materyal çizimi için Vulkan entegrasyon testi vardır.
-- Skinning/animasyon, indeksli geometri ve harici URI buffer'ları için gereksinim ve kaynak yaşam döngüsü tasarlamak; sınırları kullanıcıya açıkça raporlamak.
+- CPU CTest artık `.gltf`/`.glb` core import'u, dense/sparse accessor'ları, scene'leri, PBR/image metadata'sını, animation sampling'i, skin palette'lerini ve morph deformation'ı kapsar; Lua Runtime model yükleme/instance/animation kontrolü sunar.
+- Runtime şu anda triangle tabanlı mesh, base-color texture ve scalar material değerlerini yükler; diğer PBR texture slotları CPU verisinde korunur ancak Renderer shader'ı tarafından örneklenmez. Shear/perspective node matrix'leri ve point/line topolojileri Runtime instance kurulumunda açıkça reddedilir.
+- Editor GPU akışı Alpha boyunca dondurulmuş ve değişmeden kalır. Optional glTF extension'lar açıkça reddedilir; importer ve Runtime sınırları için [asset biçimleri](ASSET_FORMATS.md) belgesine bakın.
 
 ### 2. Editör iş akışlarını olgunlaştırma
 
@@ -91,7 +94,9 @@ Editor özellikleri, Windows export ve platform genişletmesi runtime güvenilir
 
 ### 4. Lua scripting'i oyun geliştirmeye hazırlama
 
-Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allowlist tabanlı alt sistem bağlantıları LuaJIT ile Lua 5.4 üzerinde doğrulandı.
+Lua ana girişli Runtime host'u, lifecycle callback'leri ve allowlist tabanlı alt sistem bağlantıları uygulanmıştır; model yükleme ve animation kontrolü Assets/Graphics Lua modüllerinden kullanılabilir.
+
+Lua API'si LÖVE2D uyumluluk katmanı olmayı hedeflemez. Yeni API genişletmeleri ayrı kapsamdır; Runtime lifecycle ve hata/kaynak sınırı regresyonları güvenilirlik çalışmasının parçasıdır.
 
 - **Tamamlandı:** SceneSerializer v5 `LuaScriptComponent` asset ID'si ve enabled durumunu kaydeder; v1-v4 sahneleri geriye uyumludur.
 - **Tamamlandı:** Her entity için ayrı Lua environment; `on_start(self)`, sabit adım `on_tick(self, dt)`, kare başına `on_update(self, dt)` ve kapanış `on_destroy(self)` callback'leri.
@@ -100,9 +105,9 @@ Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allow
 - **Tamamlandı:** Script yükleme ve her callback için 200.000 instruction bütçesi; hata alan instance devre dışı kalır ve diğer entity script'leri çalışmayı sürdürür. Script asset'leri 1 MiB ile sınırlıdır.
 - **Tamamlandı:** LuaJIT ve Lua 5.4 backend'lerinde lifecycle, hot reload ve callback sırasında entity silinmesi test edildi.
 - **Tamamlandı:** Play sırasında eklenen, etkinleştirilen veya asset'i değiştirilen Lua Script component'ları senkronize edilir; eski instance `on_destroy` ile kapanır ve yenisi `on_start` ile başlar. Başlatma, tick, update ve durdurma callback sırası entity index'ine göre deterministiktir.
-- **Tamamlandı:** Core/ECS, Input, Audio, Physics, Assets ve Graphics için allowlist tabanlı Lua modülleri eklendi. Physics yalnızca body-state/raycast sorguları ve bounded begin/end collision event'leri sunar; Assets metin okuma ile sınırlıdır, Graphics yalnızca kullanılabilirlik sorgular, Editor Lua'ya açılmaz.
+- **Tamamlandı:** Core/ECS, Input, Audio, Physics, Assets ve Graphics için allowlist tabanlı Lua modülleri bulunur. Assets metin okur ve CPU `.gltf`/`.glb` model resource'ları import eder; Graphics Runtime model instance'ı kurup animation oynatımını kontrol eder. Editor Lua'ya açılmaz.
 - **Tamamlandı:** Lua `on_collision(self, event)` callback'i 2D/3D contact begin/end olaylarını entity bazında ve deterministik sırada iletir; event kuyruğu taşması açık hata olarak raporlanır.
-- `DeferredCommands`, Registry iterasyonu dışına yapısal işlemleri taşıyan batch tabanlı kuyruk olarak eklendi; script API şu an callback'leri Registry iterasyonu dışında çalıştırdığı için doğrudan World işlemlerini kullanır. Daha geniş yapısal API'ler eklenirken deferred komut kullanımı ve rollback davranışı ayrıca tasarlanmalı.
+- `DeferredCommands`, Registry iterasyonu dışına yapısal işlemleri taşıyan batch tabanlı kuyruk olarak eklendi; Runtime model creation Registry iterasyonu sırasında reddedilir ve kısmi entity/mesh kurulumunu geri alır. Yeni yapısal API'ler aynı sınırları korumalıdır.
 
 #### Phase 2 — Lua runtime kaynak sınırları ve hata gözlemlenebilirliği (tamamlandı)
 
@@ -111,7 +116,7 @@ Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allow
 - Allocation/reallocation/free ve kota aşımı sayılır; yükleme, callback ve hot-reload hataları script asset'i, entity ve callback bağlamıyla Editor Output/Inspector'da gösterilir. Tekrarlanan hata tanıları deduplicate edilir.
 - Allocator sınırları/büyüme/küçülme/free, yükleme/callback/hot-reload hataları, instance izolasyonu, toparlanma ve temizleme testleri eklendi. 200.000 instruction budget korunur; ne o ne de heap kotası güvenlik sandbox'ı değildir.
 - **Phase 2 kabul kapısı geçti:** LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest matrislerinin her biri **22/22** geçti.
-- Kapsam dışı: Lua API yüzeyini genişletmek, per-entity heap kotası, native debugger ve güvenilmeyen Lua için güvenlik sandbox'ı. Debugger ayrı bir sonraki faz olarak değerlendirilebilir.
+- Kapsam dışı: per-entity heap kotası, native debugger ve güvenilmeyen Lua için güvenlik sandbox'ı. Debugger ayrı bir sonraki faz olarak değerlendirilebilir.
 
 ## Ertelenen ürün aşamaları
 
@@ -154,13 +159,13 @@ Linux export'u, Linux Engine desteği ayrıca onaylanmadan ele alınmaz. Onaylan
 
 ## Alpha içerik kapsamı — mevcut durum
 
-Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve başlangıç kapsamındaki KTX2 entegrasyonları mevcut kapsamda tamamlanmıştır. Bu durum yeni Editor özelliği önceliği oluşturmaz; gelecekteki import/pipeline genişletmeleri güvenilirlik kapısından sonra değerlendirilir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
+Audio, JSON, TOML, TTF, OBJ/MTL, glTF 2.0 core CPU import'u, PNG/JPEG decode ve başlangıç kapsamındaki KTX2 entegrasyonları belgelenen kapsamlarında uygulanmıştır. Bu durum Editor özelliği önceliği oluşturmaz; Editor Beta'ya kadar dondurulmuştur. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
 
 - **Ses — tamamlandı:** Editor WAV ve OGG Vorbis asset'lerini tanır; Asset Inspector'dan önizleme başlatma/durdurma ve volume ayarı sunar. Audio testleri WAV/OGG decode ve oynatmayı, volume, durdurmayı ve bozuk OGG hatasını kapsar; Editor GPU entegrasyon testi preview/stop akışını doğrular.
 - **JSON verisi — tamamlandı:** SceneSerializer ve Asset Catalog sürümlü JSON kullanır; eski sahne ve catalog biçimleri uyumluluk/migration kapsamında korunur. Genel oyun verisi için `JsonDataSerializer`, `stratium.data` v1 envelope'ı içinde serbest biçimli JSON payload'larını serialize/deserialize eder; bilinmeyen sürüm ve bozuk/eksik alanları reddeder, hata durumunda hedef veriyi değiştirmez.
 - **TOML konfigürasyonu — tamamlandı:** Proje başlangıç sahnesi `.stratium/project.toml` içinde, Editor tema/MSAA tercihleri kullanıcı dizinindeki `editor.toml` içinde saklanır. Her iki dosya da format/sürüm alanları taşır; eksik dosyalarda varsayılanlar kullanılır, bozuk/uyumsuz dosyalar açık hatayla reddedilir. `.ini` ayarları okunur, Editor tercihleri TOML'a taşınır ve yeni yazımlar atomiktir. Dear ImGui yerleşim dosyası `layout.ini` olarak kalır.
 - **TrueType font — tamamlandı:** File System `.ttf` asset'lerini tanır; Asset Inspector'dan Editor fontu olarak seçme/yenileme ve varsayılan fonta dönme sunulur. Font yolu proje `assets/` köküyle sınırlandırılır, kaynak yüklemeden önce doğrulanır, 32 MiB ile sınırlıdır; atlas güncellemeleri ImGui frame'i dışında uygulanır, kaynak yaşam döngüsü ve DPI ölçeklemesi korunur.
-- **3D model — temel OBJ desteği tamamlandı:** File System `.obj`/`.mtl` dosyalarını tanır; statik polygon yüzleri üçgenlere dönüştürülür, pozitif/negatif indeksler, normals/UV ve temel MTL `Kd`, `d`, `Tr` değerleri desteklenir. Asset Inspector CPU import doğrulaması yapar, OBJ sahneye bırakılıp yeniden açılabilir. Import 128 MiB OBJ, 16 MiB MTL, 1 MiB satır ve 5 milyon eleman sınırlarına tabidir; MTL texture map'leri açıkça reddedilir. Object/group ayrımı, animasyon ve gelişmiş materyaller desteklenmez.
+- **3D model — CPU import ve Lua Runtime ilk dilimi:** OBJ/MTL belgelenen statik geometri/material alt kümesini destekler. Assets glTF 2.0 core scene, mesh attribute, PBR/image, animation, skin ve morph verisini import eder; Lua Runtime model yükleyip instance oluşturabilir. Runtime triangle rendering, base-color texture sampling ve CPU skin/morph update yapar; Editor scene yerleştirme bu Alpha yolunun parçası değildir ve dondurulmuştur.
 - **2D görsel/texture — JPEG/JPG tamamlandı:** `.jpg`/`.jpeg` uzantıları büyük/küçük harf duyarsız tanınır; SDL_image/STB ile JPEG RGBA8'e decode edilip Asset Inspector'da doğrulanır, sprite olarak viewport'a bırakılabilir ve GPU'ya yüklenir. Kodlanmış görsel 128 MiB, boyutlar 16384/kenar ve toplamda 64 milyon piksel sınırına tabidir; bozuk dosya açık hata verir.
 - **2D görsel/texture — KTX2 tamamlandı (ilk kapsam):** 2D tek katmanlı `R8G8B8A8_UNORM`/`SRGB` KTX2 ve tanımlayıcı doğrulaması desteklenir; base mip RGBA8 olarak yüklenir, sRGB formatı GPU'da korunur. 128 MiB dosya, 16384 piksel kenar ve 64 milyon piksel sınırları uygulanır. Basis/ETC1S/UASTC ve diğer supercompression yöntemleri, GPU blok-compressed formatlar, array/cubemap/3D içerikler için transcode/fallback uygulanmaz; bunlar tanılayıcı hata ile reddedilir. Mipmap tablosu doğrulanır ancak yalnızca base mip kullanılır.
 

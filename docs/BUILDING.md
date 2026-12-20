@@ -34,6 +34,15 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 For Release, replace `windows-debug` with `windows-release`.
 
+## Lua-first runtime
+
+The runtime runner starts a project containing `main.lua`; no game-specific C++ host is required. The sample project draws a 2D quad and exits when Space is pressed. A Vulkan-capable graphics driver is required to run it:
+
+```powershell
+& $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
+```
+
 ## Vulkan demos
 
 The 2D renderer, 2D physics, perspective 3D renderer, and 3D physics examples are built by default. All open real SDL_GPU Vulkan windows:
@@ -57,18 +66,18 @@ The 2D renderer example demonstrates alpha-blended colored shapes, Transform mat
 
 To omit examples from the build, configure CMake with `-DSTRATIUM_BUILD_EXAMPLES=OFF`.
 
-The Dear ImGui-based editor is included in every CMake configuration; stale `STRATIUM_BUILD_EDITOR=OFF` values in existing CLion profiles will not hide the target. Reload the CMake project and `StratiumEngine.Editor` will appear as a build target and run configuration. To build and run from the command line:
+The Editor is excluded from the standard Alpha `windows-debug` and `windows-release` configurations, and Editor product development is deferred to Beta. The separate `windows-editor-maintenance` preset uses its own build directory and enables the Editor for maintenance and regression checks. To build and run it:
 
 ```powershell
-& $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
-& $cmake --build --preset windows-debug --target StratiumEngine.Editor
-& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
+& $cmake --preset windows-editor-maintenance -DCMAKE_MAKE_PROGRAM="$ninja"
+& $cmake --build --preset windows-editor-maintenance --target StratiumEngine.Editor
+& .\out\build\windows-editor-maintenance\modules\editor\StratiumEngine.Editor.exe
 ```
 
-The editor MVP includes Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo, and a Lua console. PNG sprites can be dropped into the 2D viewport and static GLB models into the 3D viewport; see the [Editor preparation notes](EDITOR_PREPARATION.md) for supported features and limitations. To run the real Vulkan-window smoke test:
+The existing maintenance build includes Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo, and a Lua console. PNG sprites can be dropped into the 2D viewport and static GLB models into the 3D viewport; these existing workflows are not Alpha product scope. See the [Editor preparation notes](EDITOR_PREPARATION.md) for supported features and limitations. To run the real Vulkan-window smoke test:
 
 ```powershell
-& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe --frames=120
+& .\out\build\windows-editor-maintenance\modules\editor\StratiumEngine.Editor.exe --frames=120
 ```
 
 The Dear ImGui backend smoke app can be enabled separately:
@@ -97,7 +106,7 @@ To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure com
 
 ## Running QC tests
 
-After building, CTest runs all registered automated test targets. Tests cover Assets, Audio, ECS, Input, Core, Physics2D, Scripting, and the Editor GLB parser/history/viewport math/palette/asset catalog. Core scene tests also cover JSON serialization, legacy scene migration, schema validation, and scene loading:
+After building a standard Alpha preset, CTest runs the registered runtime-module tests for Assets, Audio, ECS, Input, Core, Physics2D, and Scripting. Editor CPU tests are registered only in the opt-in maintenance preset. Core scene tests also cover JSON serialization, legacy scene migration, schema validation, and scene loading:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -110,6 +119,14 @@ Alternatively, run CTest directly:
     --test-dir out\build\windows-debug --output-on-failure
 ```
 
+Run the Editor CPU regression suite separately:
+
+```powershell
+& $cmake --build --preset windows-editor-maintenance
+& "$env:LOCALAPPDATA\Programs\CLion\bin\cmake\win\x64\bin\ctest.exe" `
+    --test-dir out\build\windows-editor-maintenance --output-on-failure
+```
+
 MinGW test targets copy required runtime DLLs next to their executables, so the compiler's DLL directory does not need to be added to the system `PATH`.
 
 Audio tests verify WAV/OGG decoding and playback in no-device mode, volume/stop behavior, and malformed OGG errors. Actual audio output on a device requires a separate manual check.
@@ -120,17 +137,17 @@ To play a short test tone through the default Windows audio device:
 & .\out\build\windows-debug\modules\audio\StratiumEngine.Audio.Tests.exe --device-playback
 ```
 
-CTest Editor targets validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. A separate Vulkan integration target, not registered with CTest, covers WAV/OGG preview play/stop, GPU GLB upload/rollback, rebinding `BLEND` resources, importing the real `TrafficCone.glb`, scene reopen, alpha-blended frame rendering, frame submission at supported MSAA levels, New/Load Scene save/discard/cancel decisions, and Play/Stop snapshot restoration. Build and run it on a Vulkan-capable machine:
+Editor CTest targets in the maintenance preset validate GLB parsing and CPU mesh generation, undo/redo history, viewport ray/hit-test/placement math, sRGB theme color contrast, and deterministic path-based asset catalog metadata/change tracking. A separate Vulkan integration target, not registered with CTest, covers WAV/OGG preview play/stop, GPU GLB upload/rollback, rebinding `BLEND` resources, importing the real `TrafficCone.glb`, scene reopen, alpha-blended frame rendering, frame submission at supported MSAA levels, New/Load Scene save/discard/cancel decisions, and Play/Stop snapshot restoration. Build and run it from the maintenance preset on a Vulkan-capable machine:
 
 ```powershell
-& $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
-& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
+& $cmake --build --preset windows-editor-maintenance --target StratiumEngine.Editor.Gltf.GPU.Tests
+& .\out\build\windows-editor-maintenance\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
 ```
 
-Replace `windows-debug` with `windows-release` for Release. Dialog decisions and Play/Stop engine transitions are automated; real mouse/keyboard UI workflows still require separate manual verification.
+Use `windows-release` for runtime Release checks; the Editor maintenance preset is a separate Debug build. Dialog decisions and Play/Stop engine transitions are automated; real mouse/keyboard UI workflows still require separate manual verification.
 
 ## Dependency versions
 
-Dependency versions are pinned in the root CMake configuration. The current setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, toml++ `v3.4.0`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision.
+Dependency versions are pinned in the root CMake configuration. The runtime setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, cgltf `v1.14`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision. The Editor maintenance preset additionally fetches Dear ImGui `v1.92.5-docking` and toml++ `v3.4.0`; the optional Dear ImGui backend demo also fetches Dear ImGui.
 
 CMake presets and supported configurations for Linux and macOS are not available yet.

@@ -1,6 +1,8 @@
 #include "StratiumEngine/Editor/Editor.hpp"
 
 #include "StratiumEngine/Core/SceneSerializer.hpp"
+#include "StratiumEngine/Assets/ObjImporter.hpp"
+#include "StratiumEngine/Assets/GltfImporter.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
@@ -13,8 +15,6 @@
 #include "EditorPalette.hpp"
 #include "SpriteSheetMetadata.hpp"
 #include "LuaTemplateMigration.hpp"
-#include "GltfAssetParser.hpp"
-#include "ObjAssetParser.hpp"
 #include "ViewportMath.hpp"
 
 #include "imgui.h"
@@ -4219,72 +4219,28 @@ return Stratium
                     }
                 }
             }
-        } else if (extension == ".glb") {
+        } else if (extension == ".glb" || extension == ".gltf") {
             std::string parse_error;
-            const auto validate_mesh =
-                [](Detail::ImportedGltfMesh&&, std::string&) { return true; };
-            if (Detail::ParseGltfMeshes(
-                    relative_path.generic_string(), bytes, validate_mesh,
-                    parse_error)) {
+            Assets::ModelAsset model;
+            if (Assets::ImportGltfAsset(
+                    m_engine.GetAssets(), relative_path.generic_string(),
+                    model, parse_error)) {
                 m_asset_inspection_summary +=
-                    "\nImport validation: passed";
+                    "\nImport validation: passed (" +
+                    std::to_string(model.primitives.size()) +
+                    " CPU part(s))";
             } else {
                 decode_error = "GLB import validation failed: " + parse_error;
             }
         } else {
             std::string parse_error;
-            std::size_t mesh_count = 0;
-            const auto resolve_material =
-                [this](
-                    std::string_view material_path,
-                    std::vector<std::byte>& material_bytes,
-                    std::string& error) {
-                    const auto material_asset =
-                        m_engine.GetAssets().Load(material_path);
-                    if (!material_asset) {
-                        error =
-                            "Could not load OBJ material library '" +
-                            std::string{material_path} + "': " +
-                            m_engine.GetAssets().GetLastError();
-                        return false;
-                    }
-                    const auto* material_data =
-                        m_engine.GetAssets().Get(material_asset);
-                    if (!material_data) {
-                        error =
-                            "Loaded OBJ material library could not be accessed.";
-                        if (!m_engine.GetAssets().Unload(material_asset)) {
-                            error +=
-                                " Asset cleanup failed: " +
-                                m_engine.GetAssets().GetLastError();
-                        }
-                        return false;
-                    }
-                    const auto material_bytes_view =
-                        material_data->GetBytes();
-                    material_bytes.assign(
-                        material_bytes_view.begin(),
-                        material_bytes_view.end());
-                    if (!m_engine.GetAssets().Unload(material_asset)) {
-                        error =
-                            "Could not release OBJ material library: " +
-                            m_engine.GetAssets().GetLastError();
-                        return false;
-                    }
-                    return true;
-                };
-            const auto validate_mesh =
-                [&mesh_count](
-                    Detail::ImportedObjMesh&&, std::string&) {
-                    ++mesh_count;
-                    return true;
-                };
-            if (Detail::ParseObjMeshes(
-                    relative_path.generic_string(), bytes, resolve_material,
-                    validate_mesh, parse_error)) {
+            Assets::ModelAsset model;
+            if (Assets::ImportObjAsset(
+                    assets, relative_path.generic_string(), model, parse_error)) {
                 m_asset_inspection_summary +=
                     "\nImport validation: passed (" +
-                    std::to_string(mesh_count) + " material part(s))";
+                    std::to_string(model.primitives.size()) +
+                    " CPU part(s))";
             } else {
                 decode_error = "OBJ import validation failed: " + parse_error;
             }

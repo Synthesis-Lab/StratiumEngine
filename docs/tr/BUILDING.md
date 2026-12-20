@@ -32,6 +32,15 @@ $ninja = "$env:LOCALAPPDATA\Programs\CLion\bin\ninja\win\x64\ninja.exe"
 
 Release için `windows-debug` yerine `windows-release` kullanın.
 
+## Lua ana girişli runtime
+
+Runtime çalıştırıcısı `main.lua` içeren projeyi, oyuna özel C++ host gerektirmeden başlatır. Örnek proje 2D quad çizer ve Space'e basılınca kapanır. Çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
+
+```powershell
+& $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
+```
+
 ## Vulkan demos
 
 Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik örnekleri derlenir. Hepsi gerçek SDL_GPU Vulkan penceresi açar:
@@ -55,18 +64,18 @@ Varsayılan olarak 2D renderer, 2D fizik, perspektifli 3D renderer ve 3D fizik �
 
 Örnekleri derlememek için CMake yapılandırmasına `-DSTRATIUM_BUILD_EXAMPLES=OFF` ekleyin.
 
-Dear ImGui tabanlı editör her CMake yapılandırmasında bulunur; eski CLion profillerindeki `STRATIUM_BUILD_EDITOR=OFF` ayarı da hedefi gizlemez. CMake modelini yenileyin; `StratiumEngine.Editor` hedefi ve Run yapılandırması listelenir. Komut satırından derleyip çalıştırmak için:
+Editor standart Alpha `windows-debug` ve `windows-release` yapılandırmalarında bulunmaz; Editor ürün geliştirmesi Beta'ya ertelenmiştir. Ayrı `windows-editor-maintenance` preset'i kendi build dizinini kullanır ve bakım/regresyon kontrolleri için Editor'ı etkinleştirir. Derleyip çalıştırmak için:
 
 ```powershell
-& $cmake --preset windows-debug -DCMAKE_MAKE_PROGRAM="$ninja"
-& $cmake --build --preset windows-debug --target StratiumEngine.Editor
-& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe
+& $cmake --preset windows-editor-maintenance -DCMAKE_MAKE_PROGRAM="$ninja"
+& $cmake --build --preset windows-editor-maintenance --target StratiumEngine.Editor
+& .\out\build\windows-editor-maintenance\modules\editor\StratiumEngine.Editor.exe
 ```
 
-Editör MVP'si Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo ve Lua konsolunu içerir. PNG sprite'lar 2D, statik GLB modelleri 3D viewport'a bırakılabilir; destek ve sınırlamalar için [Editor hazırlık notlarına](EDITOR_PREPARATION.md) bakın. Gerçek Vulkan pencere smoke testi:
+Mevcut bakım build'i Hierarchy/Inspector, 2D/3D Scene, Content Browser, scene load/save, Play/Pause/Stop, undo/redo ve Lua konsolunu içerir. PNG sprite'lar 2D, statik GLB modelleri 3D viewport'a bırakılabilir; bu mevcut iş akışları Alpha ürün kapsamı değildir. Destek ve sınırlamalar için [Editor hazırlık notlarına](EDITOR_PREPARATION.md) bakın. Gerçek Vulkan pencere smoke testi:
 
 ```powershell
-& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.exe --frames=120
+& .\out\build\windows-editor-maintenance\modules\editor\StratiumEngine.Editor.exe --frames=120
 ```
 
 Dear ImGui backend smoke uygulaması ayrıca şu şekilde etkinleştirilebilir:
@@ -95,7 +104,7 @@ Her iki uygulama Dear ImGui v1.92.5'in SDL3 platform ve SDL_GPU renderer backend
 
 ## QC testlerini çalıştırma
 
-Build tamamlandıktan sonra CTest, mevcut otomatik test hedeflerinin tümünü çalıştırır. Assets, Audio, ECS, Input, Core, Physics2D, Scripting ve Editor GLB parser/history/viewport-math/palette/asset catalog testleri bulunur. Core scene testleri JSON serialization, legacy scene migration, schema validation ve scene loading davranışını da kapsar:
+Standart Alpha preset'i derlendikten sonra CTest, Assets, Audio, ECS, Input, Core, Physics2D ve Scripting modüllerinin kayıtlı testlerini çalıştırır. Editor CPU testleri yalnızca opt-in bakım preset'inde kayıtlıdır. Core scene testleri JSON serialization, legacy scene migration, schema validation ve scene loading davranışını da kapsar:
 
 ```powershell
 & $cmake --build --preset windows-debug --target test
@@ -108,6 +117,14 @@ Ya da build dizininde doğrudan:
     --test-dir out\build\windows-debug --output-on-failure
 ```
 
+Editor CPU regresyon testlerini ayrı çalıştırmak için:
+
+```powershell
+& $cmake --build --preset windows-editor-maintenance
+& "$env:LOCALAPPDATA\Programs\CLion\bin\cmake\win\x64\bin\ctest.exe" `
+    --test-dir out\build\windows-editor-maintenance --output-on-failure
+```
+
 Audio testleri cihazsız kipte WAV/OGG decode ve oynatmayı, ses düzeyi/durdurma davranışını ve bozuk OGG hatasını doğrular. Gerçek aygıtta ses çıkışı ayrıca manuel doğrulama gerektirir.
 
 Varsayılan Windows ses aygıtında kısa bir test tonu çalmak için:
@@ -116,19 +133,19 @@ Varsayılan Windows ses aygıtında kısa bir test tonu çalmak için:
 & .\out\build\windows-debug\modules\audio\StratiumEngine.Audio.Tests.exe --device-playback
 ```
 
-CTest Editor hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU gerektiren WAV/OGG preview play/stop, GLB upload/rollback, `BLEND` kaynaklarının yeniden bağlanması, gerçek `TrafficCone.glb` import'u, scene reopen, alpha-blended frame çizimi, desteklenen MSAA seviyelerinde frame submit, New/Load Scene kaydetme-atma-iptal kararları ve Play/Stop snapshot geri yüklemesi CTest'e kaydedilmemiş ayrı entegrasyon hedefindedir; Vulkan destekli makinede derleyip çalıştırın:
+Bakım preset'indeki Editor CTest hedefleri GLB ayrıştırma ve CPU mesh üretimini, undo/redo geçmişini, viewport ray/hit-test/yerleştirme matematiğini, sRGB tema renk kontrastını ve deterministik yol tabanlı asset katalog metadata/değişiklik takibini doğrular. GPU gerektiren WAV/OGG preview play/stop, GLB upload/rollback, `BLEND` kaynaklarının yeniden bağlanması, gerçek `TrafficCone.glb` import'u, scene reopen, alpha-blended frame çizimi, desteklenen MSAA seviyelerinde frame submit, New/Load Scene kaydetme-atma-iptal kararları ve Play/Stop snapshot geri yüklemesi CTest'e kaydedilmemiş ayrı entegrasyon hedefindedir; Vulkan destekli makinede bakım preset'iyle derleyip çalıştırın:
 
 ```powershell
-& $cmake --build --preset windows-debug --target StratiumEngine.Editor.Gltf.GPU.Tests
-& .\out\build\windows-debug\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
+& $cmake --build --preset windows-editor-maintenance --target StratiumEngine.Editor.Gltf.GPU.Tests
+& .\out\build\windows-editor-maintenance\modules\editor\StratiumEngine.Editor.Gltf.GPU.Tests.exe
 ```
 
-Release için `windows-debug` yollarını `windows-release` ile değiştirin. Dialog kararları ve Play/Stop motor geçişleri otomatik test edilir; gerçek fare/klavye UI akışları ayrıca manuel doğrulama gerektirir.
+Runtime Release kontrolleri için `windows-release` kullanın; Editor bakım preset'i ayrı Debug build'idir. Dialog kararları ve Play/Stop motor geçişleri otomatik test edilir; gerçek fare/klavye UI akışları ayrıca manuel doğrulama gerektirir.
 
 MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
 
 ## Bağımlılıkların sürümleri
 
-Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Güncel yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, toml++ `v3.4.0`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır.
+Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Runtime yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, cgltf `v1.14`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır. Editor bakım preset'i ek olarak Dear ImGui `v1.92.5-docking` ve toml++ `v3.4.0` indirir; isteğe bağlı Dear ImGui backend demo'su da Dear ImGui'yi indirir.
 
 Linux ve macOS için CMake preset'leri veya desteklenen yapılandırmalar henüz sunulmamaktadır.

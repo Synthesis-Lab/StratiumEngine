@@ -4,6 +4,40 @@
 
 Lua script'leri `ScriptEngine` üzerinden çalışır ve güvenilir oyun mantığı için tasarlanmıştır. Lua güvenlik sandbox'ı değildir. Editor, dahili API'sini script'lere açmaz.
 
+## Lua ana girişli uygulama yaşam döngüsü
+
+Oyuna özel bir C++ host yazmadan proje çalıştırmak için `StratiumEngine.Runtime.App` hedefini derleyip `StratiumEngine.Runtime.exe <proje-kökü>` komutunu kullanın. Runtime, `<proje-kökü>/main.lua` dosyasını yükler, AssetManager kökünü `<proje-kökü>/assets` ile sınırlar, input/update callback'lerinden önce SDL olaylarını işler ve draw callback'inden sonra World'ü render eder. Bu akış LÖVE2D'den ilham alır ancak LÖVE API uyumluluğu sağlamaz.
+
+Ana Lua dosyası uygulama VM'inde çalışır ve aşağıdaki global callback'leri isteğe bağlı tanımlayabilir:
+
+```lua
+local Stratium = require("stratium")
+
+function init()
+    local player = Stratium.Entity.create("Player")
+    local ok, err = Stratium.Graphics.create_quad(
+        player, Stratium.Math.vec4(0.25, 0.7, 1, 1), 0)
+    assert(ok, err)
+end
+
+function update(dt)
+    if Stratium.Input.was_key_pressed("SPACE") then
+        local ok, err = Stratium.Runtime.quit()
+        assert(ok, err)
+    end
+end
+
+function draw()
+    -- World render bileşenleri bu callback'ten sonra çizilir.
+end
+
+function quit()
+    -- Uygulamanın sahip olduğu Lua durumunu bırakın.
+end
+```
+
+Servisler başladıktan sonra `init` bir kez çalışır; her karede olaylar işlenir, fixed/entity update'leri ve `update(dt)` çağrılır, ardından `draw()` çalışıp World render edilir. `stratium.runtime.quit()` ana döngünün sonlanmasını ister; host pencere kapatılırken de shutdown sırasında `quit()` callback'ini bir kez çağırır. Callback hataları host'u durdurur ve callback adıyla stderr'e raporlanır. Input sorguları `stratium.input` üzerinden yapılabilir; `stratium.runtime` modülüne `require("stratium.runtime")` ile de erişilir.
+
 ## Entity script yaşam döngüsü
 
 Inspector'da bir entity'ye `.lua` asset'i ekleyip Play'e basın. Her entity script'i kendi ortamında çalışır ve şu callback'leri tanımlayabilir:
@@ -44,11 +78,12 @@ Hot reload sırasında durumu taşımak için `on_save(self)` bir Lua tablosu d�
 - `stratium.input`: klavye, fare, metin ve modifier sorguları.
 - `stratium.audio`: projedeki WAV/OGG dosyalarını çalma ve ses düzeyini denetleme. Başarısız işlemler `(false, error)` döndürür.
 - `stratium.physics`: body durumu ve 2D/3D raycast sorguları ile çarpışma başlangıç/bitiş olayları. Lua, Physics body oluşturamaz veya değiştiremez.
-- `stratium.assets.read_text(asset_id)`: `assets/` altındaki `.json`, `.toml`, `.txt` veya `.csv` dosyalarını, 1 MiB sınırına kadar okur.
-- `stratium.graphics`: 2D quad veya sprite oluşturma; var olan çizim bileşenlerinde görünürlük, 2D çizim katmanı ve sprite tonunu denetleme. Sprite asset'leri `assets/` altında PNG, JPEG veya desteklenen KTX2 biçiminde olmalıdır. `create_quad` ve `create_sprite`, `(success, error)` döndürür; sprite oluşturmak için Renderer ve AssetManager başlatılmış olmalıdır. Editor API'si ve düşük seviyeli GPU handle'ları dışarı açılmaz.
-- `stratium.scene`: 2D/3D modunu sorgulama; Camera ve Light bileşenlerini ekleme, inceleme, güncelleme ve kaldırma. Camera projection'ı ve Light türü/renk/yoğunluk/etkin durumu Game renderer'ına aktarılır. Geçersiz sayısal değerlerde `false` döner.
+- `stratium.assets.read_text(asset_id)`: `assets/` altındaki `.json`, `.toml`, `.txt` veya `.csv` dosyalarını 1 MiB sınırına kadar okur. `stratium.assets.load_model(asset_id)`, `.gltf`/`.glb` dosyasını CPU model resource'una import eder ve `{handle, source, primitive_count, texture_count, animations}` ya da `(nil, error)` döndürür; yol AssetManager kökü içinde kalır.
+- `stratium.graphics`: 2D quad veya sprite oluşturma; var olan çizim bileşenlerinde görünürlük, 2D çizim katmanı ve sprite tonunu denetleme. Başlatılmış 3D Runtime'da `create_model(root_entity, model.handle)` seçili glTF scene'ini mevcut root altına oluşturur; Renderer frame'i açılmadan çalışan `init`, `update` veya `draw` callback'inden çağrılabilir. `play_animation(entity, index, loop)` 1 tabanlı animation indeksleri kullanır; `pause_animation`, `stop_animation` ve `animation_state` oynatımı kontrol eder/sorgular. `create_model`, `(success, error)` döndürür. Sprite asset'leri `assets/` altında PNG, JPEG veya desteklenen KTX2 biçiminde olmalıdır; sprite oluşturmak için Renderer ve AssetManager başlatılmış olmalıdır. Model texture'ları instance oluşturulurken yüklenir ve ScriptEngine kapanırken bırakılır. Editor API'si ve düşük seviyeli GPU handle'ları dışarı açılmaz. Importer ve Renderer sınırları için [asset biçimleri](ASSET_FORMATS.md) belgesine bakın.
+- `stratium.scene`: hiçbir entity oluşturulmadan önce `set_mode("2d"|"3d")` ile proje sahne türünü seçme; sonucu `is_2d()`/`is_3d()` ile sorgulama. Camera ve Light bileşenlerini ekleme, inceleme, güncelleme ve kaldırma. Camera projection'ı ve Light türü/renk/yoğunluk/etkin durumu Game renderer'ına aktarılır. Geçersiz mod veya geç yapılan tür değişikliği `(false, error)` döndürür.
 - `stratium.physics`, bağlı Rigidbody için `set_linear_velocity_2d/3d` ve `apply_impulse_2d/3d` işlemlerini de sunar. Geçersiz entity, etkin olmayan servis veya sonlu olmayan değerler `false` döndürür.
 - `stratium.graphics` Sprite Sheet kontrolleri `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)` ve `sprite_state(entity)` işlemleridir. Editor'ın eklediği doğrulanmış Sprite Sheet bileşeni üzerinde çalışırlar.
+- `stratium.runtime.quit()`: Lua ana döngüsünden çıkış ister; host servisi yoksa `(success, error)` döndürür.
 
 Editor'da proje açıldığında `.luarc.json`, VS Code eklenti önerileri ve `.stratium/lua/stratium.meta.lua` API bildirimleri oluşturulur veya yenilenir. `.lua` dosyasına çift tıklamak ya da bağlam menüsünden **Open in Visual Studio Code** seçmek proje çalışma alanını ve dosyayı VS Code'da açar. Var olan `.luarc.json` ayarları korunur; hatalı yapılandırma Editor Output'ta bildirilir.
 
@@ -79,7 +114,7 @@ function on_update(self, dt)
 end
 ```
 
-Editor API'si, keyfi dosya sistemi erişimi ve listelenmeyen modüller kullanılamaz.
+Editor dahili API'leri, keyfi dosya sistemi erişimi ve listelenmeyen modüller kullanılamaz.
 
 ## Runtime sınırları ve tanılama
 

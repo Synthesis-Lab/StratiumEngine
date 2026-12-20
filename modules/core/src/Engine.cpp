@@ -44,7 +44,8 @@ namespace Stratium {
 
     bool Engine::Initialize(
         const Graphics::RendererConfig& renderer_config,
-        const EngineTimingConfig& timing_config)
+        const EngineTimingConfig& timing_config,
+        const Assets::AssetManagerConfig& assets_config)
     {
         if (!m_clock.Configure(timing_config)) {
             m_last_error = "Engine timing configuration contains invalid values.";
@@ -55,8 +56,13 @@ namespace Stratium {
         m_quit_requested = false;
         m_paused = false;
         m_last_error.clear();
+        if (!m_assets.Initialize(assets_config)) {
+            m_last_error = m_assets.GetLastError();
+            return false;
+        }
         if (!m_audio.Initialize()) {
             m_last_error = m_audio.GetLastError();
+            m_assets.Shutdown();
             return false;
         }
         Physics::PhysicsConfig physics_config;
@@ -64,6 +70,7 @@ namespace Stratium {
         if (!m_physics.Initialize(physics_config)) {
             m_last_error = m_physics.GetLastError();
             m_audio.Shutdown();
+            m_assets.Shutdown();
             return false;
         }
         Physics::Physics2DConfig physics_2d_config;
@@ -72,6 +79,7 @@ namespace Stratium {
             m_last_error = m_physics_2d.GetLastError();
             m_physics.Shutdown();
             m_audio.Shutdown();
+            m_assets.Shutdown();
             return false;
         }
         if (!m_renderer.Initialize(renderer_config)) {
@@ -79,6 +87,7 @@ namespace Stratium {
             m_physics_2d.Shutdown();
             m_physics.Shutdown();
             m_audio.Shutdown();
+            m_assets.Shutdown();
             return false;
         }
         if (!m_world.AttachPhysicsWorld(m_physics)) {
@@ -87,6 +96,7 @@ namespace Stratium {
             m_physics_2d.Shutdown();
             m_physics.Shutdown();
             m_audio.Shutdown();
+            m_assets.Shutdown();
             return false;
         }
         if (!m_world.AttachPhysics2DWorld(m_physics_2d)) {
@@ -96,6 +106,7 @@ namespace Stratium {
             m_physics_2d.Shutdown();
             m_physics.Shutdown();
             m_audio.Shutdown();
+            m_assets.Shutdown();
             return false;
         }
         m_clock.Reset();
@@ -499,7 +510,8 @@ namespace Stratium {
     bool Engine::IsInitialized() const
     {
         return m_renderer.IsInitialized() && m_physics.IsInitialized() &&
-               m_physics_2d.IsInitialized() && m_audio.IsInitialized();
+               m_physics_2d.IsInitialized() && m_audio.IsInitialized() &&
+               m_assets.IsInitialized();
     }
 
     bool Engine::IsQuitRequested() const

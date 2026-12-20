@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -36,6 +37,7 @@ namespace Stratium::Scripting {
         Graphics::Renderer* graphics = nullptr;
         Physics::PhysicsWorld* physics = nullptr;
         Physics::Physics2DWorld* physics_2d = nullptr;
+        std::function<void()> request_quit;
     };
 
     struct ScriptConfig {
@@ -61,6 +63,11 @@ namespace Stratium::Scripting {
             const ScriptConfig& config = {});
         bool Execute(std::string_view source, std::string_view chunk_name = "[string]");
         bool ExecuteFile(const std::string& path);
+        bool LoadApplicationFile(const std::filesystem::path& path);
+        bool StartApplication();
+        bool UpdateApplication(float delta_seconds);
+        bool DrawApplication();
+        bool StopApplication();
         bool StartScripts(const std::filesystem::path& asset_root);
         void FixedUpdate(float delta_seconds);
         void Update(float delta_seconds);

@@ -4,6 +4,40 @@
 
 Lua scripts run through `ScriptEngine` and are intended for trusted game logic. Lua is not a security sandbox. The Editor does not expose its internal API to scripts.
 
+## Lua-first application lifecycle
+
+Build `StratiumEngine.Runtime.App` and run `StratiumEngine.Runtime.exe <project-root>` to start a project without writing a game-specific C++ host. The runtime loads `<project-root>/main.lua`, confines its AssetManager root to `<project-root>/assets`, pumps SDL events before input/update callbacks, and renders the World after the application draw callback. This flow is inspired by LÖVE2D but does not provide LÖVE API compatibility.
+
+The main Lua file runs in the application VM and may define these optional global callbacks:
+
+```lua
+local Stratium = require("stratium")
+
+function init()
+    local player = Stratium.Entity.create("Player")
+    local ok, err = Stratium.Graphics.create_quad(
+        player, Stratium.Math.vec4(0.25, 0.7, 1, 1), 0)
+    assert(ok, err)
+end
+
+function update(dt)
+    if Stratium.Input.was_key_pressed("SPACE") then
+        local ok, err = Stratium.Runtime.quit()
+        assert(ok, err)
+    end
+end
+
+function draw()
+    -- World render components are drawn after this callback.
+end
+
+function quit()
+    -- Release application-owned Lua state.
+end
+```
+
+`init` runs once after services are initialized; each frame polls events, runs fixed/entity updates, calls `update(dt)`, calls `draw()`, and renders the World. `stratium.runtime.quit()` requests loop termination; the host invokes `quit()` once during shutdown, including a window-close request. Callback failures stop the host and are reported to stderr with the callback name. Input queries are available through `stratium.input`, and the `stratium.runtime` module is also available directly with `require("stratium.runtime")`.
+
 ## Entity script lifecycle
 
 Attach a `.lua` asset to an entity in the Inspector, then press Play. Each entity script gets its own environment and can define these callbacks:
@@ -44,11 +78,12 @@ For hot-reload state migration, `on_save(self)` may return a Lua table and the r
 - `stratium.input`: keyboard, mouse, text, and modifier queries.
 - `stratium.audio`: project WAV/OGG playback and volume controls. Failed operations return `(false, error)`.
 - `stratium.physics`: body-state and 2D/3D raycast queries, plus collision begin/end events. Lua cannot create or modify Physics bodies.
-- `stratium.assets.read_text(asset_id)`: reads `.json`, `.toml`, `.txt`, or `.csv` under `assets/`, up to 1 MiB.
-- `stratium.graphics`: create a 2D quad or sprite, and control visibility, 2D draw layer, and sprite tint on existing render components. Sprite assets must be PNG, JPEG, or supported KTX2 files under `assets/`. `create_quad` and `create_sprite` return `(success, error)`; sprite creation requires an initialized Renderer and AssetManager. The Editor API and low-level GPU handles are not exposed.
-- `stratium.scene`: query 2D/3D mode and add, inspect, update, and remove Camera and Light components. Camera projection and Light type/color/intensity/enabled values feed the Game renderer. Invalid numeric values return `false`.
+- `stratium.assets.read_text(asset_id)`: reads `.json`, `.toml`, `.txt`, or `.csv` under `assets/`, up to 1 MiB. `stratium.assets.load_model(asset_id)` imports `.gltf`/`.glb` into a CPU model resource and returns `{handle, source, primitive_count, texture_count, animations}` or `(nil, error)`; paths remain confined to the AssetManager root.
+- `stratium.graphics`: create a 2D quad or sprite, and control visibility, 2D draw layer, and sprite tint on existing render components. `create_model(root_entity, model.handle)` creates the selected glTF scene under an existing root in an initialized 3D Runtime; it can be called from `init`, `update`, or `draw` before the renderer opens the frame. `play_animation(entity, index, loop)` uses one-based animation indices; `pause_animation`, `stop_animation`, and `animation_state` control/query playback. `create_model` returns `(success, error)`. Sprite assets must be PNG, JPEG, or supported KTX2 files under `assets/`; sprite creation requires an initialized Renderer and AssetManager. Model textures are uploaded on instance creation and released when ScriptEngine shuts down. The Editor API and low-level GPU handles are not exposed. See [asset formats](ASSET_FORMATS.md) for importer and Renderer limits.
+- `stratium.scene`: `set_mode("2d"|"3d")` selects the project scene mode before any entities are created; query the result with `is_2d()`/`is_3d()`. Add, inspect, update, and remove Camera and Light components. Camera projection and Light type/color/intensity/enabled values feed the Game renderer. Invalid modes or late mode changes return `(false, error)`.
 - `stratium.physics` also exposes `set_linear_velocity_2d/3d` and `apply_impulse_2d/3d` for the attached Rigidbody. Invalid entities, inactive services, and non-finite values return `false`.
 - `stratium.graphics` Sprite Sheet controls are `sprite_play(entity, loop)`, `sprite_pause(entity)`, `sprite_set_frame(entity, frame)`, and `sprite_state(entity)`. They operate on the validated Sprite Sheet component attached by the Editor.
+- `stratium.runtime.quit()`: request that the Lua-first application loop exit; returns `(success, error)` when the host service is unavailable.
 
 Opening a project in the Editor creates or refreshes `.luarc.json`, VS Code extension recommendations, and `.stratium/lua/stratium.meta.lua` API declarations. Double-clicking a `.lua` file or using **Open in Visual Studio Code** in its context menu opens the project workspace and selected file in VS Code. Existing `.luarc.json` settings are retained; malformed configuration is reported in Editor Output.
 
@@ -79,7 +114,7 @@ function on_update(self, dt)
 end
 ```
 
-Editor, arbitrary filesystem access, and unlisted modules are unavailable.
+Editor internals, arbitrary filesystem access, and unlisted modules are unavailable.
 
 ## Runtime limits and diagnostics
 

@@ -13,9 +13,12 @@
 #include <cstdlib>
 #include <chrono>
 #include <cmath>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -953,6 +956,48 @@ namespace {
         Stratium::Assets::AssetManager assets;
         Check(assets.Initialize({asset_root}),
             "AssetManager should initialize for Lua asset tests");
+        constexpr std::array<float, 17> ModelFixtureData{
+            0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+        const std::string model_binary{
+            reinterpret_cast<const char*>(ModelFixtureData.data()),
+            sizeof(ModelFixtureData)};
+        std::filesystem::create_directories(asset_root / "models");
+        {
+            std::ofstream file(
+                asset_root / "models" / "runtime.bin", std::ios::binary);
+            file.write(
+                model_binary.data(),
+                static_cast<std::streamsize>(model_binary.size()));
+            Check(static_cast<bool>(file),
+                "Lua glTF binary fixture should be written");
+        }
+        constexpr std::string_view ModelJson = R"({
+            "asset":{"version":"2.0"},
+            "buffers":[{"uri":"runtime.bin","byteLength":68}],
+            "bufferViews":[
+                {"buffer":0,"byteOffset":0,"byteLength":36},
+                {"buffer":0,"byteOffset":36,"byteLength":8},
+                {"buffer":0,"byteOffset":44,"byteLength":24}],
+            "accessors":[
+                {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                 "min":[0,0,0],"max":[1,1,0]},
+                {"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR",
+                 "min":[0],"max":[1]},
+                {"bufferView":2,"componentType":5126,"count":2,"type":"VEC3"}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0,
+            "animations":[{"name":"Move","samplers":[{"input":1,"output":2}],
+                "channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}]
+        })";
+        {
+            std::ofstream file(
+                asset_root / "models" / "runtime.gltf", std::ios::binary);
+            file.write(ModelJson.data(),
+                static_cast<std::streamsize>(ModelJson.size()));
+            Check(static_cast<bool>(file),
+                "Lua glTF model fixture should be written");
+        }
         Stratium::Audio::AudioEngine audio;
         Stratium::Audio::AudioConfig audio_config;
         audio_config.sample_rate = 48000;
@@ -1038,6 +1083,14 @@ namespace {
             local escaped, escaped_error =
                 Stratium.Assets.read_text("assets/../outside.json")
             assert(escaped == nil and escaped_error ~= "")
+            local model, model_error =
+                Stratium.Assets.load_model("assets/models/runtime.gltf")
+            assert(model ~= nil, model_error)
+            assert(model.handle > 0 and model.primitive_count == 1)
+            assert(#model.animations == 1 and model.animations[1].name == "Move")
+            local escaped_model, escaped_model_error =
+                Stratium.Assets.load_model("assets/../outside.gltf")
+            assert(escaped_model == nil and escaped_model_error ~= "")
 
             local sound_ok, sound_error =
                 Stratium.Audio.play("assets/audio/tone.wav")
@@ -1087,6 +1140,17 @@ namespace {
         )";
         Check(scripting.Execute(query_source, "subsystem-query-tests"),
             "Core/ECS/Input/Audio/Assets/Physics/Graphics Lua APIs should work");
+        world.set_scene_type(Stratium::World::scene_type::three_dimensional);
+        Check(scripting.Execute(R"(
+            local Stratium = require("stratium")
+            local root = Stratium.ECS.find_by_name("Dynamic 3D")
+            local created, create_error = Stratium.Graphics.create_model(root, 1)
+            assert(not created and create_error == "Renderer is unavailable.")
+            local playing, play_error = Stratium.Graphics.play_animation(root, 1, true)
+            assert(not playing and play_error == "Entity has no imported model.")
+        )", "model-renderer-error-contract"),
+            "Lua model creation should report a missing Renderer explicitly");
+        world.set_scene_type(Stratium::World::scene_type::two_dimensional);
 
         world.GetRegistry().Emplace<Stratium::LuaScriptComponent>(
             static_2d,
@@ -1208,6 +1272,144 @@ namespace {
             "temporary Lua subsystem assets should be removed");
     }
 
+    void TestLuaSceneModeSelectionContract()
+    {
+        Stratium::World world;
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world),
+            "ScriptEngine should initialize for scene mode tests");
+        Check(scripting.Execute(R"(
+            local Stratium = require("stratium")
+            assert(Stratium.Scene.is_2d())
+            local changed, change_error = Stratium.Scene.set_mode("3d")
+            assert(changed, change_error)
+            assert(Stratium.Scene.is_3d())
+            local invalid, invalid_error = Stratium.Scene.set_mode("4d")
+            assert(not invalid and invalid_error ~= "")
+            local entity = Stratium.Entity.create("Mode Locked Entity")
+            local late, late_error = Stratium.Scene.set_mode("2d")
+            assert(not late and late_error:find("before entities", 1, true))
+        )", "lua-scene-mode-selection"),
+            "Lua should select scene mode before creating entities only");
+        Check(world.get_scene_type() ==
+                  Stratium::World::scene_type::three_dimensional,
+            "Lua scene mode selection should update World mode");
+        scripting.Shutdown();
+    }
+
+    void TestLuaApplicationLifecycleAndErrors()
+    {
+        const auto temporary_directory =
+            std::filesystem::temp_directory_path() /
+            ("StratiumLuaApplication-" + std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::create_directories(temporary_directory);
+
+        const auto main_script = temporary_directory / "main.lua";
+        {
+            std::ofstream file(main_script);
+            Check(file.is_open(), "main.lua fixture should be created");
+            file << R"lua(
+local Stratium = require("stratium")
+local Runtime = require("stratium.runtime")
+events = {}
+function init()
+    table.insert(events, "init")
+end
+function update(dt)
+    assert(math.abs(dt - 0.25) < 0.0001)
+    table.insert(events, "update")
+    local ok, err = Runtime.quit()
+    assert(ok, err)
+end
+function draw()
+    table.insert(events, "draw")
+end
+function quit()
+    table.insert(events, "quit")
+end
+)lua";
+        }
+
+        Stratium::World world;
+        Stratium::Scripting::ScriptEngine scripting;
+        bool quit_requested = false;
+        Stratium::Scripting::ScriptServices services;
+        services.request_quit = [&quit_requested] {
+            quit_requested = true;
+        };
+        Check(scripting.Initialize(world, services),
+            "ScriptEngine should initialize for application lifecycle tests");
+        Check(!scripting.StartApplication(),
+            "application start should fail before loading a main script");
+        Check(scripting.LoadApplicationFile(main_script),
+            "valid main.lua should load");
+        Check(scripting.StartApplication(),
+            "application init callback should run");
+        Check(scripting.UpdateApplication(0.25f),
+            "application update callback should receive delta time");
+        Check(quit_requested,
+            "stratium.runtime.quit should notify the host service");
+        Check(scripting.DrawApplication(),
+            "application draw callback should run");
+        Check(scripting.StopApplication(),
+            "application quit callback should run");
+        Check(scripting.Execute(
+                  "assert(table.concat(events, ',') == "
+                  "'init,update,draw,quit')",
+                  "application-order-test"),
+            "application callbacks should run in lifecycle order");
+
+        const auto invalid_callback = temporary_directory / "invalid.lua";
+        {
+            std::ofstream file(invalid_callback);
+            Check(file.is_open(), "invalid callback fixture should be created");
+            file << "update = 12\n";
+        }
+        Check(!scripting.LoadApplicationFile(invalid_callback),
+            "non-function application callbacks should be rejected");
+        Check(scripting.GetLastError().find("must be a function") !=
+                  std::string::npos,
+            "invalid application callback should report its expected type");
+
+        const auto failing_update = temporary_directory / "failure.lua";
+        {
+            std::ofstream file(failing_update);
+            Check(file.is_open(), "failing callback fixture should be created");
+            file << "function init() end\n"
+                    "function update() error('update fixture failure') end\n";
+        }
+        Check(scripting.LoadApplicationFile(failing_update),
+            "valid callback definitions should load after a rejected file");
+        Check(scripting.StartApplication(),
+            "failing update application should initialize");
+        Check(!scripting.UpdateApplication(0.1f),
+            "Lua application callback errors should be returned to the host");
+        Check(scripting.GetLastError().find("update fixture failure") !=
+                  std::string::npos,
+            "application error should include the Lua failure detail");
+        Check(scripting.GetLastError().find("update") != std::string::npos,
+            "application error should include callback context");
+        Check(scripting.StopApplication(),
+            "application should still stop after an update failure");
+        scripting.Shutdown();
+
+        Stratium::Scripting::ScriptEngine no_runtime_service;
+        Check(no_runtime_service.Initialize(world),
+            "ScriptEngine should initialize without host services");
+        Check(no_runtime_service.Execute(
+                  "local ok, err = require('stratium.runtime').quit(); "
+                  "assert(not ok and err == 'Runtime quit service is unavailable.')",
+                  "missing-runtime-service-test"),
+            "missing runtime services should return an explicit Lua error");
+        no_runtime_service.Shutdown();
+
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(temporary_directory, cleanup_error);
+        Check(!cleanup_error,
+            "temporary Lua application fixtures should be removed");
+    }
+
 } // namespace
 
 int main()
@@ -1221,6 +1423,8 @@ int main()
     TestReloadCallbacksCanDestroyTheirEntity();
     TestRuntimeComponentChangesAndDeterministicOrder();
     TestSubsystemBindingsAndPhysicsEvents();
+    TestLuaSceneModeSelectionContract();
+    TestLuaApplicationLifecycleAndErrors();
     std::cout << "Scripting tests passed.\n";
     return EXIT_SUCCESS;
 }

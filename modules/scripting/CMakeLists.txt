@@ -146,7 +146,8 @@ target_include_directories(StratiumEngine.Scripting PUBLIC
 target_compile_features(StratiumEngine.Scripting PUBLIC cxx_std_20)
 target_link_libraries(StratiumEngine.Scripting
     PUBLIC Stratium::Core
-    PRIVATE Stratium::sol2 ${STRATIUM_LUA_RUNTIME_TARGET})
+    PRIVATE Stratium::Assets Stratium::Graphics Stratium::sol2
+        ${STRATIUM_LUA_RUNTIME_TARGET})
 if(STRATIUM_LUA_BUILD_TARGET)
     add_dependencies(StratiumEngine.Scripting ${STRATIUM_LUA_BUILD_TARGET})
 endif()

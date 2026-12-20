@@ -1,8 +1,8 @@
 #include "StratiumEngine/Editor/Editor.hpp"
 #include "StratiumEngine/Core/World.hpp"
+#include "StratiumEngine/Assets/GltfImporter.hpp"
 #include "StratiumEngine/Graphics/MeshRender.hpp"
 #include "StratiumEngine/Graphics/MeshRender2D.hpp"
-#include "GltfAssetParser.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -48,7 +48,9 @@ namespace Stratium::Editor {
                 [](unsigned char character) {
                     return static_cast<char>(std::tolower(character));
                 });
-            return extension == ".glb" ? relative.generic_string() : std::string{};
+            return extension == ".glb" || extension == ".gltf"
+                ? relative.generic_string()
+                : std::string{};
         }
 
     } // namespace
@@ -59,7 +61,7 @@ namespace Stratium::Editor {
         const auto normalized_path = NormalizeGltfAssetPath(asset_path);
         if (normalized_path.empty()) {
             SetLastError(
-                "Model asset must be a binary glTF (.glb) inside the assets directory.");
+                "Model asset must be a glTF (.gltf or .glb) inside the assets directory.");
             return;
         }
         if (!m_engine.IsPaused()) {
@@ -75,7 +77,8 @@ namespace Stratium::Editor {
     {
         const auto asset_path = NormalizeGltfAssetPath(requested_asset_path);
         if (asset_path.empty()) {
-            SetLastError("glTF model path must be a project-relative .glb asset.");
+            SetLastError(
+                "glTF model path must be a project-relative .gltf or .glb asset.");
             return false;
         }
         if (std::find(
@@ -85,24 +88,6 @@ namespace Stratium::Editor {
         }
 
         auto& assets = m_engine.GetAssets();
-        const auto asset = assets.Load(asset_path);
-        if (!asset) {
-            SetLastError(
-                "Could not load glTF asset '" + asset_path + "': " +
-                assets.GetLastError());
-            return false;
-        }
-        const auto* asset_data = assets.Get(asset);
-        if (!asset_data) {
-            const bool unloaded = assets.Unload(asset);
-            SetLastError(
-                "Loaded glTF asset could not be accessed." +
-                (unloaded
-                     ? std::string{}
-                     : " Asset cleanup failed: " + assets.GetLastError()));
-            return false;
-        }
-        const auto bytes = asset_data->GetBytes();
         struct RuntimeMesh {
             std::string asset_id;
             Graphics::MeshHandle mesh;
@@ -130,31 +115,39 @@ namespace Stratium::Editor {
                         renderer.GetLastError();
                 }
             }
-            if (!assets.Unload(asset)) {
-                message += " Asset cleanup failed: " + assets.GetLastError();
-            }
             SetLastError(std::move(message));
             return false;
         };
         auto& renderer = m_engine.GetRenderer();
         std::string parse_error;
-        const auto upload_mesh =
-            [this, &renderer, &imported_meshes, &imported_textures](
-                Detail::ImportedGltfMesh&& parsed_mesh,
-                std::string& error) {
-                Graphics::TextureHandle texture_handle;
-                std::string texture_asset_id;
-                if (parsed_mesh.base_color_texture) {
-                    texture_asset_id =
-                        parsed_mesh.base_color_texture->asset_id;
-                    const auto cached =
-                        m_gltf_textures.find(texture_asset_id);
+        Assets::ModelAsset cpu_model;
+        if (!Assets::ImportGltfAsset(
+                assets, asset_path, cpu_model, parse_error)) {
+            return fail_import(std::move(parse_error));
+        }
+        for (const auto& primitive : cpu_model.primitives) {
+            Graphics::TextureHandle texture_handle;
+            std::string texture_asset_id;
+            if (primitive.material_index != Assets::InvalidModelIndex) {
+                if (primitive.material_index >= cpu_model.materials.size()) {
+                    return fail_import(
+                        "glTF primitive references a missing material.");
+                }
+                const auto texture_index = cpu_model.materials[
+                    primitive.material_index].base_color_texture;
+                if (texture_index != Assets::InvalidModelIndex) {
+                    if (texture_index >= cpu_model.textures.size()) {
+                        return fail_import(
+                            "glTF material references a missing texture.");
+                    }
+                    const auto& texture = cpu_model.textures[texture_index];
+                    texture_asset_id = texture.uri;
+                    const auto cached = m_gltf_textures.find(texture_asset_id);
                     if (cached != m_gltf_textures.end()) {
                         texture_handle = cached->second;
                     } else {
                         const auto pending = std::find_if(
-                            imported_textures.begin(),
-                            imported_textures.end(),
+                            imported_textures.begin(), imported_textures.end(),
                             [&texture_asset_id](const auto& entry) {
                                 return entry.first == texture_asset_id;
                             });
@@ -163,68 +156,53 @@ namespace Stratium::Editor {
                         } else {
                             imported_textures.emplace_back(
                                 texture_asset_id, Graphics::TextureHandle{});
-                            const auto created =
-                                renderer.CreateTextureFromPNG(
-                                    parsed_mesh.base_color_texture->png_bytes);
+                            Graphics::TextureHandle created;
+                            if (texture.mime_type == "image/png") {
+                                created = renderer.CreateTextureFromPNG(
+                                    texture.encoded_bytes);
+                            } else if (texture.mime_type == "image/jpeg") {
+                                created = renderer.CreateTextureFromJPEG(
+                                    texture.encoded_bytes);
+                            } else {
+                                return fail_import(
+                                    "Unsupported glTF base-color image MIME type: " +
+                                    texture.mime_type);
+                            }
                             if (!renderer.IsTextureValid(created)) {
-                                imported_textures.pop_back();
-                                error =
+                                return fail_import(
                                     "Could not upload imported glTF base-color "
-                                    "texture: " +
-                                    renderer.GetLastError();
-                                return false;
+                                    "texture: " + renderer.GetLastError());
                             }
                             imported_textures.back().second = created;
                             texture_handle = created;
                         }
                     }
                     if (!renderer.IsTextureValid(texture_handle)) {
-                        error =
-                            "Imported glTF base-color texture is no longer valid.";
-                        return false;
+                        return fail_import(
+                            "Imported glTF base-color texture is no longer valid.");
                     }
                 }
-                imported_meshes.reserve(imported_meshes.size() + 1);
-                imported_meshes.push_back({
-                    std::move(parsed_mesh.asset_id), {},
-                    std::move(texture_asset_id), parsed_mesh.alpha_blended});
-                const auto mesh = renderer.CreateMesh(parsed_mesh.vertices);
-                if (!mesh) {
-                    imported_meshes.pop_back();
-                    error =
-                        "Could not upload imported glTF geometry: " +
-                        renderer.GetLastError();
-                    return false;
-                }
-                imported_meshes.back().mesh = mesh;
-                return true;
-            };
-        if (!Detail::ParseGltfMeshes(
-                asset_path, bytes, upload_mesh, parse_error)) {
-            return fail_import(std::move(parse_error));
+            }
+
+            imported_meshes.push_back({
+                primitive.asset_id, {}, texture_asset_id,
+                primitive.alpha_blended});
+            std::vector<Graphics::Vertex3D> vertices;
+            vertices.reserve(primitive.vertices.size());
+            for (const auto& vertex : primitive.vertices) {
+                vertices.push_back({
+                    vertex.position, vertex.color, vertex.uv, vertex.alpha,
+                    vertex.alpha_cutoff, vertex.normal, vertex.metallic,
+                    vertex.roughness, vertex.lighting_enabled});
+            }
+            imported_meshes.back().mesh = renderer.CreateMesh(vertices);
+            if (!imported_meshes.back().mesh) {
+                return fail_import(
+                    "Could not upload imported glTF geometry: " +
+                    renderer.GetLastError());
+            }
         }
         const auto supported_primitive_count = imported_meshes.size();
-        if (!assets.Unload(asset)) {
-            std::string error =
-                "Could not release imported GLB data: " + assets.GetLastError();
-            for (const auto& imported : imported_meshes) {
-                if (renderer.IsMeshValid(imported.mesh) &&
-                    !renderer.DestroyMesh(imported.mesh)) {
-                    error += " GPU rollback failed: " + renderer.GetLastError();
-                }
-            }
-            for (const auto& [id, texture] : imported_textures) {
-                (void)id;
-                if (renderer.IsTextureValid(texture) &&
-                    !renderer.DestroyTexture(texture)) {
-                    error +=
-                        " GPU texture rollback failed: " +
-                        renderer.GetLastError();
-                }
-            }
-            SetLastError(std::move(error));
-            return false;
-        }
         try {
             m_gltf_meshes.reserve(m_gltf_meshes.size() + imported_meshes.size());
             m_gltf_mesh_textures.reserve(
