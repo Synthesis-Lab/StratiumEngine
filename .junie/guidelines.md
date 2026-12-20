@@ -9,7 +9,7 @@ Read `AGENTS.md`, `docs/CONTRIBUTING.md`, and `docs/BUILDING.md` before implemen
 - Keep modules under `modules/<module>/`, with public headers in `include/StratiumEngine/<Module>/`, implementation in `src/`, and tests in `tests/`.
 - Declare dependencies explicitly and use `Stratium::<Module>` CMake aliases.
 - Preserve API ownership and resource lifetime; use existing error-reporting conventions.
-- Never make structural ECS changes inside `Each`; no deferred command buffer exists.
+- Never make structural ECS changes inside `Each`; use the existing `DeferredCommands` queue for deferred work. `Flush` must run outside Registry iteration, rejects reentrant calls, and leaves commands queued during a flush for the next flush.
 - Inspect existing helpers before adding dependencies or abstractions.
 - Update directly affected documentation and preserve third-party licenses.
 

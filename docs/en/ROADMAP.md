@@ -24,7 +24,48 @@ Stratium Engine is a modular C++20 game engine targeting both 2D and 3D game dev
 
 These are early 2D/3D building blocks, not a complete game/editor workflow or a production-ready engine.
 
-## Next development goals
+## Core-first priorities
+
+### 1. Runtime reliability baseline (current priority)
+
+- The initial gate is passing the `windows-debug` and `windows-release` configure, build, and CTest steps in `.github/workflows/windows.yml`.
+- This gate covers registered CPU-based CTest tests; Editor integration tests requiring SDL_GPU/Vulkan are not part of automated CTest and must be validated separately on a Vulkan-capable machine.
+- Reliability work starts with ECS/Core lifecycle, scene serialization/migration, error behavior, and resource-ownership regressions identified by existing tests and bug data.
+
+### 2. Editor maintenance freeze
+
+- The Editor target remains in the default CMake configuration and must remain buildable with its existing tests runnable.
+- New Editor features are deferred. Only Editor maintenance or bug fixes that block Core/runtime progress are in scope.
+
+### 3. Other product scope deferred
+
+Editor features, Windows export, and platform expansion do not resume until runtime reliability work is complete and reconsidered. The product goals below describe deferred scope, not the current implementation priority.
+
+### Phase 1 — ECS/Core and runtime reliability
+
+- Verify ECS/World entity and component lifecycle, plus structural-mutation boundaries around Registry iteration, with deterministic regression tests; handle structural work inside `Each` according to the existing `DeferredCommands` contract.
+- Cover valid scene serialization/loading and supported legacy migrations; malformed or unsupported input must report an explicit error, and failed loading must leave the active World unchanged.
+- Test error paths and resource ownership at existing API boundaries, including Asset handle generation/validity, cleanup after failed loads, and Physics–Transform synchronization.
+
+**Exit criteria:** The `windows-debug` and `windows-release` configure/build/CTest gates pass, along with focused deterministic regression tests for identified reliability gaps. GPU-dependent resource/renderer checks are reported as separate Vulkan validation, not as automated CTest results.
+
+### Phase 2 — Evidence-led module maturity
+
+- Prioritize each follow-up using reproducible bug reports, failing/flaky tests, uncovered critical boundaries, and user impact; do not assume a fixed redesign order.
+- Graphics: measure renderer/GPU resource-lifetime and resize/render regressions; Physics: body–Transform synchronization and lifecycle; Assets/FileSystem: handle validity, root containment, malformed content, and cleanup after errors.
+- Input/Audio: prioritize device-independent event/operation tests and error/cleanup behavior; record real-device and GPU validation separately from automated CPU tests.
+- Scripting: retain lifecycle, error, and resource-limit tests for the selected Lua backend; report backend-specific Debug/Release validation with its separate configuration requirements.
+- Close ECS/Core regressions first; if evidence exposes a cross-module API contract gap, document a narrowly scoped proposal before changing architecture or adding dependencies.
+
+**Exit criteria:** Prioritized module gaps have reproducible acceptance tests, relevant Windows CI gates remain green, and remaining GPU/device/backend-specific limitations are recorded explicitly.
+
+### Phase 3 — Scope reconsideration gate
+
+- Do not resume Editor features, game export, or platform expansion until Phase 1 exit criteria and the selected module regression gates pass in both Windows presets and the results have been reviewed.
+- If a gate fails, continue runtime reliability/maturity work. If it passes, reconsider Windows export, a broader asset pipeline, renderer lighting, and batching/culling independently based on evidence and capacity; passing the gate is not an automatic feature commitment.
+- Linux and macOS are not official targets, and this roadmap makes no support commitment. Any platform work requires a separate proposal covering scope, CI/testing, and maintenance cost.
+
+## Deferred product features
 
 ### 1. Extend GLB and 3D visual workflows
 
@@ -72,9 +113,9 @@ This work is split into two phases. **Phase 1 is complete**: the lifecycle and a
 - **Phase 2 acceptance gate: passed.** Full builds/CTest passed **22/22** on LuaJIT Debug, LuaJIT Release, and Lua 5.4 Debug.
 - Out of scope: expanding Lua APIs, per-entity heap quotas, a native debugger, and a security sandbox for untrusted scripts. Debugger tooling can be considered as a later phase.
 
-## Product phases after Lua Phase 2
+## Deferred product phases
 
-The Editor-first project-hub redesign is implemented. Windows export and Linux support remain subsequent phases and are intentionally not part of that work.
+The Editor-first project-hub redesign is implemented. Windows export and platform support will be reconsidered after the reliability gate.
 
 ### 1. Editor-first project hub and workspace redesign — implemented
 
@@ -87,7 +128,9 @@ The Editor-first project-hub redesign is implemented. Windows export and Linux s
 
 **Acceptance gate:** Automated project, preference, and title/startup tests pass. GUI dialog and GPU rendering behavior still requires a manual smoke check.
 
-### 2. Windows game export — next
+### 2. Windows game export — candidate after the reliability gate
+
+Start Windows export only if separately approved at the Phase 3 gate; the following are acceptance criteria if approved.
 
 - Export a portable Windows game build from the Editor after validating project settings, the startup scene, and required assets/runtime dependencies.
 - Keep the export pipeline separate from Editor UI; report which project, asset, or setting failed and never leave an incomplete output that looks successful.
@@ -95,32 +138,25 @@ The Editor-first project-hub redesign is implemented. Windows export and Linux s
 
 **Acceptance gate:** An exported sample project launches from a clean target directory on Windows and loads its startup scene and required assets; malformed project/asset inputs produce actionable errors.
 
-### 3. Linux Engine and Editor support — after export
+### 3. Linux Engine/Editor support — not planned
 
-- Make CMake and dependencies, SDL3 window/event handling, SDL_GPU/Vulkan rendering, file paths, input/audio/physics, and Editor sources build and run on Linux.
-- Validate Linux through WSL. Builds and automated tests must run in WSL; run graphics smoke tests only when WSLg/Vulkan is available and report that limitation explicitly.
-- Protect Windows build/test/export behavior from regressions; avoid hiding platform-specific assumptions in shared code.
+Linux is not an official development/validation target, and no support commitment is made. Only a separate scope decision could initiate an evaluation of CMake/dependencies, SDL3/SDL_GPU/Vulkan, file paths, and CI/testing; GPU validation would be reported only for a suitable device/environment.
 
-**Acceptance gate:** Linux Engine and Editor targets configure/build/test in WSL, and sample runtime/Editor startup are verified. If WSL graphics support is unavailable, GPU validation is recorded as skipped, not passed.
+### 4. Linux game export — not planned
 
-### 4. Linux game export — planned
-
-- Extend the shared export pipeline to package a Linux executable, required runtime dependencies, and project assets.
-- Verify file permissions, case-sensitive paths, clean output directories, and launch instructions.
-
-**Acceptance gate:** A Linux export runs in WSL and loads its startup scene/assets; Windows export regression tests also pass.
+Linux export is out of scope unless Linux Engine support is separately approved. If approved, define separate acceptance criteria for runtime dependencies, asset packaging, file permissions, case-sensitive paths, clean output directories, and launch verification.
 
 ### Ongoing ECS persistence and engine/platform scope
 
 - Define an explicit reflection/metadata and scene-serialization contract for custom ECS components.
 - Mature module APIs, lifecycle rules, and examples.
 - Maintain Debug/Release configurations and automated tests.
-- Validate Linux support through the Engine/Editor/export gates above; keep macOS out of Alpha and plan it for the Beta release.
+- Windows remains the official development/validation target. Linux/macOS support and exports are not promised; each expansion requires a separate decision.
 - Improve memory, loading, and rendering bottlenecks based on measurements.
 
-## Alpha editor and content goals
+## Alpha content scope — current status
 
-These goals were added to the alpha scope after the current GLB/PBR and editor-workflow phases. Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial-scope KTX2 integration are complete. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
+Audio, JSON, TOML, TTF, basic OBJ, JPEG/JPG, and initial-scope KTX2 integration are complete in the current scope. This does not create a new Editor feature priority; future importer/pipeline expansion is reconsidered after the reliability gate. Content formats should be safe, deterministic, versioned where appropriate, and produce actionable errors.
 
 - **Audio — complete:** The Editor recognizes WAV and OGG Vorbis assets and provides preview play/stop and volume controls in the Asset Inspector. Audio tests cover WAV/OGG decoding and playback, volume, stopping, and malformed OGG errors; the Editor GPU integration test verifies preview/stop.
 - **JSON data — complete:** SceneSerializer and Asset Catalog use versioned JSON while retaining legacy scene/catalog compatibility and migration. `JsonDataSerializer` serializes and deserializes arbitrary game-data payloads in a `stratium.data` v1 envelope; it rejects unknown versions and malformed/missing fields without modifying the output on failure.
@@ -137,7 +173,7 @@ These goals were added to the alpha scope after the current GLB/PBR and editor-w
 - Breakpoint/debugger integration and script runtime memory measurement/quotas.
 - A more complete asset import/build pipeline and project format.
 - Systems and rendering performance at high entity counts for strategy games.
-- Plan macOS support for Beta; evaluate its graphics path and Vulkan/MoltenVK compatibility in that phase.
+- macOS support is not committed; if needed, it requires a separate platform decision and technical evaluation.
 - Mobile support if requirements and use cases justify it.
 
 Consoles, Web, DirectX, and Metal are outside the current target scope. Jolt will be used for 3D physics and Box2D for 2D; writing custom physics engines is not planned. Having both 2D and 3D pipelines does not imply feature parity or equal production maturity.

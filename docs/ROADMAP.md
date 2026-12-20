@@ -24,7 +24,48 @@ Stratium Engine, 2D ve 3D oyun geliştirmeyi hedefleyen, strateji ve gerçek zam
 
 Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli bir oyun/editör iş akışı veya üretime hazır motor anlamına gelmez.
 
-## Sıradaki geliştirme hedefleri
+## Core-first öncelikler
+
+### 1. Runtime güvenilirlik tabanı (mevcut öncelik)
+
+- İlk kapı, `.github/workflows/windows.yml` içindeki `windows-debug` ve `windows-release` yapılandırma, build ve CTest adımlarının geçmesidir.
+- Kapı, kayıtlı CPU tabanlı CTest testlerini kapsar; SDL_GPU/Vulkan gerektiren Editor entegrasyon testleri otomatik CTest kapısına dahil değildir ve Vulkan destekli makinede ayrıca doğrulanır.
+- Güvenilirlik işleri, mevcut test ve hata verisinin gösterdiği ECS/Core yaşam döngüsü, scene serialization/migration, hata davranışı ve kaynak sahipliği regresyonlarından başlar.
+
+### 2. Editor bakım dondurması
+
+- Editor hedefi varsayılan CMake yapılandırmasında kalır; build edilebilir ve mevcut testleri çalıştırılabilir olmalıdır.
+- Yeni Editor özellikleri ertelenir. Yalnızca Core/runtime ilerlemesini engelleyen Editor bakım veya hata düzeltmeleri yapılır.
+
+### 3. Diğer ürün kapsamı ertelendi
+
+Editor özellikleri, Windows export ve platform genişletmesi runtime güvenilirlik çalışmaları tamamlanıp yeniden değerlendirilene kadar başlatılmaz. Aşağıdaki ürün hedefleri bu sırada ertelenmiş kapsamı gösterir; mevcut uygulama önceliği değildir.
+
+### Faz 1 — ECS/Core ve runtime güvenilirliği
+
+- ECS/World entity ve component yaşam döngüsünü, Registry iterasyonu çevresindeki yapısal değişiklik sınırlarını deterministik regresyon testleriyle doğrula; `Each` içindeki yapısal işlemleri mevcut `DeferredCommands` sözleşmesine göre ele al.
+- Scene serialization için geçerli kayıt/yükleme ve desteklenen eski sürüm migration'larını; bozuk veya desteklenmeyen girdilerin açık hata vermesini ve başarısız yüklemenin aktif World'ü değiştirmemesini doğrula.
+- Hata yolları ve kaynak sahipliğinde Asset handle generation/geçerliliği, başarısız yükleme sonrası temizleme ve Physics–Transform senkronizasyonunu mevcut API sınırlarında test et.
+
+**Çıkış koşulu:** `windows-debug` ve `windows-release` configure/build/CTest kapıları geçer; tespit edilen güvenilirlik boşlukları için hedefli, deterministik regresyon testleri geçer. GPU'ya bağlı kaynak/renderer kontrolleri ayrı Vulkan doğrulaması olarak raporlanır; otomatik CTest sonucu gibi sunulmaz.
+
+### Faz 2 — Modül olgunluğu, kanıta göre
+
+- Her takip işini tekrarlanabilir hata kayıtları, başarısız/flaky testler, kapsanmayan kritik sınırlar ve kullanıcı etkisine göre önceliklendir; sabit bir yeniden tasarım sırası varsayma.
+- Graphics: renderer/GPU kaynak yaşam döngüsü ve resize/render regresyonlarını; Physics: body–Transform senkronizasyonu ve yaşam döngüsünü; Assets/FileSystem: handle geçerliliği, kök dizin sınırları, hatalı içerik ve hata sonrası temizliği ölç.
+- Input/Audio: aygıttan bağımsız olay/işlem testleri ile hata/temizleme davranışını öncele; gerçek aygıt ve GPU doğrulamalarını otomatik CPU testlerinden ayrı kaydet.
+- Scripting: seçilen Lua backend'inin lifecycle, hata ve kaynak sınırı testlerini koru; backend'e özgü Debug/Release doğrulamasını ayrı yapılandırma gereksinimleriyle raporla.
+- Önce ECS/Core regresyonlarını kapat; kanıtlar modüller arası API sözleşmesi boşluğu gösterirse mimariyi değiştirmeden veya bağımlılık eklemeden önce dar kapsamlı bir öneri belgele.
+
+**Çıkış koşulu:** Önceliklendirilmiş modül boşluklarının tekrarlanabilir kabul testleri vardır, ilgili Windows CI kapıları yeşil kalır ve GPU/aygıt/backend'e özgü kalan sınırlamalar açıkça kaydedilir.
+
+### Faz 3 — Kapsamı yeniden değerlendirme kapısı
+
+- Editor özellikleri, oyun export'u veya platform genişletmesini başlatmadan önce Faz 1 çıkış koşulları ve o ana kadar seçilmiş modül regresyon kapıları iki Windows preset'inde geçmeli; sonuçlar ayrıca gözden geçirilmelidir.
+- Kapı geçilmezse runtime güvenilirlik/olgunlaştırma sürer. Geçilirse Windows export, daha geniş asset pipeline'ı, renderer aydınlatması ve batching/culling yeni kanıt ve kapasiteye göre ayrı ayrı sıralanır; bu otomatik bir özellik taahhüdü değildir.
+- Linux ve macOS mevcut resmi hedef değildir; bu roadmap destek sözü vermez. Platform çalışması ancak ayrı kapsam, CI/test ve bakım maliyeti kararıyla önerilebilir.
+
+## Ertelenen ürün özellikleri
 
 ### 1. GLB ve 3D görsel iş akışını derinleştirme
 
@@ -72,9 +113,9 @@ Bu bölüm iki faza ayrılmıştır. **Phase 1 tamamlandı**: lifecycle ve allow
 - **Phase 2 kabul kapısı geçti:** LuaJIT Debug/Release ve Lua 5.4 Debug tam build/CTest matrislerinin her biri **22/22** geçti.
 - Kapsam dışı: Lua API yüzeyini genişletmek, per-entity heap kotası, native debugger ve güvenilmeyen Lua için güvenlik sandbox'ı. Debugger ayrı bir sonraki faz olarak değerlendirilebilir.
 
-## Lua Phase 2 sonrasi urun asamalari
+## Ertelenen ürün aşamaları
 
-Editor-first proje merkezi ve calisma alani yenilemesi tamamlandi. Windows export ve Linux destegi bu calismanin kapsami disindadir ve sonraki asamalardir.
+Editor-first proje merkezi ve çalışma alanı yenilemesi tamamlandı. Windows export ve platform desteği güvenilirlik kapısından sonra ayrıca değerlendirilecektir.
 
 ### 1. Editor-first proje merkezi ve calisma alani yenilemesi — tamamlandi
 
@@ -87,34 +128,33 @@ Editor-first proje merkezi ve calisma alani yenilemesi tamamlandi. Windows expor
 
 **Kabul kapisi:** Proje, tercih ve baslik/acilis testleri gecer. GUI klasor secici ve GPU cizimi manuel smoke test gerektirir.
 
-### 2. Windows icin oyun export'u — sıradaki
+### 2. Windows oyun export'u — güvenilirlik kapısı sonrası karar adayı
+
+Windows export'u yalnızca Faz 3 kapısında ayrıca onaylanırsa başlatılır; aşağıdaki maddeler onay durumunda geçerli kabul koşullarıdır.
 
 - Editor'dan proje yapilandirmasi, baslangic sahnesi ve gerekli asset/runtime bagimliliklarini dogrulayarak tasinabilir bir Windows oyun ciktisi uret.
 - Export pipeline'ini Editor UI'dan ayristir; hata durumunda hangi proje/asset/ayar sorun cikardi raporla ve eksik ciktiyi basarili gibi birakma.
 - Temiz dizine export, bagimlilik toplama, tekrar uretilebilir build ve Editor'dan bagimsiz acilisi dogrula.
 
-### 3. Linux Engine ve Editor destegi — export sonrasi
+### 3. Linux Engine/Editor desteği — planlanmadı
 
-- CMake, SDL3/SDL_GPU/Vulkan, dosya yollari ve Engine/Editor bagimliliklarini Linux'ta calisir hale getir.
-- Build/test dogrulamasini WSL'de yap; GPU smoke testini yalnizca WSLg/Vulkan uygunsa calistir ve kisitlari raporla.
-- Windows davranisini regresyona karsi koru.
+Linux şu an resmi geliştirme/doğrulama hedefi değildir ve destek sözü verilmez. Ancak ayrı bir kapsam kararıyla değerlendirilirse CMake/bağımlılıklar, SDL3/SDL_GPU/Vulkan, dosya yolları ve CI/test ortamı incelenmeli; GPU doğrulaması yalnızca uygun donanım/ortamda raporlanmalıdır.
 
-### 4. Linux icin oyun export'u — planlandi
+### 4. Linux oyun export'u — planlanmadı
 
-- Ortak export pipeline'ina Linux executable, runtime bagimliliklari ve asset paketlemesini ekle.
-- Dosya izinleri, case-sensitive yollar, temiz hedef dizin ve WSL'de acilisi dogrula.
+Linux export'u, Linux Engine desteği ayrıca onaylanmadan ele alınmaz. Onaylanması halinde runtime bağımlılıkları, asset paketleme, dosya izinleri, büyük/küçük harfe duyarlı yollar, temiz çıktı dizini ve launch doğrulaması için ayrı kabul koşulları tanımlanmalıdır.
 
 ### Sürekli ECS kalıcılığı ve motor/platform kapsamı
 
 - Özel ECS component'leri için açık reflection/metadata ve scene serialization sözleşmesi belirlemek.
 - Modüller arası API'leri, yaşam döngüsü kurallarını ve örnekleri olgunlaştırmak.
 - Debug/Release yapılandırmaları ve otomatik testleri sürdürmek.
-- Linux desteğini yukarıdaki Engine/Editor/export kapılarıyla doğrulamak; macOS desteğini Alpha kapsamına almamak ve Beta sürümü için planlamak.
+- Windows resmi geliştirme/doğrulama hedefi olarak kalır. Linux/macOS desteği veya bunlar için export taahhüdü yoktur; her genişleme ayrı karar gerektirir.
 - Performans ölçümlerine göre bellek, yükleme ve render darboğazlarını iyileştirmek.
 
-## Alpha sürüm için Editor ve içerik hedefleri
+## Alpha içerik kapsamı — mevcut durum
 
-Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alpha sürüm kapsamına eklendi. Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve başlangıç kapsamındaki KTX2 entegrasyonları tamamlandı. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
+Audio, JSON, TOML, TTF, temel OBJ, JPEG/JPG ve başlangıç kapsamındaki KTX2 entegrasyonları mevcut kapsamda tamamlanmıştır. Bu durum yeni Editor özelliği önceliği oluşturmaz; gelecekteki import/pipeline genişletmeleri güvenilirlik kapısından sonra değerlendirilir. İçerik formatları güvenli, deterministik, hata mesajları açık ve proje dosyaları sürümlenebilir olmalıdır.
 
 - **Ses — tamamlandı:** Editor WAV ve OGG Vorbis asset'lerini tanır; Asset Inspector'dan önizleme başlatma/durdurma ve volume ayarı sunar. Audio testleri WAV/OGG decode ve oynatmayı, volume, durdurmayı ve bozuk OGG hatasını kapsar; Editor GPU entegrasyon testi preview/stop akışını doğrular.
 - **JSON verisi — tamamlandı:** SceneSerializer ve Asset Catalog sürümlü JSON kullanır; eski sahne ve catalog biçimleri uyumluluk/migration kapsamında korunur. Genel oyun verisi için `JsonDataSerializer`, `stratium.data` v1 envelope'ı içinde serbest biçimli JSON payload'larını serialize/deserialize eder; bilinmeyen sürüm ve bozuk/eksik alanları reddeder, hata durumunda hedef veriyi değiştirmez.
@@ -131,7 +171,7 @@ Bu hedefler mevcut GLB/PBR ve Editor iş akışı aşamalarının ardından alph
 - Breakpoint/debugger entegrasyonu ve script runtime bellek ölçümü/kotası.
 - Daha kapsamlı asset import/build pipeline'ı ve proje biçimi.
 - Strateji oyunları için yüksek entity sayılarında sistem ve render performansı.
-- macOS desteği Beta sürümü için planlanır; grafik yolu ve Vulkan/MoltenVK uyumluluğu o aşamada araştırılır.
+- macOS desteği taahhüt edilmemiştir; ihtiyaç doğarsa ayrı bir platform kararı ve teknik değerlendirme gerekir.
 - Gereksinim ve kullanım senaryosu oluştuğunda mobil desteği.
 
 Konsol, Web, DirectX ve Metal şu anki hedef kapsamına dahil değildir. 3D fizik için Jolt Physics, 2D fizik için Box2D kullanılacaktır; özel fizik motoru yazılması planlanmamaktadır. 2D/3D pipeline'ların bulunması, özelliklerinin veya üretim olgunluğunun eşit olduğu anlamına gelmez.

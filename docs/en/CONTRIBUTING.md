@@ -19,7 +19,7 @@ Stratium Engine is open source and welcomes contributions. This guide describes 
 - Follow the existing style: four-space indentation, opening braces on a new line, and descriptive names.
 - Preserve ownership and lifecycle rules in public APIs. State clearly who owns each resource handle and how it is released.
 - Do not silently swallow errors. Use the module's existing error-reporting approach and return explicit failures for invalid input.
-- Do not perform structural changes inside ECS `Each` callbacks. A deferred command buffer is not available yet; discuss the API design first if the feature requires one.
+- Do not perform structural changes inside ECS `Each` callbacks. `DeferredCommands` queues copyable commands that receive `Registry&`. `Flush` fails during Registry iteration or reentrant calls and executes only commands pending when that flush begins; commands added during a flush wait for the next one, and empty commands are rejected.
 - Inspect existing modules and reusable helpers before adding dependencies or generic abstractions.
 - Avoid unnecessary comments, unrelated refactors, and behavior changes outside the scope of the contribution.
 

@@ -1,6 +1,6 @@
 # Editor integration and current status
 
-The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate from runtime modules and is the primary workflow for using the engine. Windows is the current target; game export and Linux support are later development phases. See the [Editor guide](EDITOR_GUIDE.md) for user workflows and the [roadmap](ROADMAP.md) for product priorities.
+The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate from runtime modules. New Editor feature development is paused; the target remains buildable/testable in maintenance mode, with fixes limited to those blocking Core/runtime work. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) for user workflows and the [roadmap](ROADMAP.md) for product priorities.
 
 ## Project hub and workspace
 
@@ -46,5 +46,5 @@ The Stratium Engine Editor is a Dear ImGui/SDL3/SDL_GPU application separate fro
 ## Validation and limitations
 
 - Tests cover scene serialization/migration, project library/startup, Editor history/theme/palette, File System path containment, importers/parsers, and Lua runtime behavior. SDL_GPU device tests are separate integration tests.
-- The Editor is not production-ready. Connecting scene Light components to the renderer, broader import/build workflows, export, Linux Engine/Editor, and Linux export remain future work. macOS is planned for Beta.
+- The Editor is not production-ready. New Editor features are deferred; the target remains buildable/testable, with maintenance fixes limited to those blocking Core/runtime progress. The initial reliability gate is Windows Debug/Release builds and registered CTest; GPU-required Editor integration tests are validated separately. Windows export and platform expansion require a post-gate decision; Linux/macOS support is not promised.
 - Lua instruction/heap limits are resource limits, not a security sandbox; run trusted scripts only.

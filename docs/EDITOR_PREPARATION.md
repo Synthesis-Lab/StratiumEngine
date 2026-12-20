@@ -1,6 +1,6 @@
 # Editor entegrasyonu ve mevcut durum
 
-Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır ve motorla birincil kullanım yoludur. Mevcut hedef Windows'tur; oyun export'u ve Linux desteği sonraki geliştirme aşamalarıdır. Ayrıntılı kullanıcı akışı için [Editor rehberine](EDITOR_GUIDE.md), genel ürün hedefleri için [yol haritasına](ROADMAP.md) bakın.
+Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uygulamasıdır. Yeni Editor özellikleri dondurulmuştur; hedef build/test edilebilir bakım durumunda kalır ve yalnızca Core/runtime çalışmalarını engelleyen düzeltmeler sürer. Resmî geliştirme/doğrulama hedefi Windows'tur; ayrıntılı kullanıcı akışı için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
 
 ## Proje ve çalışma alanı
 
@@ -46,5 +46,5 @@ Stratium Engine Editor, runtime modüllerinden ayrı Dear ImGui/SDL3/SDL_GPU uyg
 ## Doğrulama ve sınırlamalar
 
 - Test kapsamı scene serialization/migration, project library/startup, Editor history/theme/palette, FileSystem path containment, importer/parser ve Lua runtime testlerini içerir. SDL_GPU isteyen gerçek cihaz testleri ayrı entegrasyon testidir.
-- Editor üretime hazır değildir. Işık kaynaklarının renderer'a bağlanması, daha geniş import/build pipeline'ı, export, Linux Engine/Editor ve Linux export sonraki iş kalemleridir. macOS Beta için planlanır.
+- Editor üretime hazır değildir. Yeni Editor özellikleri beklemededir; Editor hedefi build/test edilebilir tutulur ve yalnızca Core/runtime ilerlemesini engelleyen bakım/hata düzeltmeleri yapılır. İlk güvenilirlik kapısı Windows Debug/Release build ve kayıtlı CTest sonuçlarıdır; GPU gerektiren Editor entegrasyonları ayrı doğrulanır. Windows export ve platform genişletmesi kapı sonrasında ayrıca kararlaştırılır; Linux/macOS desteği taahhüt edilmez.
 - Lua instruction/heap limitleri kaynak sınırlarıdır, güvenlik sandbox'ı değildir; yalnızca güvenilir script'ler çalıştırılmalıdır.

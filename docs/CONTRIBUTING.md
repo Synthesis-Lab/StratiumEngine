@@ -19,7 +19,7 @@ Stratium Engine açık kaynaklıdır ve katkılara açıktır. Hata bildirimi, f
 - Var olan kod biçimini izleyin: dört boşlukla girinti, açılış süslü parantezini yeni satırda kullanma ve açıklayıcı isimlendirme.
 - Public API'lerde mevcut sahiplik ve yaşam döngüsü kurallarını koruyun. Kaynak handle'larının kime ait olduğunu ve nasıl serbest bırakılacağını açıkça belirtin.
 - Hataları sessizce yutmayın. İlgili modülün mevcut hata raporlama yaklaşımını kullanın; belirsiz veya geçersiz girdi için açık hata sonucu sağlayın.
-- ECS `Each` callback'i içinde yapısal değişiklik yapmayın. Deferred command buffer henüz sunulmadığından tasarım bunu gerektiriyorsa önce API yaklaşımını netleştirin.
+- ECS `Each` callback'i içinde yapısal değişiklik yapmayın. `DeferredCommands`, `Registry&` alan kopyalanabilir komutları kuyruğa alır. `Flush`, Registry iterasyonu sırasında veya iç içe çağrıldığında hata verir ve yalnızca çağrı başında kuyrukta olan komutları çalıştırır; flush sırasında eklenenler sonraki flush'a kalır, boş komutlar reddedilir.
 - Yeni bağımlılık veya genel amaçlı soyutlama eklemeden önce mevcut modülleri ve tekrar kullanılabilir yardımcıları inceleyin.
 - Gereksiz yorum, ilgisiz refactor ve mevcut davranışı kapsamsız değiştiren düzenlemelerden kaçının.
 

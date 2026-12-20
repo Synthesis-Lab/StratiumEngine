@@ -33,7 +33,7 @@
 
 Stratium Engine, C++20 ile geliştirilen; **2D ve 3D oyun geliştirmeyi hedefleyen**, strateji ve gerçek zamanlı strateji oyunlarına odaklı açık kaynaklı bir oyun motorudur. MIT lisanslıdır ve şu anda Windows üzerinde erken geliştirme aşamasındadır.
 
-> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temelleri, asset iş akışları ve Lua scripting sunar; henüz üretime hazır değildir. Editor proje merkezi, ayrı 2D/3D sahneler, Scene/Game panelleri, File System, Audio ve Debugger panellerini içeren erken geliştirme MVP'sidir. Windows oyun export'u ve Linux desteği geliştirme sırasındaki sonraki aşamalardır; macOS Beta hedefidir.
+> **Durum:** Motor çalıştırılabilir 2D ve 3D grafik/fizik temelleri, asset iş akışları ve Lua scripting sunar; henüz üretime hazır değildir. Editor özellik geliştirmesi dondurulmuştur; hedef build/test edilebilir bakım durumunda kalır ve yalnızca Core/runtime ilerlemesini engelleyen düzeltmeler sürer. Öncelik Windows Debug/Release CI ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir; GPU gerektiren Editor doğrulamaları ayrıdır. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
 
 ### 2D ve 3D temelleri
 
@@ -64,7 +64,7 @@ Windows geliştirme ortamını hazırlamak, motoru derlemek ve 2D/3D demoları �
 
 Stratium Engine is an open-source C++20 game engine **targeting both 2D and 3D game development**, with a focus on strategy and real-time strategy games. It is MIT-licensed and currently in early development for Windows.
 
-> **Status:** The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua scripting, but is not production-ready. The early-development Editor MVP includes a project hub, distinct 2D/3D scenes, Scene/Game panels, File System, Audio, and Debugger panels. Windows game export and Linux support are upcoming work; macOS is a Beta target.
+> **Status:** The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua scripting, but is not production-ready. New Editor feature development is paused; the target remains buildable/testable in maintenance mode, with fixes limited to those blocking Core/runtime work. Core/runtime reliability is the priority, gated by Windows Debug/Release CI and registered CTest; GPU-required Editor validation is separate. Windows export and platform expansion are post-gate decisions; Linux/macOS support is not promised.
 
 ### 2D and 3D foundations
 
