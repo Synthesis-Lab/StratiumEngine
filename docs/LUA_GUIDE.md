@@ -4,6 +4,8 @@
 
 The Alpha usage path is the Lua-first Runtime/Framework: `StratiumEngine.Runtime` runs a project's `main.lua` and exposes the allowlisted `stratium.*` API. Lua is intended for trusted game logic; it is not a security sandbox. Entity-attached scripts are a separate workflow and are not required by Runtime projects.
 
+The Framework targets separate 2D and 3D Runtime use cases, without promising equal feature parity. The current [`examples/lua` sample](../examples/lua) demonstrates 2D input, entity transforms, and quad rendering; the existing 3D renderer demos are C++ and are not Lua Framework examples. A Lua 3D project can select 3D scene mode, configure a Camera, and instantiate a supported glTF model through the documented API; see [asset formats](ASSET_FORMATS.md) for current Runtime limits and the [roadmap](ROADMAP.md) for separate maturity gates.
+
 ## Run a Framework project
 
 A project is a directory containing `main.lua` and, optionally, an `assets/` directory. The included sample is in [`examples/lua`](../examples/lua). The Runtime uses the project directory as its root and confines asset access to its `assets/` child. See [Building and testing](BUILDING.md) for Windows setup and the command to build and launch the sample.
@@ -123,6 +125,8 @@ Editor internals, arbitrary filesystem access, and unlisted modules are unavaila
 ## Runtime limits and diagnostics
 
 Script files are limited to 1 MiB. Loading and each callback have a 200,000-instruction budget. Each `ScriptEngine` VM has a shared 64 MiB Lua heap quota across entity scripts; native C++ allocations are outside this quota. `io`, `os`, `debug`, `package`, LuaJIT FFI, `dofile`, `loadfile`, and dynamic `load` are unavailable. These are resource limits, not a sandbox; run trusted scripts only.
+
+A future DSL is a separate, unimplemented direction. Its goal is a statically typed, high-performance, ECS-centered language whose scripts receive only explicitly exposed engine capabilities, with no ambient OS or arbitrary filesystem access. Any filesystem capability must be deliberately granted and project-root bounded. The threat model trusts project game code and does not promise OS-level isolation or security against untrusted mods; these goals do not change current Lua behavior.
 
 For the Lua-first application, startup and callback failures stop the host and are reported to stderr with the callback context. Editor-managed entity-script load, callback, and hot-reload failures include script asset, entity, and callback context in Editor Output and Inspector; a failing entity script does not stop other entity scripts. The bound `World` must outlive its `ScriptEngine`.
 

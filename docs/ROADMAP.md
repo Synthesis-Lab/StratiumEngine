@@ -45,30 +45,79 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 Windows export and platform expansion do not resume until runtime reliability work is complete and reconsidered. Editor product development remains deferred to Beta. The product goals below describe deferred scope, not the current implementation priority.
 
-### Phase 1 — ECS/Core and runtime reliability
+### Alpha Framework target — Lua-first 2D and 3D
 
-- **Current regression coverage:** `modules/core/tests/EngineTests.cpp` verifies invalid timing rejection and explicit pre-initialization `Tick`/`SetPaused` errors without starting the Renderer, Vulkan, or an audio device. Extend this suite based on observed lifecycle/resource failures.
-- Verify ECS/World entity and component lifecycle, plus structural-mutation boundaries around Registry iteration, with deterministic regression tests; handle structural work inside `Each` according to the existing `DeferredCommands` contract.
-- Cover valid scene serialization/loading and supported legacy migrations; malformed or unsupported input must report an explicit error, and failed loading must leave the active World unchanged.
-- Test error paths and resource ownership at existing API boundaries, including Asset handle generation/validity, cleanup after failed loads, and Physics–Transform synchronization.
+Alpha targets Editor-free game projects launched through the Lua `main.lua` Runtime for both 2D and 3D. These are separate use cases with separate maturity and acceptance tracks; the shared Framework goal does not promise equal feature parity across modules.
 
-**Exit criteria:** The `windows-debug` and `windows-release` configure/build/CTest gates pass, along with focused deterministic regression tests for identified reliability gaps. GPU-dependent resource/renderer checks are reported as separate Vulkan validation, not as automated CTest results.
+- **2D acceptance track:** A Lua project runs through `StratiumEngine.Runtime.exe` and exercises application callbacks, input, entity transforms, and orthographic quad or sprite rendering. `examples/lua/main.lua` is the current 2D example. Validate the CPU/runtime path with deterministic tests and a frame-limited Runtime smoke run; report SDL_GPU/Vulkan rendering checks separately.
+- **3D acceptance track:** A distinct Lua Runtime sample demonstrates 3D scene mode, a perspective camera, and instancing/rendering a model within the documented Runtime limits. The existing 3D renderer demos are C++ examples and do not by themselves establish Lua Framework acceptance. Validate CPU asset/API behavior with deterministic tests and verify rendered output separately when Vulkan is available.
+- Assess each track on its own evidence. The 3D Runtime currently supports triangle-based model rendering, base-color texture sampling, and CPU skin/morph updates; unsupported content and the remaining renderer limits are documented under [Runtime rendering coverage](#1-runtime-rendering-coverage-beyond-the-cpu-importer).
 
-### Phase 2 — Evidence-led module maturity
+### Lua-to-DSL decision gate
 
-- Prioritize each follow-up using reproducible bug reports, failing/flaky tests, uncovered critical boundaries, and user impact; do not assume a fixed redesign order.
-- Graphics: measure renderer/GPU resource-lifetime and resize/render regressions; Physics: body–Transform synchronization and lifecycle; Assets/FileSystem: handle validity, root containment, malformed content, and cleanup after errors.
-- Input/Audio: prioritize device-independent event/operation tests and error/cleanup behavior; record real-device and GPU validation separately from automated CPU tests.
-- Scripting: retain lifecycle, error, and resource-limit tests for the selected Lua backend; report backend-specific Debug/Release validation with its separate configuration requirements.
-- Close ECS/Core regressions first; if evidence exposes a cross-module API contract gap, document a narrowly scoped proposal before changing architecture or adding dependencies.
+Lua remains the primary Alpha/Beta language; no DSL syntax, compiler, or VM is being started by this roadmap. Review the evidence before 1.x, and consider an earlier prototype only if a hard requirement fails reproducibly and cannot be met with a focused Lua binding or Runtime improvement.
 
-**Exit criteria:** Prioritized module gaps have reproducible acceptance tests, relevant Windows CI gates remain green, and remaining GPU/device/backend-specific limitations are recorded explicitly.
+- **Typing:** Use a fixed corpus of at least 20 valid and 20 intentionally invalid script/API cases. Record which invalid cases are rejected before execution and which valid cases pass; Lua's static type-rejection baseline is `0` because it is dynamically typed, and runtime validation is measured separately.
+- **ECS authoring:** Implement the same representative 2D and 3D tasks in Lua and, if explored, the prototype. Record source lines, engine API calls, missing capabilities, and structural ECS operations; treat a missing engine binding as an API gap before attributing it to the language.
+- **Performance:** In Windows Release, run a CPU-only 10,000-entity update workload for 1,000 frames in three runs and record median/p95 script time and allocations against an equivalent C++ ECS workload. Flag Lua performance as unmet if p95 exceeds twice the C++ result in all three runs; exclude GPU time.
+- **Capabilities:** Inventory every exported `stratium.*` operation and map 100% to documented, explicitly approved capabilities. The current Lua restrictions on `io`, `os`, `debug`, package loading, and arbitrary file access are not an OS security sandbox; any future filesystem operation must be individually approved and project-root bounded.
+- **Maintenance/integration:** For the same representative API change, record source files/targets touched and median clean plus incremental Windows Debug/Release build times over three runs. Core must remain independent of every scripting backend; compare added compiler/VM targets and duplicated API maintenance before approving a transition.
 
-### Phase 3 — Scope reconsideration gate
+If the gate triggers, the selected direction is a language-neutral backend contract at the Runtime boundary: keep Lua as a backend and let a future DSL compiler/VM use the same explicit Engine Capability API. Core remains backend-independent. The DSL goal is static typing, high performance, and ECS-centered authoring without ambient OS or arbitrary filesystem access; project game code is trusted, so this is not a security guarantee for untrusted mods.
 
-- Do not resume Editor features, game export, or platform expansion until Phase 1 exit criteria and the selected module regression gates pass in both Windows presets and the results have been reviewed.
-- If a gate fails, continue runtime reliability/maturity work. If it passes, reconsider Windows export, a broader asset pipeline, renderer lighting, and batching/culling independently based on evidence and capacity; passing the gate is not an automatic feature commitment.
-- Linux and macOS are not official targets, and this roadmap makes no support commitment. Any platform work requires a separate proposal covering scope, CI/testing, and maintenance cost.
+The detailed DSL design brief records the proposed LuaJIT-only execution target, game/ECS focus, type-system candidates, security boundary, and open decisions; it does not claim that a language implementation or custom GC exists. See [DSL design brief](DSL_DESIGN.md).
+
+### Alpha delivery phases — planning estimates
+
+The first five phases are estimated at **15–20 work weeks** in total. The **4–6 calendar-month** estimate includes integration, rework, and risk allowance; it is not a committed delivery date. Phase 6 is Beta preparation and is outside the Alpha estimate.
+
+#### Phase 1 — Core and Runtime reliability (3–4 weeks)
+
+- Close deterministic regression gaps in ECS entity/component lifecycle, Registry iteration and `DeferredCommands`, scene serialization/errors/migrations, Physics–Transform synchronization, asset-handle cleanup, and Runtime lifecycle.
+- Reconcile API and validation claims with the implementation; establish clean Windows `windows-debug` and `windows-release` configure/build/CTest gates.
+- Keep CPU CTest, frame-limited Runtime smoke, Vulkan/GPU checks, and real audio-device validation as separately reported results.
+
+**Exit criteria:** Clean Windows Debug and Release CPU gates pass and identified reliability gaps have deterministic tests; GPU and device checks are reported separately.
+
+#### Phase 2 — Module hardening (3–4 weeks)
+
+- Validate Graphics resource/frame/resize lifecycle, Audio/Input error paths, Assets importer regressions, and cross-module API contracts with reproducible tests.
+- Verify LuaJIT and Lua 5.4 in their supported, separate build/toolchain configurations; do not infer one backend's result from the other.
+- Keep CPU tests separate from Vulkan/GPU and real-device validation; prioritize additional refactoring only when build or regression evidence supports it.
+
+**Exit criteria:** Critical module acceptance tests pass, each Lua backend's result is explicit, and GPU/device-only limitations are recorded independently.
+
+#### Phase 3 — End-to-end game-development test (3–4 weeks)
+
+- Turn the existing Lua 2D flow into a small playable Runtime sample and provide a separate Lua 3D sample for the currently supported model/animation path; a CPU import result alone does not establish GPU render support.
+- Integrate input, audio, physics, and Runtime APIs, then verify both samples from a clean project directory without a per-game C++ host or Editor.
+- State save/load boundaries explicitly: `SceneSerializer` stores scene data, `JsonDataSerializer` handles general game payloads, and custom ECS component persistence is a separate contract and decision.
+- Report deterministic CPU checks, frame-limited Runtime smoke, Vulkan rendering, and real audio-device checks separately.
+
+**Exit criteria:** Reproducible 2D and 3D Lua sample workflows, documented save/load scope, and separate CPU/Runtime/GPU/device evidence.
+
+#### Phase 4 — Strategy-game infrastructure (4–5 weeks)
+
+- Treat grid/hex, spatial partitioning, pathfinding, selection/picking, sprite batching/culling, and large-scene benchmarking as separate prototypes and measurement slices.
+- Establish representative Windows Release workloads and record entity counts, frame/update p50/p95, memory/allocation data, and relevant build/backend context before selecting optimization work.
+- Prioritize only prototypes justified by measured game needs; these systems are not all mandatory Alpha exit requirements.
+
+**Exit criteria:** Repeatable large-scene measurements and explicit outcomes for selected prototypes; no architecture rewrite or optimization is committed without evidence.
+
+#### Phase 5 — Alpha product evaluation (2–3 weeks)
+
+- Review user documentation, API clarity, Runtime error reporting, sample projects, and acceptance tests against actual behavior.
+- Verify that a new developer can follow the guide to create and run a Lua project from a clean directory; assess 2D and 3D acceptance separately without claiming feature parity.
+- Review outstanding risks and issue a documented Beta go/no-go decision using distinct Windows CPU, backend, Runtime smoke, GPU, and device results.
+
+**Exit criteria:** A new developer can create and run the sample project from the guide; the Alpha checklist and Beta go/no-go are documented.
+
+#### Phase 6 — Beta preparation (next stage; excluded from Alpha estimate)
+
+- Start only after the Phase 5 Beta decision and explicit scope authorization. Reconsider Editor development, Editor/Runtime integration, asset workflows, UX/debug tools, and Windows export as separately gated work.
+- Keep all Editor source, feature, and bug-fix work frozen during Alpha. Windows export creates no Linux/macOS support commitment.
+
+**Exit criteria:** Beta scope and any Editor restart are explicitly approved, with acceptance and validation gates for each approved work item.
 
 ## Deferred product features
 
@@ -122,7 +171,7 @@ The Lua API remains intentionally narrower than a compatibility layer such as L�
 
 ## Deferred product phases
 
-The Editor-first project-hub redesign is implemented. Windows export and platform support will be reconsidered after the reliability gate.
+The Editor project-hub work describes existing Editor foundations, not the Alpha Lua Runtime path; Editor work remains frozen through Alpha. Windows export is considered only after the Phase 5 Beta go/no-go and separate scope authorization. No Linux/macOS support is promised.
 
 ### 1. Editor-first project hub and workspace redesign — implemented
 
@@ -137,7 +186,7 @@ The Editor-first project-hub redesign is implemented. Windows export and platfor
 
 ### 2. Windows game export — candidate after the reliability gate
 
-Start Windows export only if separately approved at the Phase 3 gate; the following are acceptance criteria if approved.
+Start Windows export only if separately approved after the Phase 5 Beta go/no-go; the following are acceptance criteria if approved.
 
 - Export a portable Windows game build from the Editor after validating project settings, the startup scene, and required assets/runtime dependencies.
 - Keep the export pipeline separate from Editor UI; report which project, asset, or setting failed and never leave an incomplete output that looks successful.

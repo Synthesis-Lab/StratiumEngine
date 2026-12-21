@@ -4,6 +4,8 @@
 
 Alpha kullanım yolu Lua ana girişli Runtime/Framework'tür: `StratiumEngine.Runtime`, proje `main.lua` dosyasını çalıştırır ve allowlist içindeki `stratium.*` API'sini sunar. Lua güvenilir oyun mantığı için tasarlanmıştır; güvenlik sandbox'ı değildir. Entity'ye eklenen script'ler ayrı bir iş akışıdır ve Runtime projeleri için gerekli değildir.
 
+Framework, eşit özellik paritesi vaat etmeden 2D ve 3D için ayrı Runtime kullanım senaryolarını hedefler. Mevcut [`examples/lua` örneği](../../examples/lua) 2D input, entity transform ve quad çizimini gösterir; mevcut 3D renderer demoları C++'tır ve Lua Framework örneği değildir. Lua 3D projesi belgelenmiş API üzerinden 3D scene mode'u seçebilir, Camera yapılandırabilir ve desteklenen bir glTF modelini instance edebilir; mevcut Runtime sınırları için [asset biçimleri](ASSET_FORMATS.md), ayrı olgunluk kapıları için [yol haritası](ROADMAP.md) belgesine bakın.
+
 ## Framework projesini çalıştırma
 
 Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barındıran bir klasördür. Örnek [`examples/lua`](../../examples/lua) altındadır. Runtime proje klasörünü kök olarak kullanır ve asset erişimini onun `assets/` alt diziniyle sınırlar. Windows kurulumu ve örneği derleyip çalıştırma komutu için [Derleme ve test](BUILDING.md) belgesine bakın.
@@ -123,6 +125,8 @@ Editor dahili API'leri, keyfi dosya sistemi erişimi ve listelenmeyen modüller 
 ## Runtime sınırları ve tanılama
 
 Script dosyaları 1 MiB ile sınırlıdır. Yükleme ve her callback için 200.000 komut sınırı vardır. Her `ScriptEngine` VM'sinde entity script'lerinin paylaştığı 64 MiB Lua heap kotası bulunur; yerel C++ ayırmaları bu kotaya dahil değildir. `io`, `os`, `debug`, `package`, LuaJIT FFI, `dofile`, `loadfile` ve dinamik `load` kullanılamaz. Bu kısıtlamalar kaynak sınırlarıdır, sandbox değildir; yalnızca güvenilir script'leri çalıştırın.
+
+Gelecekteki DSL ayrı ve henüz uygulanmamış bir hedeftir. Amaç; statik tipli, yüksek performanslı, ECS merkezli bir dil ve script'lerin yalnızca açıkça sunulan motor capability'lerine erişmesidir; örtük OS veya keyfî dosya erişimi olmaz. Filesystem capability'si özellikle verilmeli ve proje köküyle sınırlandırılmalıdır. Tehdit modeli proje oyun kodunu güvenilir kabul eder; OS düzeyinde izolasyon veya güvenilmeyen modlara karşı güvenlik sözü vermez. Bu hedefler mevcut Lua davranışını değiştirmez.
 
 Lua ana girişli uygulamada başlatma ve callback hataları host'u durdurur ve callback bilgisiyle stderr'e yazılır. Editor yönetimli entity script'lerinde yükleme, callback ve hot-reload hataları asset/entity/callback bilgisiyle Editor Output ve Inspector'da gösterilir; hata veren bir entity script'i diğerlerini durdurmaz. Bağlanan `World`, `ScriptEngine`'den daha uzun süre yaşamalıdır.
 

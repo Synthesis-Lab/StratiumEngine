@@ -47,6 +47,8 @@ Stratium Engine is an open-source C++20 engine and Lua-first Runtime/Framework f
 
 JPEG/JPG and KTX2 support is limited. The Assets CPU importer handles glTF 2.0 core scene, material, animation, skinning, and morph data; the Lua Runtime uploads triangle meshes and currently samples base-color textures, with other PBR texture slots retained as CPU data. The Editor remains frozen on its existing static workflow until Beta. See the [asset format matrix](docs/ASSET_FORMATS.md), [Lua guide](docs/LUA_GUIDE.md), and [roadmap](docs/ROADMAP.md) for current capabilities and limitations.
 
+Alpha targets separate Lua Runtime use cases for 2D and 3D; this does not promise equal feature parity. The current [`examples/lua` sample](examples/lua) demonstrates a 2D input/entity/quad flow, while the 3D renderer demos are C++ and are not Lua Framework examples. Lua is dynamically typed and is not a security sandbox, so run trusted project code only. A future DSL is only a roadmap direction: it aims for static typing, performance, and ECS-centered scripting through explicitly exposed engine capabilities, without ambient OS or arbitrary filesystem access; any filesystem capability must be individually approved and project-root bounded. This is not a security guarantee for untrusted mods.
+
 ### Alpha Runtime/Framework quick start
 
 An Alpha game project is a directory with a `main.lua` entry point and an optional `assets/` directory. The host calls `init`, `update(dt)`, `draw`, and `quit`; no per-game C++ host or Editor project is required. Build and run the included sample on Windows:
@@ -89,6 +91,8 @@ Stratium Engine; strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D
 | **Ortak sistemler** | C++20 Core, ECS, çapraz platform FileSystem, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 üzerinden Lua scripting |
 
 JPEG/JPG ve KTX2 desteği sınırlıdır. Assets CPU importer glTF 2.0 core scene, material, animation, skinning ve morph verisini işler; Lua Runtime triangle mesh yükler ve şu an base-color texture kullanır, diğer PBR texture slotları CPU verisinde korunur. Editor Beta'ya kadar mevcut statik iş akışında dondurulmuştur. Güncel yetenek ve sınırlar için [asset biçimleri](docs/tr/ASSET_FORMATS.md), [Lua rehberi](docs/tr/LUA_GUIDE.md) ve [yol haritasına](docs/tr/ROADMAP.md) bakın.
+
+Alpha hedefi 2D ve 3D için ayrı Lua Runtime kullanım senaryolarıdır; bu, eşit özellik paritesi vaadi değildir. Mevcut [`examples/lua` örneği](examples/lua) 2D input/entity/quad akışını gösterir; 3D renderer demoları C++'tır ve Lua Framework örneği değildir. Lua dinamik tipli bir dildir ve güvenlik sandbox'ı değildir; yalnızca güvenilir proje kodu çalıştırın. Gelecekteki DSL yalnızca yol haritasındaki bir hedeftir: açıkça sunulan motor capability'leri üzerinden statik tip, performans ve ECS merkezli scripting amaçlar; örtük OS veya keyfî dosya erişimi sağlamaz. Filesystem capability'si gerekirse ayrı ayrı onaylanmalı ve proje köküyle sınırlandırılmalıdır. Bu hedef güvenilmeyen modlar için güvenlik garantisi vermez.
 
 ### Alpha Runtime/Framework hızlı başlangıç
 

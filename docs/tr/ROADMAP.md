@@ -43,30 +43,79 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 Windows export ve platform genişletmesi runtime güvenilirlik çalışmaları tamamlanıp yeniden değerlendirilene kadar başlatılmaz. Editor ürün geliştirmesi Beta'ya ertelenmiştir. Aşağıdaki ürün hedefleri bu sırada ertelenmiş kapsamı gösterir; mevcut uygulama önceliği değildir.
 
-### Faz 1 — ECS/Core ve runtime güvenilirliği
+### Alpha Framework hedefi — Lua öncelikli 2D ve 3D
 
-- **Mevcut regresyon kapsamı:** `modules/core/tests/EngineTests.cpp`, geçersiz timing konfigürasyonunun reddini ve başlatılmamış Engine'de `Tick`/`SetPaused` işlemlerinin açık hata vermesini Renderer, Vulkan veya audio device başlatmadan doğrular. Testleri gözlenen lifecycle/kaynak hatalarına göre genişlet.
-- ECS/World entity ve component yaşam döngüsünü, Registry iterasyonu çevresindeki yapısal değişiklik sınırlarını deterministik regresyon testleriyle doğrula; `Each` içindeki yapısal işlemleri mevcut `DeferredCommands` sözleşmesine göre ele al.
-- Scene serialization için geçerli kayıt/yükleme ve desteklenen eski sürüm migration'larını; bozuk veya desteklenmeyen girdilerin açık hata vermesini ve başarısız yüklemenin aktif World'ü değiştirmemesini doğrula.
-- Hata yolları ve kaynak sahipliğinde Asset handle generation/geçerliliği, başarısız yükleme sonrası temizleme ve Physics–Transform senkronizasyonunu mevcut API sınırlarında test et.
+Alpha, hem 2D hem 3D oyun projelerinin Editor olmadan Lua `main.lua` Runtime üzerinden başlatılmasını hedefler. Bunlar ayrı olgunluk ve kabul kapılarına sahip kullanım senaryolarıdır; ortak Framework hedefi modüller arasında eşit özellik paritesi vaat etmez.
 
-**Çıkış koşulu:** `windows-debug` ve `windows-release` configure/build/CTest kapıları geçer; tespit edilen güvenilirlik boşlukları için hedefli, deterministik regresyon testleri geçer. GPU'ya bağlı kaynak/renderer kontrolleri ayrı Vulkan doğrulaması olarak raporlanır; otomatik CTest sonucu gibi sunulmaz.
+- **2D kabul yolu:** Lua projesi `StratiumEngine.Runtime.exe` ile çalışır; uygulama callback'lerini, input'u, entity transform'larını ve orthographic quad veya sprite çizimini kullanır. `examples/lua/main.lua` mevcut 2D örneğidir. CPU/runtime akışını deterministik testler ve frame limitli Runtime smoke çalıştırmasıyla doğrula; SDL_GPU/Vulkan çizim doğrulamasını ayrı raporla.
+- **3D kabul yolu:** Ayrı bir Lua Runtime örneği 3D scene mode'u, perspective camera'yı ve belgelenmiş Runtime sınırları içindeki bir modelin instance/render akışını gösterir. Mevcut 3D renderer demoları C++ örnekleridir ve tek başına Lua Framework kabulünü kanıtlamaz. CPU asset/API davranışını deterministik testlerle doğrula; çizilen çıktıyı Vulkan mevcutsa ayrı doğrula.
+- Her yolu kendi kanıtına göre değerlendir. 3D Runtime şu anda triangle tabanlı model çizimini, base-color texture örneklemeyi ve CPU skin/morph güncellemelerini destekler; desteklenmeyen içerikler ve kalan renderer sınırları [Runtime çizim kapsamı](#1-cpu-importer-sonrasinda-runtime-gorsel-kapsami) bölümünde belgelenmiştir.
 
-### Faz 2 — Modül olgunluğu, kanıta göre
+### Lua'dan DSL'e geçiş karar kapısı
 
-- Her takip işini tekrarlanabilir hata kayıtları, başarısız/flaky testler, kapsanmayan kritik sınırlar ve kullanıcı etkisine göre önceliklendir; sabit bir yeniden tasarım sırası varsayma.
-- Graphics: renderer/GPU kaynak yaşam döngüsü ve resize/render regresyonlarını; Physics: body–Transform senkronizasyonu ve yaşam döngüsünü; Assets/FileSystem: handle geçerliliği, kök dizin sınırları, hatalı içerik ve hata sonrası temizliği ölç.
-- Input/Audio: aygıttan bağımsız olay/işlem testleri ile hata/temizleme davranışını öncele; gerçek aygıt ve GPU doğrulamalarını otomatik CPU testlerinden ayrı kaydet.
-- Scripting: seçilen Lua backend'inin lifecycle, hata ve kaynak sınırı testlerini koru; backend'e özgü Debug/Release doğrulamasını ayrı yapılandırma gereksinimleriyle raporla.
-- Önce ECS/Core regresyonlarını kapat; kanıtlar modüller arası API sözleşmesi boşluğu gösterirse mimariyi değiştirmeden veya bağımlılık eklemeden önce dar kapsamlı bir öneri belgele.
+Lua Alpha/Beta'nın birincil dili olarak kalır; bu yol haritası DSL sözdizimi, compiler veya VM çalışmasını başlatmaz. Ölçüm sonuçları 1.x öncesinde gözden geçirilir; daha erken prototip ancak zorunlu bir gereksinim tekrarlanabilir biçimde karşılanmıyor ve sınırlı bir Lua binding/Runtime iyileştirmesiyle çözülemiyorsa değerlendirilir.
 
-**Çıkış koşulu:** Önceliklendirilmiş modül boşluklarının tekrarlanabilir kabul testleri vardır, ilgili Windows CI kapıları yeşil kalır ve GPU/aygıt/backend'e özgü kalan sınırlamalar açıkça kaydedilir.
+- **Tip denetimi:** En az 20 geçerli ve 20 kasıtlı olarak geçersiz script/API örneğinden oluşan sabit bir corpus kullan. Geçersiz örneklerin çalıştırma öncesi reddedilenlerini ve geçerli örneklerin kabulünü kaydet; Lua dinamik tipli olduğundan statik tip reddi başlangıç değeri `0`'dır, runtime doğrulaması ayrı ölçülür.
+- **ECS yazım ergonomisi:** Aynı temsilî 2D ve 3D görevleri Lua'da ve prototip olursa DSL'de uygula. Kaynak satırı, engine API çağrısı, eksik capability ve yapısal ECS işlemi sayılarını kaydet; dil kaynaklı sorun demeden önce eksik engine binding'ini API boşluğu olarak değerlendir.
+- **Performans:** Windows Release'te GPU kullanmadan 10.000 entity'li update iş yükünü 1.000 kare ve üç koşu için çalıştır; Lua script süresi ile allocation'ların medyan/p95 değerlerini eşdeğer C++ ECS iş yüküyle karşılaştır. Üç koşunun tamamında p95, C++ sonucunun iki katını aşarsa Lua performansını yetersiz say; GPU süresini dahil etme.
+- **Capability kapsamı:** Dışa açılan her `stratium.*` işlemini envantere al ve yüzde 100'ünü belgelenmiş, açıkça onaylanmış capability'lere eşle. Lua'daki `io`, `os`, `debug`, package yükleme ve keyfî dosya erişimi kısıtlamaları OS güvenlik sandbox'ı değildir; gelecekte filesystem işlemi gerekirse ayrı ayrı onaylanmalı ve proje köküyle sınırlandırılmalıdır.
+- **Bakım/entegrasyon maliyeti:** Aynı temsilî API değişikliğinde dokunulan kaynak dosya/hedef sayılarını ve Windows Debug/Release temiz-artımlı build sürelerinin üç koşudaki medyanını kaydet. Core hiçbir scripting backend'ine bağımlı olmamalı; geçiş onayından önce compiler/VM hedeflerini ve yinelenen API bakımını karşılaştır.
 
-### Faz 3 — Kapsamı yeniden değerlendirme kapısı
+Karar kapısı tetiklenirse seçilen yön Runtime sınırında dil-bağımsız backend sözleşmesidir: Lua backend olarak korunur, gelecekteki DSL compiler/VM aynı açık Engine Capability API'sini kullanır ve Core backend'den bağımsız kalır. DSL hedefi statik tip, yüksek performans ve ECS merkezli yazım ile örtük OS/keyfî dosya erişiminin olmamasıdır; proje oyun kodu güvenilir kabul edilir, güvenilmeyen modlara karşı güvenlik garantisi verilmez.
 
-- Editor özellikleri, oyun export'u veya platform genişletmesini başlatmadan önce Faz 1 çıkış koşulları ve o ana kadar seçilmiş modül regresyon kapıları iki Windows preset'inde geçmeli; sonuçlar ayrıca gözden geçirilmelidir.
-- Kapı geçilmezse runtime güvenilirlik/olgunlaştırma sürer. Geçilirse Windows export, daha geniş asset pipeline'ı, renderer aydınlatması ve batching/culling yeni kanıt ve kapasiteye göre ayrı ayrı sıralanır; bu otomatik bir özellik taahhüdü değildir.
-- Linux ve macOS mevcut resmi hedef değildir; bu roadmap destek sözü vermez. Platform çalışması ancak ayrı kapsam, CI/test ve bakım maliyeti kararıyla önerilebilir.
+Detaylı DSL tasarım özeti LuaJIT-only yürütme hedefini, oyun/ECS odağını, tip sistemi adaylarını, güvenlik sınırını ve açık kararları kaydeder; dil uygulaması veya özel GC varmış gibi sunmaz. Bkz. [DSL tasarım özeti](DSL_DESIGN.md).
+
+### Alpha teslim fazları — planlama tahminleri
+
+İlk beş fazın tahmini toplamı **15–20 iş haftasıdır**. **4–6 takvim ayı** tahmini entegrasyon, yeniden çalışma ve risk payını kapsar; taahhüt edilmiş teslim tarihi değildir. Faz 6 Beta hazırlığıdır ve Alpha tahminine dahil değildir.
+
+#### Faz 1 — Core ve Runtime güvenilirliği (3–4 hafta)
+
+- ECS entity/component yaşam döngüsü, Registry iterasyonu ve `DeferredCommands`, scene serialization/hata/migration, Physics–Transform senkronizasyonu, asset handle temizliği ve Runtime yaşam döngüsündeki deterministik regresyon boşluklarını kapat.
+- API ve doğrulama beyanlarını mevcut uygulamayla karşılaştır; temiz Windows `windows-debug` ve `windows-release` configure/build/CTest kapılarını kur.
+- CPU CTest, frame limitli Runtime smoke, Vulkan/GPU ve gerçek audio-device doğrulamalarını ayrı sonuçlar olarak raporla.
+
+**Çıkış koşulu:** Temiz Windows Debug/Release CPU kapıları geçer ve belirlenen güvenilirlik boşluklarının deterministik testleri vardır; GPU ve aygıt kontrolleri ayrıca raporlanır.
+
+#### Faz 2 — Modüllerin sağlamlaştırılması (3–4 hafta)
+
+- Graphics kaynak/frame/resize yaşam döngüsünü, Audio/Input hata yollarını, Assets importer regresyonlarını ve modüller arası API sözleşmelerini tekrarlanabilir testlerle doğrula.
+- LuaJIT ve Lua 5.4'ü desteklenen ayrı build/toolchain yapılandırmalarında doğrula; bir backend'in sonucunu diğerinden çıkarma.
+- CPU testlerini Vulkan/GPU ve gerçek aygıt doğrulamalarından ayrı tut; ek refaktörü yalnızca build veya regresyon kanıtı destekliyorsa önceliklendir.
+
+**Çıkış koşulu:** Kritik modül kabul testleri geçer, her Lua backend'inin sonucu açıkça belirtilir ve GPU/aygıt sınırlamaları ayrı kaydedilir.
+
+#### Faz 3 — Uçtan uca oyun geliştirme testi (3–4 hafta)
+
+- Mevcut Lua 2D akışını küçük ve oynanabilir bir Runtime örneğine dönüştür; hâlihazırda desteklenen model/animasyon akışı için ayrı Lua 3D örneği hazırla. CPU import başarısı GPU çizim desteği anlamına gelmez.
+- Input, ses, fizik ve Runtime API'lerini entegre et; her iki örneği de temiz proje dizininde, oyun başına C++ host veya Editor olmadan çalıştırmayı doğrula.
+- Kaydetme/yükleme sınırlarını açıkla: `SceneSerializer` sahne verisini, `JsonDataSerializer` genel oyun payload'ını işler; custom ECS component kalıcılığı ayrı bir sözleşme ve karardır.
+- Deterministik CPU kontrollerini, frame limitli Runtime smoke'u, Vulkan çizim doğrulamasını ve gerçek ses aygıtı kontrolünü ayrı raporla.
+
+**Çıkış koşulu:** Tekrarlanabilir Lua 2D/3D örnek akışları, belgelenmiş save/load kapsamı ve ayrı CPU/Runtime/GPU/aygıt kanıtları.
+
+#### Faz 4 — Strateji oyunu altyapısı (4–5 hafta)
+
+- Grid/hex, spatial partitioning, pathfinding, selection/picking, sprite batching/culling ve büyük sahne benchmark'ını ayrı prototip ve ölçüm dilimleri olarak ele al.
+- Optimizasyon seçmeden önce temsilî Windows Release iş yükleri kur; entity sayısını, frame/update p50/p95'i, bellek/allocation verisini ve ilgili build/backend bilgisini kaydet.
+- Yalnızca ölçülmüş oyun ihtiyacının önceliklendirdiği prototipleri ilerlet; bu sistemlerin tümü Alpha çıkış şartı değildir.
+
+**Çıkış koşulu:** Tekrarlanabilir büyük-sahne ölçümleri ve seçilen prototiplerin açık sonuçları; kanıt olmadan mimari yeniden yazımı veya optimizasyon taahhüt edilmez.
+
+#### Faz 5 — Alpha ürün değerlendirmesi (2–3 hafta)
+
+- Kullanıcı dokümantasyonunu, API açıklığını, Runtime hata raporlamasını, örnek projeleri ve kabul testlerini gerçek davranışla karşılaştır.
+- Yeni geliştiricinin rehberi izleyerek temiz dizinde Lua projesi oluşturup çalıştırabildiğini doğrula; 2D ve 3D kabulünü ayrı değerlendir, özellik paritesi iddia etme.
+- Açık riskleri gözden geçirip Windows CPU, backend, Runtime smoke, GPU ve aygıt sonuçlarını ayrı tutan Alpha kontrol listesiyle belgeli Beta go/no-go kararı ver.
+
+**Çıkış koşulu:** Yeni geliştirici rehberden örnek proje oluşturup çalıştırabilir; Alpha kontrol listesi ve Beta go/no-go kararı belgelenmiştir.
+
+#### Faz 6 — Beta hazırlığı (sonraki aşama; Alpha tahminine dahil değil)
+
+- Yalnızca Faz 5 Beta kararı ve ayrıca açık kapsam yetkisi sonrası başlat. Editor geliştirmesini yeniden değerlendirme, Editor/Runtime entegrasyonu, asset workflow'u, UX/debug araçları ve Windows export'u ayrı kapılarla ele al.
+- Alpha boyunca Editor kaynak, özellik ve hata düzeltme çalışmaları dondurulmuş kalır. Windows export Linux/macOS desteği taahhüdü oluşturmaz.
+
+**Çıkış koşulu:** Beta kapsamı ve Editor'ın yeniden açılması açıkça onaylanmıştır; onaylanan her işin kabul ve doğrulama kapısı vardır.
 
 ## Ertelenen ürün özellikleri
 
@@ -120,7 +169,7 @@ Lua API'si LÖVE2D uyumluluk katmanı olmayı hedeflemez. Yeni API genişletmele
 
 ## Ertelenen ürün aşamaları
 
-Editor-first proje merkezi ve çalışma alanı yenilemesi tamamlandı. Windows export ve platform desteği güvenilirlik kapısından sonra ayrıca değerlendirilecektir.
+Editor proje merkezi çalışmaları mevcut Editor temelini tanımlar; Alpha Lua Runtime yolu değildir ve Editor Beta'ya kadar dondurulmuştur. Windows export yalnızca Faz 5 Beta go/no-go kararı ve ayrı kapsam yetkisinden sonra değerlendirilir. Linux/macOS desteği vaat edilmez.
 
 ### 1. Editor-first proje merkezi ve calisma alani yenilemesi — tamamlandi
 
@@ -135,7 +184,7 @@ Editor-first proje merkezi ve çalışma alanı yenilemesi tamamlandı. Windows 
 
 ### 2. Windows oyun export'u — güvenilirlik kapısı sonrası karar adayı
 
-Windows export'u yalnızca Faz 3 kapısında ayrıca onaylanırsa başlatılır; aşağıdaki maddeler onay durumunda geçerli kabul koşullarıdır.
+Windows export'u yalnızca Faz 5 Beta go/no-go kararı sonrasında ayrıca onaylanırsa başlatılır; aşağıdaki maddeler onay durumunda geçerli kabul koşullarıdır.
 
 - Editor'dan proje yapilandirmasi, baslangic sahnesi ve gerekli asset/runtime bagimliliklarini dogrulayarak tasinabilir bir Windows oyun ciktisi uret.
 - Export pipeline'ini Editor UI'dan ayristir; hata durumunda hangi proje/asset/ayar sorun cikardi raporla ve eksik ciktiyi basarili gibi birakma.
