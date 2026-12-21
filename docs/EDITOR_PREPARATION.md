@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/EDITOR_PREPARATION.md)
 
-Alpha is used through the Lua-first [Runtime/Framework](LUA_GUIDE.md), not through an Editor UI. This document records the separate Dear ImGui/SDL3/SDL_GPU Editor's architecture and existing integrations for maintenance reference. The Editor is excluded from standard Alpha configuration and frozen until Beta; `windows-editor-maintenance` is regression-only and does not authorize Editor changes. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) only for the existing frozen workflows and the [roadmap](ROADMAP.md) for product priorities.
+Alpha is used through the Lua-first [Runtime/Framework](LUA_GUIDE.md), not through an Editor UI. This document records the separate Dear ImGui/SDL3/SDL_GPU Editor's architecture for historical reference. Editor source and build targets are preserved on the `editor-dev` branch, excluded from `main`, and frozen until Beta. Windows is the official development and validation target. See the [Editor guide](EDITOR_GUIDE.md) for existing workflows and the [roadmap](ROADMAP.md) for product priorities.
 
 ## Project hub and workspace
 
@@ -47,6 +47,6 @@ Alpha is used through the Lua-first [Runtime/Framework](LUA_GUIDE.md), not throu
 
 ## Validation and limitations
 
-- Standard Alpha CTest covers runtime modules only. The `windows-editor-maintenance` preset enables the Editor CPU tests; SDL_GPU device tests are separate integration tests.
-- The Editor is not production-ready and is fully frozen until Beta; no Alpha Editor source or feature changes are in scope. It is excluded from standard Alpha builds; the maintenance preset is regression-only. The initial reliability gate is Windows Debug/Release builds and registered CTest; GPU-required Editor integration tests are separate. Windows export and platform expansion require a post-gate decision; Linux/macOS support is not promised.
+- Standard Alpha CTest covers runtime modules only. Editor CPU and SDL_GPU integration tests remain with the separate Editor branch and are not part of `main` CI.
+- The Editor is not production-ready and is frozen until Beta; no Editor source or feature changes are in scope. The initial reliability gate is Windows Debug/Release builds and registered runtime CTest. Windows export and platform expansion require a post-gate decision; Linux/macOS support is not promised.
 - Lua instruction/heap limits are resource limits, not a security sandbox; run trusted scripts only.

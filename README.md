@@ -33,7 +33,7 @@
 
 Stratium Engine is an open-source C++20 engine and Lua-first Runtime/Framework for 2D and 3D development, focused on strategy and real-time strategy games. It is MIT-licensed and in early development, with Windows as the official development and validation target.
 
-> **Status:** Alpha is used through the Lua-first Runtime/Framework: `StratiumEngine.Runtime.exe` starts a project `main.lua` without a game-specific C++ host or Editor UI. The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua APIs, but is not production-ready. The Editor is excluded from standard Alpha builds and frozen until Beta; `windows-editor-maintenance` is regression-only and does not authorize Editor code changes. Core/runtime reliability is the priority, gated by Windows Debug/Release builds and registered CTest; Windows export and platform expansion are post-gate decisions, and Linux/macOS support is not promised.
+> **Status:** Alpha is used through the Lua-first Runtime/Framework: `StratiumEngine.Runtime.exe` starts a project `main.lua` without a game-specific C++ host or Editor UI. The engine provides runnable 2D/3D rendering and physics foundations, asset workflows, and Lua APIs, but is not production-ready. Editor source and build targets are kept on the `editor-dev` branch and remain frozen until Beta; they are not part of `main`. Core/runtime reliability is the priority, gated by Windows Debug/Release builds and registered CTest; Windows export and platform expansion are post-gate decisions, and Linux/macOS support is not promised.
 
 ### 2D and 3D foundations
 
@@ -68,15 +68,15 @@ Add `--frames=120` for a bounded smoke run. Read the [Lua Runtime/Framework guid
 - [Contributing guide](docs/CONTRIBUTING.md)
 - [MIT license](LICENSE.txt)
 
-#### Editor (Beta / maintenance reference)
+#### Editor (Beta / separate branch)
 
-The Editor is not the Alpha usage path. Its existing workflows are documented for historical context and the separate maintenance preset only; see the [Editor guide](docs/EDITOR_GUIDE.md) and [Editor integration notes](docs/EDITOR_PREPARATION.md).
+The Editor is not the Alpha usage path. Its code is preserved on the `editor-dev` branch and frozen until Beta; see the [Editor guide](docs/EDITOR_GUIDE.md) and [Editor integration notes](docs/EDITOR_PREPARATION.md) for historical context.
 
 ## Türkçe
 
 Stratium Engine; strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D ve 3D geliştirme temelleri sunan açık kaynaklı bir C++20 motoru ve Lua ana girişli Runtime/Framework'tür. MIT lisanslıdır ve resmi geliştirme/doğrulama hedefi Windows olan erken geliştirme aşamasındadır.
 
-> **Durum:** Alpha, Lua ana girişli Runtime/Framework üzerinden kullanılır: `StratiumEngine.Runtime` proje `main.lua` dosyasını oyuna özel C++ host veya Editor arayüzü gerektirmeden çalıştırır. Motor çalıştırılabilir 2D/3D grafik ve fizik temelleri, asset iş akışları ve Lua API'leri sunar; ancak üretime hazır değildir. Editor standart Alpha build'lerine dahil edilmez ve Beta'ya kadar dondurulmuştur; `windows-editor-maintenance` yalnızca regresyon doğrulaması içindir ve Editor kod değişikliğine izin vermez. Öncelik Windows Debug/Release build'leri ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
+> **Durum:** Alpha, Lua ana girişli Runtime/Framework üzerinden kullanılır: `StratiumEngine.Runtime.exe` proje `main.lua` dosyasını oyuna özel C++ host veya Editor arayüzü gerektirmeden çalıştırır. Motor çalıştırılabilir 2D/3D grafik ve fizik temelleri, asset iş akışları ve Lua API'leri sunar; ancak üretime hazır değildir. Editor kaynak kodu ve build hedefleri `editor-dev` dalında tutulur ve Beta'ya kadar dondurulmuştur; `main` dalında bulunmaz. Öncelik Windows Debug/Release build'leri ve kayıtlı CTest kapılarıyla Core/runtime güvenilirliğidir. Windows export ve platform genişletmeleri kapı sonrası kararlardır; Linux/macOS desteği taahhüt edilmez.
 
 ### 2D ve 3D temelleri
 
@@ -111,6 +111,6 @@ Sınırlı smoke run için `--frames=120` ekleyin. Yaşam döngüsü ve `stratiu
 - [Katkı rehberi](docs/tr/CONTRIBUTING.md)
 - [MIT lisansı](LICENSE.txt)
 
-#### Editor (Beta / bakım referansı)
+#### Editor (Beta / ayrı dal)
 
-Editor Alpha kullanım yolu değildir. Var olan iş akışları tarihsel bağlam ve ayrı bakım preset'i için belgelenmiştir; [Editor rehberine](docs/tr/EDITOR_GUIDE.md) ve [Editor entegrasyon notlarına](docs/tr/EDITOR_PREPARATION.md) bakın.
+Editor Alpha kullanım yolu değildir. Kaynak kodu `editor-dev` dalında korunur ve Beta'ya kadar dondurulmuştur; tarihsel bağlam için [Editor rehberine](docs/tr/EDITOR_GUIDE.md) ve [Editor entegrasyon notlarına](docs/tr/EDITOR_PREPARATION.md) bakın.

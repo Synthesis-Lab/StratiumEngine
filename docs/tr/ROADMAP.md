@@ -30,13 +30,13 @@ Bu maddeler erken aşamadaki 2D/3D yapı taşlarını ifade eder; tam özellikli
 
 ### 1. Runtime güvenilirlik tabanı (mevcut öncelik)
 
-- İlk kapı, Editor'sız `windows-debug` ve `windows-release` yapılandırma, build ve CTest adımlarının `.github/workflows/windows.yml` içinde geçmesidir. Ayrı `windows-editor-maintenance` preset'i dondurulmuş Editor hedefini ve CPU testlerini doğrular.
-- Kapı, kayıtlı CPU tabanlı CTest testlerini kapsar; SDL_GPU/Vulkan gerektiren Editor entegrasyon testleri otomatik CTest kapısına dahil değildir ve Vulkan destekli makinede ayrıca doğrulanır.
+- İlk kapı, yalnızca Runtime'ı içeren `windows-debug` ve `windows-release` yapılandırma, build ve CTest adımlarının `.github/workflows/windows.yml` içinde geçmesidir. Editor kaynak kodu ve build/test hedefleri `editor-dev` dalında ayrılmıştır ve `main` CI kapsamına girmez.
+- Kapı, kayıtlı CPU tabanlı Runtime CTest testlerini kapsar; Editor CPU ve SDL_GPU/Vulkan entegrasyon testleri `editor-dev` dalında kalır ve Alpha `main` doğrulama akışının dışındadır.
 - Güvenilirlik işleri, mevcut test ve hata verisinin gösterdiği ECS/Core yaşam döngüsü, scene serialization/migration, hata davranışı ve kaynak sahipliği regresyonlarından başlar.
 
 ### 2. Editor Beta'ya ertelendi
 
-- Standart Alpha CMake yapılandırması Editor'ı ve yalnızca UI için gereken bağımlılıkları eklemez. Ayrı `windows-editor-maintenance` preset'i dondurulmuş kodu yalnızca build/regresyon testi için yapılandırır; Alpha Editor değişikliği izni vermez.
+- Standart Alpha CMake yapılandırması Editor'ı ve yalnızca UI için gereken bağımlılıkları eklemez. Kaynak kodu ve build yapılandırması `editor-dev` dalında korunur; Editor Beta'ya kadar dondurulmuştur.
 - Editor modülü Beta'ya kadar tamamen dondurulmuştur: Alpha'da özellik, bakım veya hata düzeltme değişikliği yapılmaz. Core/runtime ve Lua host'u Editor'dan bağımsızdır.
 
 ### 3. Diğer ürün kapsamı ertelendi

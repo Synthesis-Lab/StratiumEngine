@@ -13,9 +13,9 @@ Bu dizin, Stratium Engine belgelerinin Türkçe sürümlerini içerir. İngilizc
 - [Yol haritası](ROADMAP.md): tamamlanan temeller ve planlanan geliştirmeler.
 - [Katkı rehberi](CONTRIBUTING.md): proje kapsamı, standartlar ve katkı süreci.
 
-## Editor (Beta / bakım referansı)
+## Editor (Beta / ayrı dal)
 
-- [Editor rehberi](EDITOR_GUIDE.md): mevcut proje merkezi, sahne iş akışı ve paneller; Editor Beta'ya kadar dondurulmuştur ve Alpha kullanım yolu değildir.
+- [Editor rehberi](EDITOR_GUIDE.md): tarihsel proje merkezi, sahne iş akışı ve paneller; Editor kaynak kodu `editor-dev` dalında korunur, Beta'ya kadar dondurulmuştur ve `main` içinde bulunmaz.
 - [Editor entegrasyonu ve mevcut durum](EDITOR_PREPARATION.md): mimari, sahiplik ve sahne biçimi sözleşmeleri.
 
 ## Proje referansları

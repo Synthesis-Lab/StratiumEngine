@@ -1,6 +1,6 @@
 # Editor entegrasyonu ve mevcut durum (Türkçe)
 
-Alpha, Editor arayüzü yerine Lua ana girişli [Runtime/Framework](LUA_GUIDE.md) üzerinden kullanılır. Bu belge ayrı Dear ImGui/SDL3/SDL_GPU Editor'ının mimarisini ve mevcut entegrasyonlarını bakım referansı olarak kaydeder. Editor standart Alpha yapılandırmasına dahil değildir ve Beta'ya kadar dondurulmuştur; `windows-editor-maintenance` yalnızca regresyon doğrulaması içindir ve Editor değişikliğine izin vermez. Resmî geliştirme/doğrulama hedefi Windows'tur; mevcut dondurulmuş iş akışları için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
+Alpha, Editor arayüzü yerine Lua ana girişli [Runtime/Framework](LUA_GUIDE.md) üzerinden kullanılır. Bu belge ayrı Dear ImGui/SDL3/SDL_GPU Editor'ının mimarisini tarihsel referans olarak kaydeder. Editor kaynak kodu ve build hedefleri `editor-dev` dalında korunur, `main` dalında bulunmaz ve Beta'ya kadar dondurulmuştur. Resmî geliştirme/doğrulama hedefi Windows'tur; mevcut iş akışları için [Editor rehberine](EDITOR_GUIDE.md), ürün öncelikleri için [yol haritasına](ROADMAP.md) bakın.
 
 ## Proje ve çalışma alanı
 
@@ -45,6 +45,6 @@ Alpha, Editor arayüzü yerine Lua ana girişli [Runtime/Framework](LUA_GUIDE.md
 
 ## Doğrulama ve sınırlamalar
 
-- Standart Alpha CTest yalnızca runtime modüllerini kapsar. `windows-editor-maintenance` preset'i Editor CPU testlerini etkinleştirir; SDL_GPU cihaz testleri ayrı entegrasyon testleridir.
-- Editor üretime hazır değildir ve Beta'ya kadar tamamen dondurulmuştur; Alpha'da Editor kaynak kodu veya özellik değişikliği yapılmaz. Standart Alpha build'lerinden çıkarılmıştır; bakım preset'i yalnızca regresyon doğrulamasıdır. İlk güvenilirlik kapısı Windows Debug/Release build ve kayıtlı CTest sonuçlarıdır; GPU gerektiren testler ayrıdır. Windows export ve platform genişletmesi kapı sonrasında ayrıca kararlaştırılır; Linux/macOS desteği taahhüt edilmez.
+- Standart Alpha CTest yalnızca runtime modüllerini kapsar. Editor CPU ve SDL_GPU entegrasyon testleri ayrı Editor dalında kalır ve `main` CI kapsamına girmez.
+- Editor üretime hazır değildir ve Beta'ya kadar dondurulmuştur; Editor kaynak kodu veya özellik değişikliği yapılmaz. İlk güvenilirlik kapısı Windows Debug/Release build ve kayıtlı runtime CTest sonuçlarıdır. Windows export ve platform genişletmesi kapı sonrasında ayrıca kararlaştırılır; Linux/macOS desteği taahhüt edilmez.
 - Lua instruction/heap limitleri kaynak sınırlarıdır, güvenlik sandbox'ı değildir; yalnızca güvenilir script'ler çalıştırılmalıdır.

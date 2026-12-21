@@ -50,9 +50,6 @@ set(STRATIUM_PLATFORM_DEFINITION STRATIUM_PLATFORM_WINDOWS)
 
 include(FetchContent)
 
-option(STRATIUM_BUILD_EDITOR
-    "Build the Editor for maintenance and regression testing" OFF)
-
 set(STRATIUM_VULKAN_SDK_ROOT "" CACHE PATH
     "Optional Vulkan SDK root used to find glslc for shader recompilation")
 if(NOT STRATIUM_VULKAN_SDK_ROOT AND DEFINED ENV{VULKAN_SDK})
@@ -222,18 +219,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-if(STRATIUM_BUILD_EDITOR)
-    set(TOMLPLUSPLUS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(TOMLPLUSPLUS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(
-        tomlplusplus
-        GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
-        GIT_TAG v3.4.0
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_MakeAvailable(tomlplusplus)
-endif()
-
 add_subdirectory(modules/graphics)
 add_subdirectory(modules/input)
 add_subdirectory(modules/physics)
@@ -251,36 +236,6 @@ add_subdirectory(modules/core)
 add_subdirectory(modules/scripting)
 add_subdirectory(modules/runtime)
 add_subdirectory(modules/filesystem)
-
-option(STRATIUM_BUILD_EDITOR_BACKEND_DEMO
-    "Build the optional Dear ImGui SDL3/SDL_GPU backend validation app" OFF)
-if(STRATIUM_BUILD_EDITOR OR STRATIUM_BUILD_EDITOR_BACKEND_DEMO)
-    FetchContent_Declare(
-        DearImGuiDocking
-        GIT_REPOSITORY https://github.com/ocornut/imgui.git
-        GIT_TAG v1.92.5-docking
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_MakeAvailable(DearImGuiDocking)
-
-    add_library(StratiumDearImGui STATIC
-        "${dearimguidocking_SOURCE_DIR}/imgui.cpp"
-        "${dearimguidocking_SOURCE_DIR}/imgui_draw.cpp"
-        "${dearimguidocking_SOURCE_DIR}/imgui_tables.cpp"
-        "${dearimguidocking_SOURCE_DIR}/imgui_widgets.cpp"
-        "${dearimguidocking_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
-        "${dearimguidocking_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp"
-    )
-    target_include_directories(StratiumDearImGui PUBLIC
-        "${dearimguidocking_SOURCE_DIR}"
-        "${dearimguidocking_SOURCE_DIR}/backends"
-    )
-    target_link_libraries(StratiumDearImGui PUBLIC SDL3::SDL3)
-endif()
-
-if(STRATIUM_BUILD_EDITOR)
-    add_subdirectory(modules/editor)
-endif()
 
 option(STRATIUM_BUILD_EXAMPLES "Build Stratium Engine examples" ON)
 if(STRATIUM_BUILD_EXAMPLES)

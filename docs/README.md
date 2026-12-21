@@ -13,9 +13,9 @@ English is the primary documentation language. Turkish guides are collected in [
 - [Roadmap](ROADMAP.md): completed foundations and planned work.
 - [Contributing](CONTRIBUTING.md): project scope, standards, and contribution workflow.
 
-## Editor (Beta / maintenance reference)
+## Editor (Beta / separate branch)
 
-- [Editor guide](EDITOR_GUIDE.md): existing project hub, scene workflow, and panels; the Editor is frozen until Beta and is not the Alpha usage path.
+- [Editor guide](EDITOR_GUIDE.md): historical project hub, scene workflow, and panels; Editor source is preserved on `editor-dev`, frozen until Beta, and not part of `main`.
 - [Editor integration and current status](EDITOR_PREPARATION.md): architecture, ownership, and scene-format contracts.
 
 ## Project references

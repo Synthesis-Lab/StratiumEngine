@@ -2,7 +2,7 @@
 
 **Dil:** Türkçe · [English](../EDITOR_GUIDE.md)
 
-Bu rehber mevcut Editor'ı bakım ve tarihsel başvuru amacıyla açıklar. Editor Beta'ya kadar dondurulmuştur ve Alpha kullanım yolu değildir: projeyi Editor arayüzü veya oyuna özel C++ host olmadan oluşturup çalıştırmak için Lua ana girişli [Runtime/Framework'ü](LUA_GUIDE.md) kullanın. Editor bakım preset'i yalnızca regresyon doğrulaması içindir.
+Bu rehber Editor'ı tarihsel başvuru amacıyla açıklar. Kaynak kodu ve build hedefleri `editor-dev` dalında korunur, `main` içinde bulunmaz ve Beta'ya kadar dondurulmuştur. Editor Alpha kullanım yolu değildir: projeyi Editor arayüzü veya oyuna özel C++ host olmadan oluşturup çalıştırmak için Lua ana girişli [Runtime/Framework'ü](LUA_GUIDE.md) kullanın.
 
 ## Proje oluşturma
 

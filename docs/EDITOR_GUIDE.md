@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/EDITOR_GUIDE.md)
 
-This guide documents the existing Editor for maintenance and historical reference. The Editor is frozen until Beta and is not the Alpha workflow: use the Lua-first [Runtime/Framework](LUA_GUIDE.md) to create and run a project without an Editor UI or game-specific C++ host. The Editor maintenance preset is regression-only.
+This guide documents the Editor for historical reference. Its source and build targets are preserved on the `editor-dev` branch and are not part of `main`; the Editor remains frozen until Beta. It is not the Alpha workflow: use the Lua-first [Runtime/Framework](LUA_GUIDE.md) to create and run a project without an Editor UI or game-specific C++ host.
 
 ## Start a project
 

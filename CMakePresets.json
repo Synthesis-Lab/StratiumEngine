@@ -20,8 +20,7 @@
             "displayName": "Windows Debug",
             "inherits": "windows-base",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "STRATIUM_BUILD_EDITOR": "OFF"
+                "CMAKE_BUILD_TYPE": "Debug"
             }
         },
         {
@@ -29,18 +28,7 @@
             "displayName": "Windows Release",
             "inherits": "windows-base",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "STRATIUM_BUILD_EDITOR": "OFF"
-            }
-        },
-        {
-            "name": "windows-editor-maintenance",
-            "displayName": "Windows Editor Maintenance",
-            "inherits": "windows-base",
-            "binaryDir": "${sourceDir}/out/build/windows-editor-maintenance",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "STRATIUM_BUILD_EDITOR": "ON"
+                "CMAKE_BUILD_TYPE": "Release"
             }
         }
     ],
@@ -52,10 +40,6 @@
         {
             "name": "windows-release",
             "configurePreset": "windows-release"
-        },
-        {
-            "name": "windows-editor-maintenance",
-            "configurePreset": "windows-editor-maintenance"
         }
     ]
 }

@@ -32,13 +32,13 @@ These are early 2D/3D building blocks, not a complete game/editor workflow or a 
 
 ### 1. Runtime reliability baseline (current priority)
 
-- The initial gate is passing the Editor-free `windows-debug` and `windows-release` configure, build, and CTest steps in `.github/workflows/windows.yml`. The separate `windows-editor-maintenance` preset validates the frozen Editor target and its CPU tests.
-- This gate covers registered CPU-based CTest tests; Editor integration tests requiring SDL_GPU/Vulkan are not part of automated CTest and must be validated separately on a Vulkan-capable machine.
+- The initial gate is passing the Runtime-only `windows-debug` and `windows-release` configure, build, and CTest steps in `.github/workflows/windows.yml`. The Editor source and its build/tests are isolated on `editor-dev` and are not part of `main` CI.
+- This gate covers registered CPU-based Runtime CTest tests; Editor CPU and SDL_GPU/Vulkan integration tests remain on `editor-dev` and are outside the Alpha `main` validation pipeline.
 - Reliability work starts with ECS/Core lifecycle, scene serialization/migration, error behavior, and resource-ownership regressions identified by existing tests and bug data.
 
 ### 2. Editor deferred to Beta
 
-- The standard Alpha CMake configuration excludes the Editor and its UI-only dependencies. The separate `windows-editor-maintenance` preset exists only to build and regression-test the frozen code; it does not authorize Alpha Editor changes.
+- The standard Alpha CMake configuration excludes the Editor and its UI-only dependencies. Its source and build configuration are preserved on `editor-dev`; the Editor remains frozen until Beta.
 - The Editor module is fully frozen until Beta: no feature, maintenance, or bug-fix edits are in scope during Alpha. Core/runtime work and the Lua host remain independent of Editor.
 
 ### 3. Other product scope deferred
