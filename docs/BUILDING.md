@@ -15,6 +15,10 @@ This guide covers the tools and commands needed to configure, build, and test St
 
 SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
 
+## GitHub Actions toolchain
+
+The `windows-debug` and `windows-release` GitHub Actions jobs initialize the MSVC Developer environment and configure Ninja with `CMAKE_C_COMPILER=cl`, `CMAKE_CXX_COMPILER=cl`, and `STRATIUM_LUA_BACKEND=LUA54`. The CI gates therefore use MSVC and Lua 5.4; this does not change the locally selectable Lua backends described below.
+
 The SDL_GPU renderer uses the Vulkan backend. The Vulkan SDK is not required to configure or build; if installed, `glslc` can recompile GLSL shaders. Without it, the precompiled SPIR-V shaders in the repository are used. A Vulkan-capable graphics driver is required at runtime.
 
 ## With CLion
@@ -95,7 +99,7 @@ Alternatively, run CTest directly:
     --test-dir out\build\windows-debug --output-on-failure
 ```
 
-MinGW test targets copy required runtime DLLs next to their executables, so the compiler's DLL directory does not need to be added to the system `PATH`.
+Local MinGW/LuaJIT test targets copy their required runtime DLLs next to their executables, so the compiler's DLL directory does not need to be added to the system `PATH`. This deployment note does not apply to the MSVC/Lua 5.4 GitHub Actions jobs.
 
 Audio tests verify WAV/OGG decoding and playback in no-device mode, volume/stop behavior, and malformed OGG errors. Actual audio output on a device requires a separate manual check.
 

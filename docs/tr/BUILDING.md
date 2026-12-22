@@ -13,6 +13,10 @@ Bu belge, Stratium Engine'i Windows üzerinde yapılandırmak, derlemek ve test 
 
 SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2 ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
 
+## GitHub Actions derleme araç zinciri
+
+`windows-debug` ve `windows-release` GitHub Actions işleri MSVC Developer ortamını başlatır ve Ninja'yı `CMAKE_C_COMPILER=cl`, `CMAKE_CXX_COMPILER=cl` ve `STRATIUM_LUA_BACKEND=LUA54` ile yapılandırır. CI kapıları MSVC ve Lua 5.4 kullanır; bu tercih aşağıda açıklanan yerel Lua backend'i seçeneklerini değiştirmez.
+
 SDL_GPU renderer Vulkan backend'ini kullanır. Vulkan SDK yapılandırma ve derleme için zorunlu değildir; kuruluysa GLSL shader'larını `glslc` ile yeniden derleyebilir. SDK olmadan depodaki önceden derlenmiş SPIR-V shader'ları kullanılır. Çalışma zamanında Vulkan destekleyen grafik sürücüsü gerekir.
 
 ## CLion ile
@@ -103,7 +107,7 @@ Varsayılan Windows ses aygıtında kısa bir test tonu çalmak için:
 
 Runtime Release kontrolleri için `windows-release` kullanın. Editor CPU ve Vulkan entegrasyon hedefleri ayrı `editor-dev` dalına aittir ve `main` tarafından yapılandırılmaz.
 
-MinGW test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez.
+Yerel MinGW/LuaJIT test hedefleri gerekli runtime DLL'lerini kendi çıktı dizinlerine kopyalar; test çalıştırmak için derleyici DLL dizinini sistem `PATH`'ine eklemek gerekmez. Bu dağıtım notu MSVC/Lua 5.4 kullanan GitHub Actions işleri için geçerli değildir.
 
 ## Bağımlılıkların sürümleri
 
