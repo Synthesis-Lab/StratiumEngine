@@ -4,11 +4,11 @@
 
 The Alpha usage path is the Lua-first Runtime/Framework: `StratiumEngine.Runtime` runs a project's `main.lua` and exposes the allowlisted `stratium.*` API. Lua is intended for trusted game logic; it is not a security sandbox. Entity-attached scripts are a separate workflow and are not required by Runtime projects.
 
-The Framework targets separate 2D and 3D Runtime use cases, without promising equal feature parity. The current [`examples/lua` sample](../examples/lua) demonstrates 2D input, entity transforms, and quad rendering; the existing 3D renderer demos are C++ and are not Lua Framework examples. A Lua 3D project can select 3D scene mode, configure a Camera, and instantiate a supported glTF model through the documented API; see [asset formats](ASSET_FORMATS.md) for current Runtime limits and the [roadmap](ROADMAP.md) for separate maturity gates.
+The Framework targets separate 2D and 3D Runtime use cases, without promising equal feature parity. The [`../examples/lua-2d` sample](../examples/lua-2d) demonstrates 2D input, entity transforms, and quad rendering. The separate [`examples/lua-3d` sample](../examples/lua-3d) selects 3D scene mode, configures a perspective camera, loads its embedded glTF cube through `stratium.assets`, and creates the model instance through `stratium.graphics`; its CPU import/camera path is tested separately from Vulkan rendering. See [asset formats](ASSET_FORMATS.md) for current Runtime limits and the [roadmap](ROADMAP.md) for separate maturity gates.
 
 ## Run a Framework project
 
-A project is a directory containing `main.lua` and, optionally, an `assets/` directory. The included sample is in [`examples/lua`](../examples/lua). The Runtime uses the project directory as its root and confines asset access to its `assets/` child. See [Building and testing](BUILDING.md) for Windows setup and the command to build and launch the sample.
+A project is a directory containing `main.lua` and, optionally, an `assets/` directory. The included sample is in [`../examples/lua-2d`](../examples/lua-2d). The Runtime uses the project directory as its root and confines asset access to its `assets/` child. See [Building and testing](BUILDING.md) for Windows setup and the command to build and launch the sample.
 
 ## Lua-first application lifecycle
 

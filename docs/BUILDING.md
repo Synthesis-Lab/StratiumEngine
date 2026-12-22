@@ -40,11 +40,12 @@ For Release, replace `windows-debug` with `windows-release`.
 
 ## Lua Runtime/Framework sample
 
-The Runtime executable is the Alpha Framework entry point. It starts a project containing `main.lua`; no game-specific C++ host or Editor UI is required. The sample project draws a 2D quad and exits when Space is pressed. A Vulkan-capable graphics driver is required to run it:
+The Runtime executable is the Alpha Framework entry point. It starts a project containing `main.lua`; no game-specific C++ host or Editor UI is required. The 2D sample draws a quad, while the separate 3D sample selects a perspective camera and creates a model instance from its embedded glTF cube. A Vulkan-capable graphics driver is required to run either sample:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
 & .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua-3d --frames=120
 ```
 
 ## Vulkan demos

@@ -38,11 +38,12 @@ Release için `windows-debug` yerine `windows-release` kullanın.
 
 ## Lua Runtime/Framework örneği
 
-Runtime çalıştırıcısı Alpha Framework giriş noktasıdır. `main.lua` içeren projeyi, oyuna özel C++ host veya Editor arayüzü gerektirmeden başlatır. Örnek proje 2D quad çizer ve Space'e basılınca kapanır. Çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
+Runtime çalıştırıcısı Alpha Framework giriş noktasıdır. `main.lua` içeren projeyi, oyuna özel C++ host veya Editor arayüzü gerektirmeden başlatır. 2D örneği quad çizer; ayrı 3D örneği perspektif kamera seçip gömülü glTF küpünden model instance'ı oluşturur. İki örneği çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
 
 ```powershell
 & $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
 & .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua-3d --frames=120
 ```
 
 ## Vulkan demos

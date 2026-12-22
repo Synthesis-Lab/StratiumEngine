@@ -4,11 +4,11 @@
 
 Alpha kullanım yolu Lua ana girişli Runtime/Framework'tür: `StratiumEngine.Runtime`, proje `main.lua` dosyasını çalıştırır ve allowlist içindeki `stratium.*` API'sini sunar. Lua güvenilir oyun mantığı için tasarlanmıştır; güvenlik sandbox'ı değildir. Entity'ye eklenen script'ler ayrı bir iş akışıdır ve Runtime projeleri için gerekli değildir.
 
-Framework, eşit özellik paritesi vaat etmeden 2D ve 3D için ayrı Runtime kullanım senaryolarını hedefler. Mevcut [`examples/lua` örneği](../../examples/lua) 2D input, entity transform ve quad çizimini gösterir; mevcut 3D renderer demoları C++'tır ve Lua Framework örneği değildir. Lua 3D projesi belgelenmiş API üzerinden 3D scene mode'u seçebilir, Camera yapılandırabilir ve desteklenen bir glTF modelini instance edebilir; mevcut Runtime sınırları için [asset biçimleri](ASSET_FORMATS.md), ayrı olgunluk kapıları için [yol haritası](ROADMAP.md) belgesine bakın.
+Framework, eşit özellik paritesi vaat etmeden 2D ve 3D için ayrı Runtime kullanım senaryolarını hedefler. [`../../examples/lua-2d` örneği](../../examples/lua-2d) 2D input, entity transform ve quad çizimini gösterir. Ayrı [`examples/lua-3d` örneği](../../examples/lua-3d) 3D scene mode'u ve perspektif kamerayı seçer, gömülü glTF küpünü `stratium.assets` ile yükler ve `stratium.graphics` üzerinden model instance'ı oluşturur; CPU import/kamera yolu Vulkan çiziminden ayrı test edilir. Güncel Runtime sınırları için [asset biçimleri](ASSET_FORMATS.md), ayrı olgunluk kapıları için [yol haritası](ROADMAP.md) belgesine bakın.
 
 ## Framework projesini çalıştırma
 
-Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barındıran bir klasördür. Örnek [`examples/lua`](../../examples/lua) altındadır. Runtime proje klasörünü kök olarak kullanır ve asset erişimini onun `assets/` alt diziniyle sınırlar. Windows kurulumu ve örneği derleyip çalıştırma komutu için [Derleme ve test](BUILDING.md) belgesine bakın.
+Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barındıran bir klasördür. Örnek [`../../examples/lua-2d`](../../examples/lua-2d) altındadır. Runtime proje klasörünü kök olarak kullanır ve asset erişimini onun `assets/` alt diziniyle sınırlar. Windows kurulumu ve örneği derleyip çalıştırma komutu için [Derleme ve test](BUILDING.md) belgesine bakın.
 
 ## Lua ana girişli uygulama yaşam döngüsü
 

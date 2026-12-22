@@ -47,7 +47,7 @@ Windows export ve platform genişletmesi runtime güvenilirlik çalışmaları t
 
 Alpha, hem 2D hem 3D oyun projelerinin Editor olmadan Lua `main.lua` Runtime üzerinden başlatılmasını hedefler. Bunlar ayrı olgunluk ve kabul kapılarına sahip kullanım senaryolarıdır; ortak Framework hedefi modüller arasında eşit özellik paritesi vaat etmez.
 
-- **2D kabul yolu:** Lua projesi `StratiumEngine.Runtime.exe` ile çalışır; uygulama callback'lerini, input'u, entity transform'larını ve orthographic quad veya sprite çizimini kullanır. `examples/lua/main.lua` mevcut 2D örneğidir. CPU/runtime akışını deterministik testler ve frame limitli Runtime smoke çalıştırmasıyla doğrula; SDL_GPU/Vulkan çizim doğrulamasını ayrı raporla.
+- **2D kabul yolu:** Lua projesi `StratiumEngine.Runtime.exe` ile çalışır; uygulama callback'lerini, input'u, entity transform'larını ve orthographic quad veya sprite çizimini kullanır. `../../examples/lua-2d` mevcut 2D örneğidir. CPU/runtime akışını deterministik testler ve frame limitli Runtime smoke çalıştırmasıyla doğrula; SDL_GPU/Vulkan çizim doğrulamasını ayrı raporla.
 - **3D kabul yolu:** Ayrı bir Lua Runtime örneği 3D scene mode'u, perspective camera'yı ve belgelenmiş Runtime sınırları içindeki bir modelin instance/render akışını gösterir. Mevcut 3D renderer demoları C++ örnekleridir ve tek başına Lua Framework kabulünü kanıtlamaz. CPU asset/API davranışını deterministik testlerle doğrula; çizilen çıktıyı Vulkan mevcutsa ayrı doğrula.
 - Her yolu kendi kanıtına göre değerlendir. 3D Runtime şu anda triangle tabanlı model çizimini, base-color texture örneklemeyi ve CPU skin/morph güncellemelerini destekler; desteklenmeyen içerikler ve kalan renderer sınırları [Runtime çizim kapsamı](#1-cpu-importer-sonrasinda-runtime-gorsel-kapsami) bölümünde belgelenmiştir.
 
@@ -87,12 +87,14 @@ Detaylı DSL tasarım özeti LuaJIT-only yürütme hedefini, oyun/ECS odağını
 
 #### Faz 3 — Uçtan uca oyun geliştirme testi (3–4 hafta)
 
-- Mevcut Lua 2D akışını küçük ve oynanabilir bir Runtime örneğine dönüştür; hâlihazırda desteklenen model/animasyon akışı için ayrı Lua 3D örneği hazırla. CPU import başarısı GPU çizim desteği anlamına gelmez.
+- `../../examples/lua-2d` dosyasını 2D kabul yolu olarak koru: frame limitli Runtime çalışması lifecycle, input, entity transform ve orthographic quad/sprite çizimini kapsasın; CPU davranışını deterministik doğrula ve Vulkan çizimini ayrı raporla.
+- 3D scene seçen, perspektif kamera kuran, paketlenmiş glTF modelini yükleyen ve oyun başına C++ host veya Editor olmadan Runtime model instance'ı oluşturan ayrı `examples/lua-3d/main.lua` akışı sağla.
+- ScriptEngine ve AssetManager üzerinden gerçek 3D örneğini yükleyerek scene mode, kamera ayarı ve model importunu denetleyen deterministik CPU kapsamı ekle; frame limitli Vulkan çalışması görünür çizimi ayrıca doğrulasın.
 - Input, ses, fizik ve Runtime API'lerini entegre et; her iki örneği de temiz proje dizininde, oyun başına C++ host veya Editor olmadan çalıştırmayı doğrula.
 - Kaydetme/yükleme sınırlarını açıkla: `SceneSerializer` sahne verisini, `JsonDataSerializer` genel oyun payload'ını işler; custom ECS component kalıcılığı ayrı bir sözleşme ve karardır.
 - Deterministik CPU kontrollerini, frame limitli Runtime smoke'u, Vulkan çizim doğrulamasını ve gerçek ses aygıtı kontrolünü ayrı raporla.
 
-**Çıkış koşulu:** Tekrarlanabilir Lua 2D/3D örnek akışları, belgelenmiş save/load kapsamı ve ayrı CPU/Runtime/GPU/aygıt kanıtları.
+**Çıkış koşulu:** Tekrarlanabilir Lua 2D/3D örnek akışları, her akış için deterministik CPU kabulü, ayrı Runtime/Vulkan/aygıt kanıtları ve belgelenmiş save/load kapsamı. İki hat birbirinden bağımsız değerlendirilir ve özellik paritesi vaadi değildir.
 
 #### Faz 4 — Strateji oyunu altyapısı (4–5 hafta)
 

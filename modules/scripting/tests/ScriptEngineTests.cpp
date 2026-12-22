@@ -1312,6 +1312,60 @@ namespace {
         scripting.Shutdown();
     }
 
+    void TestLuaRuntime3DSampleCpuAssetAndCameraPath()
+    {
+        const std::filesystem::path sample_directory{
+            STRATIUM_LUA_3D_SAMPLE_DIR};
+        Stratium::Assets::AssetManager assets;
+        Check(assets.Initialize({sample_directory / "assets"}),
+            "Lua 3D sample AssetManager should initialize");
+
+        Stratium::World world;
+        Stratium::Scripting::ScriptServices services;
+        services.assets = &assets;
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world, services),
+            "ScriptEngine should initialize for the Lua 3D sample");
+        Check(scripting.LoadApplicationFile(sample_directory / "main.lua"),
+            ("Lua 3D sample main.lua should load: " +
+                scripting.GetLastError()).c_str());
+        Check(scripting.StartApplication(),
+            ("Lua 3D sample init should load its CPU model and camera: " +
+                scripting.GetLastError()).c_str());
+        Check(world.get_scene_type() ==
+                  Stratium::World::scene_type::three_dimensional,
+            "Lua 3D sample should select 3D scene mode");
+        Check(scripting.Execute(
+                  "assert(sample_model.primitive_count == 1) "
+                  "assert(sample_model.source == 'assets/models/cube.gltf')",
+                  "lua-3d-sample-asset-check"),
+            ("Lua 3D sample should import its glTF model through Assets: " +
+                scripting.GetLastError()).c_str());
+
+        bool camera_configured = false;
+        for (const auto entity : world.GetRegistry().GetAliveEntities()) {
+            if (world.GetEntityName(entity) != "3D Sample Camera") {
+                continue;
+            }
+            const auto* camera = world.GetRegistry().TryGet<
+                Stratium::Graphics::camera_component>(entity);
+            const auto* transform = world.TryGetTransform(entity);
+            camera_configured = camera != nullptr && transform != nullptr &&
+                camera->primary &&
+                std::abs(camera->vertical_fov_radians - 0.7853981634f) <
+                    0.0001f &&
+                std::abs(transform->GetLocalPosition().z - 4.0f) < 0.0001f;
+            break;
+        }
+        Check(camera_configured,
+            "Lua 3D sample should configure a primary perspective camera");
+
+        Check(scripting.StopApplication(),
+            "Lua 3D sample should complete its shutdown callback");
+        scripting.Shutdown();
+        assets.Shutdown();
+    }
+
     void TestLuaApplicationLifecycleAndErrors()
     {
         const auto temporary_directory =
@@ -1439,6 +1493,7 @@ int main()
     TestRuntimeComponentChangesAndDeterministicOrder();
     TestSubsystemBindingsAndPhysicsEvents();
     TestLuaSceneModeSelectionContract();
+    TestLuaRuntime3DSampleCpuAssetAndCameraPath();
     TestLuaApplicationLifecycleAndErrors();
     std::cout << "Scripting tests passed.\n";
     return EXIT_SUCCESS;

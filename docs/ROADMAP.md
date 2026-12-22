@@ -49,7 +49,7 @@ Windows export and platform expansion do not resume until runtime reliability wo
 
 Alpha targets Editor-free game projects launched through the Lua `main.lua` Runtime for both 2D and 3D. These are separate use cases with separate maturity and acceptance tracks; the shared Framework goal does not promise equal feature parity across modules.
 
-- **2D acceptance track:** A Lua project runs through `StratiumEngine.Runtime.exe` and exercises application callbacks, input, entity transforms, and orthographic quad or sprite rendering. `examples/lua/main.lua` is the current 2D example. Validate the CPU/runtime path with deterministic tests and a frame-limited Runtime smoke run; report SDL_GPU/Vulkan rendering checks separately.
+- **2D acceptance track:** A Lua project runs through `StratiumEngine.Runtime.exe` and exercises application callbacks, input, entity transforms, and orthographic quad or sprite rendering. `../examples/lua-2d` is the current 2D example. Validate the CPU/runtime path with deterministic tests and a frame-limited Runtime smoke run; report SDL_GPU/Vulkan rendering checks separately.
 - **3D acceptance track:** A distinct Lua Runtime sample demonstrates 3D scene mode, a perspective camera, and instancing/rendering a model within the documented Runtime limits. The existing 3D renderer demos are C++ examples and do not by themselves establish Lua Framework acceptance. Validate CPU asset/API behavior with deterministic tests and verify rendered output separately when Vulkan is available.
 - Assess each track on its own evidence. The 3D Runtime currently supports triangle-based model rendering, base-color texture sampling, and CPU skin/morph updates; unsupported content and the remaining renderer limits are documented under [Runtime rendering coverage](#1-runtime-rendering-coverage-beyond-the-cpu-importer).
 
@@ -89,12 +89,14 @@ The first five phases are estimated at **15–20 work weeks** in total. The **4�
 
 #### Phase 3 — End-to-end game-development test (3–4 weeks)
 
-- Turn the existing Lua 2D flow into a small playable Runtime sample and provide a separate Lua 3D sample for the currently supported model/animation path; a CPU import result alone does not establish GPU render support.
+- Keep `../examples/lua-2d` as the 2D acceptance path: a frame-limited Runtime run exercises lifecycle, input, entity transforms, and orthographic quad/sprite rendering; validate CPU behavior deterministically and report Vulkan rendering separately.
+- Provide a separate `examples/lua-3d/main.lua` path that selects a 3D scene, configures a perspective camera, loads a bundled glTF model, and creates a Runtime model instance without a per-game C++ host or Editor.
+- Add deterministic CPU coverage that loads the 3D sample through ScriptEngine and AssetManager and checks scene mode, camera configuration, and model import; a frame-limited Vulkan run must separately verify visible rendering.
 - Integrate input, audio, physics, and Runtime APIs, then verify both samples from a clean project directory without a per-game C++ host or Editor.
 - State save/load boundaries explicitly: `SceneSerializer` stores scene data, `JsonDataSerializer` handles general game payloads, and custom ECS component persistence is a separate contract and decision.
 - Report deterministic CPU checks, frame-limited Runtime smoke, Vulkan rendering, and real audio-device checks separately.
 
-**Exit criteria:** Reproducible 2D and 3D Lua sample workflows, documented save/load scope, and separate CPU/Runtime/GPU/device evidence.
+**Exit criteria:** Reproducible 2D and 3D Lua sample workflows, deterministic CPU acceptance for each path, separate Runtime/Vulkan/device evidence, and documented save/load scope. The tracks are assessed independently and do not imply feature parity.
 
 #### Phase 4 — Strategy-game infrastructure (4–5 weeks)
 

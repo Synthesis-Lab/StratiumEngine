@@ -47,16 +47,17 @@ Stratium Engine is an open-source C++20 engine and Lua-first Runtime/Framework f
 
 JPEG/JPG and KTX2 support is limited. The Assets CPU importer handles glTF 2.0 core scene, material, animation, skinning, and morph data; the Lua Runtime uploads triangle meshes and currently samples base-color textures, with other PBR texture slots retained as CPU data. The Editor remains frozen on its existing static workflow until Beta. See the [asset format matrix](docs/ASSET_FORMATS.md), [Lua guide](docs/LUA_GUIDE.md), and [roadmap](docs/ROADMAP.md) for current capabilities and limitations.
 
-Alpha targets separate Lua Runtime use cases for 2D and 3D; this does not promise equal feature parity. The current [`examples/lua` sample](examples/lua) demonstrates a 2D input/entity/quad flow, while the 3D renderer demos are C++ and are not Lua Framework examples. Lua is dynamically typed and is not a security sandbox, so run trusted project code only. A future DSL is only a roadmap direction: it aims for static typing, performance, and ECS-centered scripting through explicitly exposed engine capabilities, without ambient OS or arbitrary filesystem access; any filesystem capability must be individually approved and project-root bounded. This is not a security guarantee for untrusted mods.
+Alpha validates separate Lua Runtime use cases for 2D and 3D; this does not promise equal feature parity. [`examples/lua-2d`](examples/lua-2d) demonstrates a 2D input/entity/quad flow, while [`examples/lua-3d`](examples/lua-3d) selects a perspective camera and instantiates an embedded glTF cube through Lua. The existing renderer demos are C++ and do not replace the Lua 3D sample. Lua is dynamically typed and is not a security sandbox, so run trusted project code only. A future DSL is only a roadmap direction: it aims for static typing, performance, and ECS-centered scripting through explicitly exposed engine capabilities, without ambient OS or arbitrary filesystem access; any filesystem capability must be individually approved and project-root bounded. This is not a security guarantee for untrusted mods.
 
 ### Alpha Runtime/Framework quick start
 
-An Alpha game project is a directory with a `main.lua` entry point and an optional `assets/` directory. The host calls `init`, `update(dt)`, `draw`, and `quit`; no per-game C++ host or Editor project is required. Build and run the included sample on Windows:
+An Alpha game project is a directory with a `main.lua` entry point and an optional `assets/` directory. The host calls `init`, `update(dt)`, `draw`, and `quit`; no per-game C++ host or Editor project is required. Build and run the 2D and 3D samples on Windows:
 
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua-3d --frames=120
 ```
 
 Add `--frames=120` for a bounded smoke run. Read the [Lua Runtime/Framework guide](docs/LUA_GUIDE.md) for the lifecycle and `stratium.*` API, or the [Building and testing guide](docs/BUILDING.md) for setup and validation details.
@@ -92,16 +93,17 @@ Stratium Engine; strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D
 
 JPEG/JPG ve KTX2 desteği sınırlıdır. Assets CPU importer glTF 2.0 core scene, material, animation, skinning ve morph verisini işler; Lua Runtime triangle mesh yükler ve şu an base-color texture kullanır, diğer PBR texture slotları CPU verisinde korunur. Editor Beta'ya kadar mevcut statik iş akışında dondurulmuştur. Güncel yetenek ve sınırlar için [asset biçimleri](docs/tr/ASSET_FORMATS.md), [Lua rehberi](docs/tr/LUA_GUIDE.md) ve [yol haritasına](docs/tr/ROADMAP.md) bakın.
 
-Alpha hedefi 2D ve 3D için ayrı Lua Runtime kullanım senaryolarıdır; bu, eşit özellik paritesi vaadi değildir. Mevcut [`examples/lua` örneği](examples/lua) 2D input/entity/quad akışını gösterir; 3D renderer demoları C++'tır ve Lua Framework örneği değildir. Lua dinamik tipli bir dildir ve güvenlik sandbox'ı değildir; yalnızca güvenilir proje kodu çalıştırın. Gelecekteki DSL yalnızca yol haritasındaki bir hedeftir: açıkça sunulan motor capability'leri üzerinden statik tip, performans ve ECS merkezli scripting amaçlar; örtük OS veya keyfî dosya erişimi sağlamaz. Filesystem capability'si gerekirse ayrı ayrı onaylanmalı ve proje köküyle sınırlandırılmalıdır. Bu hedef güvenilmeyen modlar için güvenlik garantisi vermez.
+Alpha, 2D ve 3D için ayrı Lua Runtime kullanım senaryolarını doğrular; bu, eşit özellik paritesi vaadi değildir. [`examples/lua-2d`](examples/lua-2d) 2D input/entity/quad akışını, [`examples/lua-3d`](examples/lua-3d) ise perspektif kamera ve Lua üzerinden gömülü glTF küp instance etmeyi gösterir. Mevcut renderer demoları C++'tır ve Lua 3D örneğinin yerini tutmaz. Lua dinamik tipli bir dildir ve güvenlik sandbox'ı değildir; yalnızca güvenilir proje kodu çalıştırın. Gelecekteki DSL yalnızca yol haritasındaki bir hedeftir: açıkça sunulan motor capability'leri üzerinden statik tip, performans ve ECS merkezli scripting amaçlar; örtük OS veya keyfî dosya erişimi sağlamaz. Filesystem capability'si gerekirse ayrı ayrı onaylanmalı ve proje köküyle sınırlandırılmalıdır. Bu hedef güvenilmeyen modlar için güvenlik garantisi vermez.
 
 ### Alpha Runtime/Framework hızlı başlangıç
 
-Alpha oyun projesi `main.lua` giriş dosyası ve isteğe bağlı `assets/` klasörü içeren bir dizindir. Host `init`, `update(dt)`, `draw` ve `quit` callback'lerini çağırır; oyun başına C++ host veya Editor projesi gerekmez. Windows'ta örneği derleyip çalıştırın:
+Alpha oyun projesi `main.lua` giriş dosyası ve isteğe bağlı `assets/` klasörü içeren bir dizindir. Host `init`, `update(dt)`, `draw` ve `quit` callback'lerini çağırır; oyun başına C++ host veya Editor projesi gerekmez. Windows'ta 2D ve 3D örneklerini derleyip çalıştırın:
 
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua-3d --frames=120
 ```
 
 Sınırlı smoke run için `--frames=120` ekleyin. Yaşam döngüsü ve `stratium.*` API'si için [Lua Runtime/Framework rehberine](docs/tr/LUA_GUIDE.md), kurulum ve doğrulama için [derleme ve test rehberine](docs/tr/BUILDING.md) bakın.

@@ -169,6 +169,9 @@ if(BUILD_TESTING)
     add_executable(StratiumEngine.Scripting.Tests
         tests/ScriptEngineTests.cpp)
     target_link_libraries(StratiumEngine.Scripting.Tests PRIVATE Stratium::Scripting)
+    target_compile_definitions(StratiumEngine.Scripting.Tests PRIVATE
+        STRATIUM_LUA_3D_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/examples/lua-3d"
+    )
     stratium_copy_mingw_runtime(StratiumEngine.Scripting.Tests)
     if(STRATIUM_LUA_RUNTIME_DLL)
         add_custom_command(TARGET StratiumEngine.Scripting.Tests POST_BUILD
