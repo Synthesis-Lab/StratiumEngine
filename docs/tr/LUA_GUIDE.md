@@ -12,11 +12,7 @@ Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barınd
 
 ## Deneysel DSL projeleri
 
-Ayrı `.dsl` akışı deneyseldir ve izole Windows MinGW/LuaJIT 2.1 derlemesini gerektirir; standart MSVC/Lua 5.4 Framework Runtime PUC Lua'ya geçmek yerine DSL projelerini reddeder. Runtime'ı proje dizinine yönlendirip DSL giriş dosyasını açıkça seçin:
-
-```powershell
-& .\out\build\windows-luajit-dsl\modules\runtime\StratiumEngine.Runtime.exe <proje-kökü> --script=main.dsl --frames=120
-```
+Ayrı `.dsl` akışı Clang araç zinciri ailesini kullanır: Windows'ta Clang-cl, macOS/iOS'te Apple Clang, Linux'ta Clang ve Android'de Android NDK Clang. Mevcut DSL compiler, Motor CMake derleyicisini devralırken LuaJIT entegrasyonu hâlâ MinGW'ye özel bir build yoluna sahiptir; bu nedenle benimsenen Clang tabanlı DSL/LuaJIT akışı henüz uygulanmamış veya desteklenmiyor. Eski MinGW preset'i ve CI işi kaldırılmıştır. Standart Clang-cl/Lua 5.4 Framework Runtime PUC Lua'ya geçmek yerine DSL projelerini reddeder. Güncel araç zinciri durumu için [Derleme ve test](BUILDING.md) belgesine bakın.
 
 Runtime, Engine başlatılmadan önce `.dsl` kaynağını derler ve üretilen Lua 5.1'i LuaJIT JIT'i veya interpreter'ı üzerinden çalıştırır. Bağımsız `stratium-dsl check` ve `stratium-dsl compile` komutları da kullanılabilir; derleme `.dslmap` kaynak haritası üretir. Mevcut capability'ler lifecycle, math, temel entity işlemleri, klavye sorguları ve Transform ile sınırlıdır; henüz ECS koleksiyon/query API'si yoktur, bu nedenle planlanan 10.000 entity performans taban çizgisi ertelenmiştir. Ayrıntılar için [DSL tasarımına](DSL_DESIGN.md) ve [izole build talimatlarına](BUILDING.md#izole-luajit-dsl-doğrulaması) bakın.
 

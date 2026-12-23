@@ -9,8 +9,8 @@ Bir proje `main.lua` giriş dosyası ve isteğe bağlı `assets/` dizininden olu
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
 `StratiumEngine.Runtime.App`, `examples/lua-2d` dizinini; `StratiumEngine.Runtime.App.Lua3D`, `examples/lua-3d` dizinini başlatır. İkisi de güncel kaynak `main.lua` dosyasını çalıştırma anında okur; script değişiklikleri Runtime'ı yeniden derlemeyi gerektirmez. Callback sözleşmesi ve güncel `stratium.*` modülleri [Lua rehberinde](LUA_GUIDE.md) açıklanır. Bu akış için C++ tarafından `Engine` veya `ScriptEngine` oluşturmanız gerekmez.

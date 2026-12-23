@@ -56,8 +56,8 @@ An Alpha game project is a directory with a `main.lua` entry point and an option
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
 Add `--frames=120` for a bounded smoke run. Read the [Lua Runtime/Framework guide](docs/LUA_GUIDE.md) for the lifecycle and `stratium.*` API, or the [Building and testing guide](docs/BUILDING.md) for setup and validation details.
@@ -102,8 +102,8 @@ Alpha oyun projesi `main.lua` giriş dosyası ve isteğe bağlı `assets/` klas�
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
 Sınırlı smoke run için `--frames=120` ekleyin. Yaşam döngüsü ve `stratium.*` API'si için [Lua Runtime/Framework rehberine](docs/tr/LUA_GUIDE.md), kurulum ve doğrulama için [derleme ve test rehberine](docs/tr/BUILDING.md) bakın.

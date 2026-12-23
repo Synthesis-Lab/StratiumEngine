@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/DSL_DESIGN.md)
 
-**Status:** The selected v1 contract, CPU compiler/type checker, Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented. A Windows x64 MinGW Release path and JIT/interpreter tests passed locally; the separate GitHub Actions job has not run in this session. This does not claim general platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
+**Status:** The selected v1 contract, CPU compiler/type checker, Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented. A Windows x64 MinGW Release path and JIT/interpreter tests passed historically, but MinGW is no longer an approved project toolchain and its preset/CI job were removed. The DSL compiler inherits the Engine's selected Clang compiler, while LuaJIT's CMake integration remains MinGW-specific; the complete Clang-based DSL/LuaJIT workflow is not yet implemented or validated. This does not claim general platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
 
 ## Product intent
 
@@ -104,23 +104,24 @@ This is an API capability boundary for trusted project game code, not OS-level i
 
 LuaJIT upstream documents Windows x86, x64, and ARM64, and multiple POSIX operating systems/architectures; LuaJIT's v2.1 JIT support is architecture-dependent. These upstream statements are not Stratium platform promises. The upstream [status matrix](https://luajit.org/status.html), [build instructions](https://luajit.org/install.html), and [runtime options](https://luajit.org/running.html) are the reference sources; `-joff` runs the LuaJIT interpreter without the JIT compiler.
 
+The Engine and DSL compiler use only Clang-family toolchains: Clang-cl on Windows, Clang on Linux, and Apple Clang on macOS; DSL targets also include Apple Clang on iOS and Android NDK Clang on Android. MSVC and GCC are not used. These compiler decisions do not imply that the current branch supports those platforms. The DSL compiler target inherits the Engine's configured CMake compiler, and LuaJIT's CMake integration still requires MinGW.
+
 | Target/configuration | Upstream/runtime fact | Stratium status |
 | --- | --- | --- |
-| Windows x64, MinGW | LuaJIT 2.1 has an upstream build path; the repository path requires MinGW, `mingw32-make`, POSIX shell tools, and the `windows-luajit-dsl` preset. | Local Release configure/build, compiler/runtime CTest, JIT/interpreter execution, and 2D/3D Runtime smoke checks passed; the separate GitHub Actions job is added but has not run in this session. This is validation evidence, not a broader platform support claim. |
-| Windows MSVC | Upstream documents an MSVC build script, but this repository's current LuaJIT CMake selection rejects non-MinGW toolchains. | Existing Framework CI remains MSVC + Lua 5.4; it does not validate LuaJIT or the DSL. |
-| Windows x86/ARM64 | Listed upstream, but no matching Stratium DSL build configuration or test evidence is established here. | Not claimed as supported. |
-| Linux/macOS/other upstream platforms | Some are listed by LuaJIT upstream. | Not official Stratium targets; no support claim or DSL validation is made. |
-| LuaJIT interpreter-only | LuaJIT can disable JIT and continue interpreting Lua 5.1 code. | Verified by the isolated Runtime CTest alongside JIT-enabled execution. |
+| Windows x64, MinGW (legacy) | LuaJIT 2.1 has an upstream build path; the old repository path required MinGW, `mingw32-make`, and POSIX shell tools. | Preset and CI job removed; prior local checks are historical only and MinGW is no longer an approved toolchain. |
+| Windows, Clang-cl | LuaJIT upstream documents a Windows build script. | The Engine's standard CI uses Clang-cl + Lua 5.4. The current LuaJIT integration rejects non-MinGW toolchains, so no Clang-based DSL/LuaJIT path is validated. |
+| macOS/iOS, Linux, Android | Upstream/runtime support varies by platform and architecture. | DSL compiler toolchain intent is Apple Clang, Clang, and Android NDK Clang respectively; no matching Stratium build configuration or validation is established. |
+| LuaJIT interpreter-only | LuaJIT can disable JIT and continue interpreting Lua 5.1 code. | JIT/interpreter modes were exercised in historical local MinGW tests; this is not current supported-workflow validation. |
 
-The isolated compiler/runtime gate is configured separately from the ordinary `windows-debug`/`windows-release` MSVC + Lua 5.4 Framework CI and cache. The MinGW/LuaJIT Release path has local validation evidence; its GitHub Actions job still needs an Actions run, and no other platform is claimed. If LuaJIT is unavailable, DSL startup fails clearly and never selects PUC Lua.
+There is currently no isolated DSL compiler/runtime gate for the adopted Clang toolchains. Standard Windows CI now validates the Engine with Clang-cl + Lua 5.4, but does not validate LuaJIT/DSL integration; the former MinGW/LuaJIT path has only historical local validation and must not be treated as supported. If LuaJIT is unavailable, DSL startup fails clearly and never selects PUC Lua.
 
 ## Remaining DSL gates
 
 - Typed ECS query/iteration syntax and component runtime access; the 10,000-entity/1,000-frame performance baseline is blocked on this design.
 - Remaining Engine capability signatures and versioning, including planned scene, asset, graphics, audio, and physics APIs.
-- LuaJIT packaging/update policy and the pending GitHub Actions result for the isolated Windows MinGW job; do not infer support for other platforms from upstream status.
+- Migrate the LuaJIT build integration to Clang and define supported platform configurations plus deterministic DSL validation before claiming support.
 - Quantitative GC pause, heap, and allocation budgets, to be set from representative measurements before deciding whether LuaJIT's collector is insufficient.
 
 ## Scope of this brief
 
-This document defines the selected v1 design contract and records the implemented compiler and narrow DSL Runtime slice. Local Windows x64 MinGW validation is not a general platform support promise; the GitHub Actions job remains to be run, and ECS query semantics/performance measurement are deferred. The DSL path does not change the existing Lua Framework backend or authorize Editor work. Remaining gates are tracked in the [roadmap](ROADMAP.md).
+This document defines the selected v1 design contract and records the implemented compiler and narrow DSL Runtime slice. Earlier local Windows x64 MinGW validation is not a general platform support promise; the MinGW preset and CI job have been removed, while migration to the adopted Clang toolchains remains incomplete. ECS query semantics/performance measurement are also deferred. The DSL path does not change the existing Lua Framework backend or authorize Editor work. Remaining gates are tracked in the [roadmap](ROADMAP.md).

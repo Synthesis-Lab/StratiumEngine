@@ -32,5 +32,5 @@ Run the CPU coverage with the standard Windows preset:
 
 ```powershell
 cmake --build --preset windows-debug
-ctest --test-dir out\build\windows-debug --output-on-failure
+ctest --test-dir out\build\clang-cl\windows-debug --output-on-failure
 ```

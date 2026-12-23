@@ -32,5 +32,5 @@ CPU testlerini standart Windows preset'iyle çalıştırın:
 
 ```powershell
 cmake --build --preset windows-debug
-ctest --test-dir out\build\windows-debug --output-on-failure
+ctest --test-dir out\build\clang-cl\windows-debug --output-on-failure
 ```

@@ -23,15 +23,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up MSVC Developer Command Prompt
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '19.1'
+
+      - name: Set up Windows SDK and linker environment
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Configure
         shell: pwsh
         run: >-
           cmake --preset ${{ matrix.preset }}
-          -DCMAKE_C_COMPILER=cl
-          -DCMAKE_CXX_COMPILER=cl
           -DSTRATIUM_LUA_BACKEND=LUA54
 
       - name: Build
@@ -40,55 +43,4 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: ctest --test-dir out/build/${{ matrix.preset }} --output-on-failure
-
-  windows-luajit-dsl:
-    name: Windows MinGW LuaJIT DSL
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up MSYS2 MinGW toolchain
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-make
-
-      - name: Configure isolated LuaJIT build
-        shell: msys2 {0}
-        run: cmake --preset windows-luajit-dsl
-
-      - name: Build compiler-only targets
-        shell: msys2 {0}
-        run: >-
-          cmake --build --preset windows-luajit-dsl --target
-          StratiumEngine.DSLCompiler.CLI
-          StratiumEngine.DSLCompiler.Tests
-
-      - name: Test compiler frontend and CLI
-        shell: msys2 {0}
-        run: >-
-          ctest --test-dir out/build/windows-luajit-dsl --output-on-failure
-          -R '^StratiumEngine\.DSLCompiler\.'
-
-      - name: Build LuaJIT scripting and Runtime tests
-        shell: msys2 {0}
-        run: >-
-          cmake --build --preset windows-luajit-dsl --target
-          StratiumEngine.Runtime.App.Lua2D
-          StratiumEngine.Runtime.App.Lua3D
-          StratiumEngine.Scripting.Tests
-          StratiumEngine.Runtime.Tests
-
-      - name: Test LuaJIT scripting and Runtime
-        shell: msys2 {0}
-        run: >-
-          ctest --test-dir out/build/windows-luajit-dsl --output-on-failure
-          -R '^StratiumEngine\.(Scripting|Runtime)\.Tests$'
+        run: ctest --test-dir out/build/clang-cl/${{ matrix.preset }} --output-on-failure

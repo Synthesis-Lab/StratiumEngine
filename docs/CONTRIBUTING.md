@@ -8,6 +8,7 @@ Stratium Engine is open source and welcomes contributions. This guide describes 
 
 - The project is developed in C++20.
 - Windows is currently the official development and validation target. Linux/macOS support should not be considered complete.
+- The Engine and DSL use only Clang-family compilers: Clang-cl on Windows, Clang on Linux, and Apple Clang on macOS; DSL toolchain targets also include Apple Clang on iOS and Android NDK Clang on Android. MSVC and GCC are not used. These compiler choices do not imply support on platforms that are not currently supported; the DSL compiler inherits the Engine's selected Clang compiler, while the LuaJIT build integration remains MinGW-specific and the complete DSL/LuaJIT workflow has not yet been validated.
 - Use CLion CMake profiles, or CMake 3.21+ with Ninja.
 - Manage external dependencies through pinned revisions/tags with CMake FetchContent where practical.
 - The current technology choices are SDL3/SDL_GPU for graphics and input, Jolt for 3D physics, miniaudio for audio, and Lua through sol2.

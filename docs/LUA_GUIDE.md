@@ -12,13 +12,9 @@ A project is a directory containing `main.lua` and, optionally, an `assets/` dir
 
 ## Experimental DSL projects
 
-The separate `.dsl` path is experimental and requires the isolated Windows MinGW/LuaJIT 2.1 build; the standard MSVC/Lua 5.4 Framework Runtime rejects DSL projects rather than falling back to PUC Lua. Point the Runtime at a project directory and select its DSL entry file explicitly:
+The separate `.dsl` path is experimental and uses the Clang toolchain family: Clang-cl on Windows, Apple Clang on macOS/iOS, Clang on Linux, and Android NDK Clang on Android. The current DSL compiler inherits the Engine CMake compiler, while the LuaJIT integration still has a MinGW-specific build path; therefore the adopted Clang-based DSL/LuaJIT workflow is not yet implemented or supported. The former MinGW preset and CI job have been removed. The standard Clang-cl/Lua 5.4 Framework Runtime rejects DSL projects rather than falling back to PUC Lua. See [Building and testing](BUILDING.md) for the current toolchain status.
 
-```powershell
-& .\out\build\windows-luajit-dsl\modules\runtime\StratiumEngine.Runtime.exe <project-root> --script=main.dsl --frames=120
-```
-
-The Runtime compiles `.dsl` source before Engine startup and runs generated Lua 5.1 through LuaJIT JIT or its interpreter. The standalone `stratium-dsl check` and `stratium-dsl compile` commands are also available; compilation emits a `.dslmap` source map. Current capabilities are limited to lifecycle, math, basic entity operations, keyboard queries, and Transform—there is no ECS collection/query API yet, so the planned 10,000-entity performance baseline is deferred. See the [DSL design](DSL_DESIGN.md) and [isolated build instructions](BUILDING.md#isolated-luajit-dsl-validation).
+The Runtime compiles `.dsl` source before Engine startup and runs generated Lua 5.1 through LuaJIT JIT or its interpreter. The standalone `stratium-dsl check` and `stratium-dsl compile` commands are also available; compilation emits a `.dslmap` source map. Current capabilities are limited to lifecycle, math, basic entity operations, keyboard queries, and Transform—there is no ECS collection/query API yet, so the planned 10,000-entity performance baseline is deferred. See the [DSL design](DSL_DESIGN.md) and [build guide](BUILDING.md) for implementation status.
 
 ## Lua-first application lifecycle
 

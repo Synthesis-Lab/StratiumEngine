@@ -5,8 +5,10 @@
             "name": "windows-base",
             "hidden": true,
             "generator": "Ninja",
-            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "binaryDir": "${sourceDir}/out/build/clang-cl/${presetName}",
             "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang-cl",
+                "CMAKE_CXX_COMPILER": "clang-cl",
                 "CMAKE_CXX_STANDARD": "20"
             },
             "condition": {
@@ -30,18 +32,6 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
-        },
-        {
-            "name": "windows-luajit-dsl",
-            "displayName": "Windows MinGW LuaJIT DSL",
-            "inherits": "windows-base",
-            "binaryDir": "${sourceDir}/out/build/windows-luajit-dsl",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_C_COMPILER": "gcc",
-                "CMAKE_CXX_COMPILER": "g++",
-                "STRATIUM_LUA_BACKEND": "LUAJIT"
-            }
         }
     ],
     "buildPresets": [
@@ -52,10 +42,6 @@
         {
             "name": "windows-release",
             "configurePreset": "windows-release"
-        },
-        {
-            "name": "windows-luajit-dsl",
-            "configurePreset": "windows-luajit-dsl"
         }
     ]
 }

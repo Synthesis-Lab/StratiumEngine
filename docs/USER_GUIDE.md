@@ -11,8 +11,8 @@ A project consists of a `main.lua` entry point and an optional `assets/` directo
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+.\out\build\clang-cl\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
 `StratiumEngine.Runtime.App` launches `examples/lua-2d`; `StratiumEngine.Runtime.App.Lua3D` launches `examples/lua-3d`. Both load their current source `main.lua` when started, so script edits do not require a Runtime rebuild. The [Lua guide](LUA_GUIDE.md) documents the callback contract and public `stratium.*` modules. You do not need to create an `Engine` or `ScriptEngine` from C++ for this workflow.
