@@ -2,45 +2,70 @@
 
 **Dil:** Türkçe · [English](../DSL_DESIGN.md)
 
-**Durum:** Yalnızca tasarım önerisidir. DSL sözdizimi, compiler, runtime backend'i veya özel garbage collector uygulanmış değildir. Alpha ve Beta mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
+**Durum:** Seçilen v1 sözleşmesi, CPU compiler/type checker, Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmıştır. Windows x64 MinGW Release yapılandırması ve JIT/interpreter testleri yerelde geçmiştir; ayrı GitHub Actions işi bu oturumda çalıştırılmamıştır. Bu sonuç genel platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
 
 ## Ürün hedefi
 
-Önerilen dil, Stratium Engine'de oyun mantığı yazmak içindir; öncelikli optimizasyon alanı strateji ve gerçek zamanlı strateji (RTS) iş yükleridir. C++ veya Lua'nın genel amaçlı alternatifi olması hedeflenmez. Dil, ECS sistemlerini ve veri odaklı oyun kodunu doğal biçimde ifade etmeli; Runtime motor işlevlerini açık bir capability API'si üzerinden sunmaya devam etmelidir.
+Dil, Stratium Engine'de oyun mantığı yazmak içindir; öncelikli optimizasyon alanı strateji ve gerçek zamanlı strateji (RTS) iş yükleridir. C++ veya Lua'nın genel amaçlı alternatifi olması hedeflenmez. Dil, ECS sistemlerini ve veri odaklı oyun kodunu doğal biçimde ifade etmeli; Runtime motor işlevlerini açık bir capability API'si üzerinden sunmaya devam etmelidir.
 
-Dil için zorunlu statik tip bildirimi ve Luau tasarımından esinlenen modern bir sözdizimi hedeflenir. Bu esinlenme Luau sözdizimi, uyumluluğu veya kodunun yeniden kullanılacağı taahhüdü değildir. Kesin gramer, tip kuralları ve hata davranışı tasarım çalışmasıdır.
+Dil zorunlu statik tipler ve küçük, açıkça tanımlanmış bir ilk sürüm grameri kullanır. Luau yalnızca sözdizimi esin kaynağıdır; Luau sözdizimi uyumluluğu veya kodunun yeniden kullanılacağı taahhüt edilmez.
 
-## Önerilen tip sistemi
+## İlk sürüm dil sözleşmesi
 
-Her değişken, fonksiyon parametresi ve dönüş değeri ile tanımlı component alanı açık bir tipe sahip olmalıdır. Gelecekteki type checker oyun kodu çalışmadan önce tip hatalarını reddetmelidir; motor/API sınırlarında runtime doğrulaması yine gereklidir. Kesin dönüşüm, type inference ve generic kuralları açık kararlardır.
+Compiler üst düzey fonksiyon ve component bildirimi, tipli fonksiyon imzaları/component alanları, yerel bildirimler, atamalar, çağrılar, koşullar, döngüler ve dönüşleri kabul eder. İlk gramer:
 
-Aşağıdakiler aday tiplerdir; kesinleşmiş bir dil ABI'si değildir:
+```text
+program          ::= { component_decl | function_decl }
+component_decl   ::= "component" IDENT "{" { field_decl } "}"
+field_decl       ::= IDENT ":" type ";"
+function_decl    ::= "fn" IDENT "(" [parameters] ")" "->" type block
+parameters       ::= parameter { "," parameter }
+parameter        ::= IDENT ":" type
+type             ::= "bool" | "i32" | "u32" | "f32" | "f64" | "string"
+                   | "Entity" | "Vec2" | "Vec3" | "Vec4" | "Quat" | "void"
+block            ::= "{" { statement } "}"
+statement        ::= local_decl ";" | assignment ";" | expression ";"
+                   | "return" [expression] ";" | if_stmt | while_stmt
+local_decl       ::= ("let" | "var") IDENT [":" type] "=" expression
+assignment       ::= lvalue "=" expression
+if_stmt          ::= "if" expression block ["else" block]
+while_stmt       ::= "while" expression block
+```
 
-| Kategori | Aday tipler | Açık sorular |
-| --- | --- | --- |
-| Tamsayı | `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64` | `int` gibi tanıdık alias'ların olup olmayacağı; taşma ve tamsayı bölme kuralları |
-| Kayan nokta | `f32`, `f64` | `float`/`double` alias'ları; dönüşüm ve deterministiklik gereksinimleri |
-| Skaler değerler | `bool`, `char`, `string` | Karakter kodlaması/genişliği; string kodlaması ve sahipliği |
-| Motor değerleri | `vec2`, `vec3`, `vec4`, `quat`, `Entity` | Kanonik adlar, serialization ve script'e açılacak ECS component tipleri |
+Bu dilim içindeki ifadeler literal'ler, yerel adlar, vector/quaternion değer alanları, statik olarak çözümlenen fonksiyon çağrıları, parantezler, tekli `!`/`-`, `+ - * / %` aritmetiği, karşılaştırmalar, eşitlik, boolean `&&`/`||` işlemleri ve açık sayısal `as` cast'leridir. Fonksiyonlar statik çağrılır; ilk dilimde fonksiyon değeri, closure, varargs, generic, kullanıcı tanımlı operator overload, dinamik dispatch, table/map, reflection, macro veya async yapı yoktur. Component bildirimleri tipli şemalar tanımlar; bildirilen component'leri runtime'da oluşturma/erişme bu compiler frontend diliminin dışındadır. Component alanı yukarıdaki tablodan `void` dışı bir tip kullanmalı ve alan adları bildirim içinde benzersiz olmalıdır.
 
-Dil sayısal değerleri tek bir dinamik tipli `number` türünde birleştirmemelidir. Sabit genişlikli adayların amacı depolama ve API sınırlarını açık kılmaktır; uygulama öncesi taşma, dönüşüm ve serialization davranışları yine belirlenmelidir.
+Her fonksiyon parametresi/dönüş tipi ve component alanı açık tip taşır. `let` (değişmez) ve `var` (değişebilir) yerel değişkenlerinin ikisi de başlangıç ifadesi gerektirir. Başlangıç ifadesinin tek bir statik tipi varsa yerel değişken tip bildirimi atlanabilir; çıkarılan tip değişkenin ömrü boyunca sabittir. `any`, tipsiz `nil`, örtük dinamik dönüşüm veya public fonksiyon/component arayüzlerinde çıkarım yoktur. Sayısal literal, temsil edilebildiği açıkça beklenen tipi alabilir; bağlamı olmayan tam sayı literal'i `i32`, ondalık/üs gösterimli literal `f64` olur.
+
+İlk sürüm değer tipleri `bool`, `i32`, `u32`, `f32`, `f64`, UTF-8 `string`, opak `Entity` ve değer tipleri `Vec2`, `Vec3`, `Vec4`, `Quat`'tır. `i64`, `u64`, `char` ve dinamik koleksiyonlar bu dilimin dışındadır; LuaJIT sayı gösterimine sessizce güvenmek yerine 64-bit tamsayı gösterimi ve saklama kuralları ayrıca tasarlanmalıdır.
+
+Sayısal işlemlerde operandlar aynı tipte olmalıdır. Tamsayı aritmetiği denetlenir: taşma, unsigned underflow, sıfıra bölme/kalan ve signed minimum değerin `-1`'e bölünmesi sarılmak yerine kaynak konumlu runtime hatası üretir. Tamsayı bölmesi sıfıra doğru keser. Sayısal dönüşüm açık `as` cast'i gerektirir: tamsayı daraltma aralık denetimlidir; float'tan tamsayıya dönüşüm sonlu, kesir içermeyen ve aralık içinde değer ister; tamsayı/float dönüşümü açıktır; `f32` IEEE-754 binary32'ye, `f64` binary64'e yuvarlanır. `f32` işlemleri binary32 hassasiyetine yuvarlanır; diğer float işlemleri IEEE-754 kurallarını izler. Transform gibi motor capability'leri sonlu değer gerektirdikleri API sınırlarında doğrulama yapar.
+
+String'ler DSL VM'inin sahip olduğu değişmez UTF-8 değerleridir. Host capability'ye aktarılırken string o çağrı için kopyalanır veya tüketilir; C++ binding Lua tarafından yönetilen string belleğine işaretçi saklamaz. Entity ve vector değerleri opak/değer-semantikli API tipleridir, native pointer değildir. Bu kurallar LuaJIT garbage collector'ından bağımsızdır ve FFI erişimi vermez.
+
+Bağımsız `stratium-dsl` compiler `.dsl` kaynağını tip denetledikten sonra Lua 5.1 uyumlu kaynak ve deterministik `.dslmap` yan dosyası üretir. Üretilen her Lua kaynak aralığı özgün DSL dosyası, satır ve sütunla eşleşir; compiler ve Runtime tanıları özgün kaynak konumunu gösterir. Mevcut v1 gramerinde import bildirimi yoktur ve her seferinde tek kaynak dosyası derlenir; üretilen programlar runtime `require` veya keyfî modül yükleme kullanmaz.
+
+## Compiler frontend CLI
+
+CPU CLI, kararlı dosya/satır/sütun tanılarıyla kaynağı lex/parse/tip denetiminden geçiren `stratium-dsl check <source.dsl>` ve okunabilir Lua 5.1 uyumlu kaynakla deterministik `.dslmap` yan dosyası üreten `stratium-dsl compile <source.dsl> [output.lua]` komutlarını sunar. `output.lua` verilmezse giriş uzantısı `.lua` ve `.dslmap` olarak değiştirilir.
 
 ## Yürütme ve Runtime sınırı
 
-DSL'in yürütme altyapısı LuaJIT 2.1 olmalı ve özellikle kısıtlanmış Lua 5.1 uyumlu bir biçimi hedeflemelidir. Hedef davranış, desteklenen platformlarda LuaJIT JIT yürütmesi; JIT kullanılamadığında veya kapatıldığında LuaJIT interpreter'ıdır. DSL projeleri için PUC Lua fallback'i olmayacaktır. Prototip kabul edilmeden önce kesin platform destek matrisi ve LuaJIT dağıtım ayrıntıları doğrulanmalıdır.
+İlk compiler-to-Runtime dilimi uygulanmıştır: bağımsız CLI okunabilir Lua 5.1 kaynak ve kaynak haritası üretir; `.dsl` projeleri yalnızca LuaJIT 2.1 üzerinde çalışır. JIT etkinse LuaJIT JIT'i kullanılır; kapalı veya bulunmuyorsa aynı VM interpreter olarak çalışır. Runtime testleri iki modu da çalıştırır. PUC Lua 5.4 hiçbir zaman DSL backend'i veya fallback'i değildir.
 
-Bu gereksinim yalnızca gelecekteki DSL'e uygulanır. Şu anda LuaJIT ve Lua 5.4'ü destekleyen mevcut Lua Framework backend yapılandırmasını değiştirmez; ayrı bir karar alınmadıkça Lua projeleri bugünkü akışta kalır.
+Bu DSL akışı mevcut Lua Framework backend yapılandırmasını değiştirmez; Lua projeleri LuaJIT ve Lua 5.4'ü destekleyen bugünkü akışta kalır.
 
-Daha önce seçilen Runtime mimarisi dil-bağımsız backend sözleşmesidir: Runtime backend seçer, Core scripting uygulamalarından bağımsız kalır ve her iki dil backend'i açık Engine Capability API'sini kullanır. İlk compiler deneyi DSL kaynağını tip denetleyip küçük bir alt kümeyi LuaJIT'in kabul ettiği koda indirebilir. Bu bir prototip seçeneğidir; kaynak-koda dönüştürmeyi nihai çözüm olarak veya ortak backend sınırının alternatifi olarak karara bağlamaz.
+Host tarafındaki C++ capability binding'lerinde sol2 kullanılır. LuaJIT FFI yalnızca gerekli ve ayrıca gözden geçirilmiş compiler/host interop'u için saklanır; DSL ortamına açılmaz ve DSL koduna native pointer, keyfî library çağrısı veya işletim sistemi erişimi vermez.
+
+`RuntimeHost`, dar bir uygulama-backend sınırıyla Lua veya DSL'i seçer; ikisi de mevcutta sahip olunan `ScriptEngine`'i kullanırken Core scripting uygulamalarından bağımsız kalır. DSL compiler Core'a veya mevcut Lua Framework backend'ine gömülmez.
 
 ```mermaid
 graph LR
 Host[Runtime Host] --> Contract[Backend Sozlesmesi]
 Contract --> Lua[Mevcut Lua Backend'i]
-Contract --> DSL[Gelecekteki DSL Backend'i]
-DSL --> Frontend[Parser Ve Type Checker]
-Frontend --> Target[Kisitli LuaJIT Hedefi]
-Target --> LuaJIT[LuaJIT 2.1]
+Contract --> DSL[DSL Backend'i]
+DSL --> Compiler[Bagimsiz DSL Compiler]
+Compiler --> Target[Uretilen Lua 5.1 Ve Kaynak Haritasi]
+Target --> LuaJIT[LuaJIT 2.1 JIT Veya Interpreter]
 Lua --> API[Engine Capability API]
 LuaJIT --> API
 API --> Modules[Onayli Motor Modulleri]
@@ -53,7 +78,7 @@ API --> Modules[Onayli Motor Modulleri]
 - Iterasyon sırasında yapısal ECS değişiklikleri ertelenmiş komut yolunu kullanmalı ve iterasyon dışında uygulanmalıdır; bu, motorun mevcut ECS değişiklik kurallarıyla uyumludur.
 - Dil motora özgü matematik ve entity tipleri sunabilir; kesin query sözdizimi, zamanlama modeli, erişim kuralları ve paralel yürütme semantiği açık tasarım kararlarıdır.
 
-İlk performans protokolü roadmap taban çizgisini kullanmalıdır: Windows Release, yalnızca CPU, 10.000 entity, 1.000 kare, üç koşu; Lua script süresi ve allocation medyan/p95 değerlerini eşdeğer C++ ECS işiyle karşılaştır. Lua'yı mevcut performans kapısında yetersiz saymak için üç koşunun tamamında p95 değerinin C++ sonucunun iki katını aşması gerekir. Donanım, compiler, backend ve iş yükü ayrıntılarını kaydet; GPU süresini dahil etme. GC duraklaması için geçer/kalır eşiğini ayrı olarak ve ölçümden önce belirle.
+Planlanan performans protokolü Windows Release, yalnız CPU, 10.000 entity, 1.000 kare, üç koşu ve eşdeğer C++ ECS işine göre Lua script süresi/allocation medyan-p95 karşılaştırmasıdır. Bu benchmark, DSL tipli ECS query/iterasyon semantiği tasarlanana kadar ertelenmiştir: mevcut dilim koleksiyon, component runtime erişimi veya entity query sunmadığından hedef iş yükünü ifade edemez. Sayısal döngü proxy'si kullanılmamalı ve performans iddiası raporlanmamalıdır. API hazır olduğunda donanım, compiler, backend ve iş yükü kaydedilmeli, GPU süresi hariç tutulmalı; GC duraklama eşiği de geçer/kalır kriterinden önce belirlenmelidir.
 
 ## Bellek yönetimi ve garbage collection
 
@@ -63,21 +88,39 @@ LuaJIT GC'si VM'ine entegredir; onu değiştirmek yüksek maliyetli ayrı bir mi
 
 ## Capability sınırı ve tehdit modeli
 
-DSL kodu örtük işletim sistemi veya keyfî dosya erişimine sahip olmamalıdır. Yalnızca tek tek onaylanmış motor capability'lerini çağırmalıdır. Dosya sistemi işlemi gerekiyorsa sadece seçilmiş işlemleri sun ve yolları proje köküyle sınırla; `FileSystem` API'sinin tamamını otomatik olarak devretme. `io`, `os`, `debug`, package/dinamik yükleme ve LuaJIT FFI gibi tehlikeli standart/runtime olanakları oyun script'lerine açılmamalıdır.
+Mevcut DSL Engine capability allowlist'i Lua Framework API'sinden bilerek daha dardır ve bütün Lua tablolarını aktarmak yerine işlemleri tek tek verir:
+
+- Runtime yaşam döngüsü `init`, `update(dt)`, `draw`, `quit` callback'leri ve açık `runtime.quit` isteği.
+- Skaler/vektör/kuaterniyon değerleri için saf, tipli matematik kurucuları ve işlemleri.
+- Entity oluşturma/silme/yaşam kontrolü.
+- Salt okunur klavye down/pressed sorguları.
+- Transform position get/set ve translate işlemleri.
+
+Tipli math kurucuları/işlemleri ve Runtime yaşam döngüsü callback'leri de uygulanmıştır. Runtime/compiler testleri onaylanmamış facility'leri reddeder. Scene/camera/light, component erişimi, entity query/iterasyon, asset, graphics, audio, physics ve filesystem capability'leri sonraki işlerdir; mevcut Lua modülünün DSL'e eklenmesi fonksiyonlarını otomatik açmaz. Runtime ortamı `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile`, dinamik `load`/`loadstring`, LuaJIT `ffi`/`jit` ve keyfî filesystem/module erişimini dışarıda bırakır.
 
 Bu, güvenilir proje oyun kodu için API capability sınırıdır; OS düzeyinde izolasyon değildir. Kötü niyetli veya ele geçirilmiş projelere, güvenilmeyen modlara ya da motor/LuaJIT içindeki native-code açıklarına karşı güvenlik sözü vermez. Güvenilmeyen içerik için güçlü izolasyon ayrıca kapsamlandırılmış süreç/OS güvenlik tasarımı gerektirir.
 
-## Uygulamadan önce karara bağlanacaklar
+## LuaJIT destek ve doğrulama matrisi
 
-- İlkel tip adları ve genişlikleri; taşma, cast, tamsayı bölme, kayan nokta ve serialization semantiği.
-- `char` ve `string` anlamı/kodlaması; VM sınırında sahiplik ve yaşam süresi.
-- Kesin gramer ve Luau'dan esinlenen hangi yapıların alınacağı; Luau uyumluluğu varsayılmaz.
-- ECS query sözdizimi, component erişim garantileri, ertelenmiş komut API'si, zamanlama ve iş parçacığı modeli.
-- İlk compiler prototipinin koda dönüştürme stratejisi ve ortak Runtime backend sözleşmesine nasıl uyacağı.
-- Desteklenecek LuaJIT platformları, interpreter fallback doğrulaması ve dağıtım/güncelleme politikası.
+LuaJIT upstream Windows x86, x64 ve ARM64 ile birden fazla POSIX işletim sistemi/mimarisini listeler; LuaJIT 2.1 JIT desteği mimariye bağlıdır. Bu upstream bilgisi Stratium platform vaadi değildir. Başvuru kaynakları upstream [durum matrisi](https://luajit.org/status.html), [build talimatları](https://luajit.org/install.html) ve [runtime seçenekleridir](https://luajit.org/running.html); `-joff`, JIT compiler'ı kapatıp LuaJIT interpreter'ını çalıştırır.
+
+| Hedef/yapılandırma | Upstream/runtime bilgisi | Stratium durumu |
+| --- | --- | --- |
+| Windows x64, MinGW | LuaJIT 2.1 upstream build yolu vardır; repository yolu MinGW, `mingw32-make`, POSIX shell ve `windows-luajit-dsl` preset'ini gerektirir. | Yerel Release configure/build, compiler/runtime CTest, JIT/interpreter ve 2D/3D smoke kontrolleri geçti; ayrı GitHub Actions işi eklendi fakat bu oturumda çalıştırılmadı. Bu, daha geniş platform desteği iddiası değildir. |
+| Windows MSVC | Upstream MSVC build script'i belgelenmiştir; repository'nin mevcut LuaJIT CMake seçimi MinGW dışı toolchain'i reddeder. | Mevcut Framework CI MSVC + Lua 5.4'tür; LuaJIT veya DSL'i doğrulamaz. |
+| Windows x86/ARM64 | Upstream listesinde bulunur; burada karşılık gelen Stratium DSL build yapılandırması/test kanıtı yoktur. | Destekleniyor denemez. |
+| Linux/macOS/diğer upstream platformları | Bazıları LuaJIT upstream tarafından listelenmiştir. | Stratium'un resmi hedefi değildir; destek veya DSL doğrulama iddiası yoktur. |
+| Yalnız LuaJIT interpreter'ı | LuaJIT JIT kapatılıp Lua 5.1 kodu interpreter ile çalıştırılabilir. | İzole Runtime CTest'te JIT etkin yürütümle birlikte doğrulandı. |
+
+İzole yapılandırma standart `windows-debug`/`windows-release` MSVC + Lua 5.4 Framework CI ve cache'inden ayrıdır. MinGW/LuaJIT Release yolu yerelde doğrulanmıştır; GitHub Actions işi henüz çalıştırılmamış ve başka platform desteği iddia edilmemiştir. LuaJIT yoksa DSL başlangıcı açık hata verir ve PUC Lua'ya geçmez.
+
+## Kalan DSL kapıları
+
+- Tipli ECS query/iterasyon sözdizimi ve component runtime erişimi; 10.000 entity/1.000 kare performans taban çizgisi bu tasarıma bağlıdır.
+- Scene, asset, graphics, audio ve physics API'leri dahil kalan Engine capability imzaları ve sürümleme.
+- LuaJIT paketleme/güncelleme politikası ve izole Windows MinGW GitHub Actions sonucunun alınması; upstream durumundan başka platform desteği çıkarılmamalıdır.
 - Temsilî ölçümlerden önce GC duraklaması, heap ve allocation bütçeleri; LuaJIT collector'ının yetersiz olup olmadığı bu değerlere göre kararlaştırılmalı.
-- Onaylanmış capability envanteri ve dar kapsamlı dosya sistemi işlemlerine ihtiyaç olup olmadığı.
 
 ## Bu belgenin kapsamı
 
-Bu belge hedefleri, sınırları ve açık tasarım sorularını kaydeder. DSL compiler/VM uygulamasını başlatmaz; mevcut Lua davranışını veya backend seçimini değiştirmez, CMake hedeflerini değiştirmez ve Editor çalışmasına izin vermez. DSL, gelecekte kanıt kapısına bağlı bir hedef olmaya devam eder; bkz. [yol haritası](ROADMAP.md).
+Bu belge seçilen v1 tasarım sözleşmesini, uygulanmış compiler'ı ve sınırlı DSL Runtime dilimini kaydeder. Yerel Windows x64 MinGW doğrulaması genel platform desteği sözü değildir; Actions işi beklemededir ve ECS query/performans ölçümü ertelenmiştir. DSL yolu mevcut Lua Framework backend'ini değiştirmez ve Editor çalışmasına izin vermez. Kalan kapılar [yol haritasında](ROADMAP.md) izlenir.

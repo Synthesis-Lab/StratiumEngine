@@ -45,12 +45,16 @@ namespace Stratium::Scripting {
         bool open_string_library = true;
         bool open_table_library = true;
         bool open_coroutine_library = false;
+        bool dsl_runtime = false;
+        bool disable_luajit_jit = false;
     };
 
     class ScriptEngine {
     public:
         ScriptEngine();
         ~ScriptEngine();
+
+        [[nodiscard]] static bool SupportsDslRuntime() noexcept;
 
         ScriptEngine(const ScriptEngine&) = delete;
         ScriptEngine& operator=(const ScriptEngine&) = delete;
@@ -64,6 +68,8 @@ namespace Stratium::Scripting {
         bool Execute(std::string_view source, std::string_view chunk_name = "[string]");
         bool ExecuteFile(const std::string& path);
         bool LoadApplicationFile(const std::filesystem::path& path);
+        bool LoadApplicationSource(
+            std::string_view source, std::string_view chunk_name);
         bool StartApplication();
         bool UpdateApplication(float delta_seconds);
         bool DrawApplication();

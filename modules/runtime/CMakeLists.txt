@@ -10,38 +10,40 @@ target_include_directories(StratiumEngine.Runtime PUBLIC
 target_compile_features(StratiumEngine.Runtime PUBLIC cxx_std_20)
 target_link_libraries(StratiumEngine.Runtime
     PUBLIC Stratium::Core Stratium::Scripting
+    PRIVATE Stratium::DSLCompiler
 )
 
-add_executable(StratiumEngine.Runtime.App src/Main.cpp)
-set_target_properties(StratiumEngine.Runtime.App PROPERTIES
-    OUTPUT_NAME StratiumEngine.Runtime
-)
-target_link_libraries(StratiumEngine.Runtime.App PRIVATE Stratium::Runtime)
-stratium_copy_mingw_runtime(StratiumEngine.Runtime.App)
-if(STRATIUM_LUA_BUILD_TARGET)
-    add_dependencies(StratiumEngine.Runtime.App ${STRATIUM_LUA_BUILD_TARGET})
-endif()
-if(STRATIUM_LUA_RUNTIME_DLL)
-    add_custom_command(TARGET StratiumEngine.Runtime.App POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${STRATIUM_LUA_RUNTIME_DLL}"
-            "$<TARGET_FILE_DIR:StratiumEngine.Runtime.App>"
+function(stratium_add_runtime_app target_name project_root output_name)
+    add_executable(${target_name} src/Main.cpp)
+    set_target_properties(${target_name} PROPERTIES
+        OUTPUT_NAME "${output_name}"
     )
-endif()
+    file(TO_CMAKE_PATH "${CMAKE_SOURCE_DIR}/${project_root}" runtime_project_root)
+    target_compile_definitions(${target_name} PRIVATE
+        STRATIUM_RUNTIME_DEFAULT_PROJECT_ROOT="${runtime_project_root}"
+    )
+    target_link_libraries(${target_name} PRIVATE Stratium::Runtime)
+    stratium_copy_mingw_runtime(${target_name})
+    stratium_copy_lua_runtime(${target_name})
+    if(STRATIUM_LUA_BUILD_TARGET)
+        add_dependencies(${target_name} ${STRATIUM_LUA_BUILD_TARGET})
+    endif()
+endfunction()
+
+stratium_add_runtime_app(
+    StratiumEngine.Runtime.App.Lua2D "examples/lua-2d" StratiumEngine.Runtime)
+stratium_add_runtime_app(
+    StratiumEngine.Runtime.App.Lua3D
+    "examples/lua-3d" StratiumEngine.Runtime.Lua3D)
 
 if(BUILD_TESTING)
     add_executable(StratiumEngine.Runtime.Tests tests/RuntimeHostTests.cpp)
-    target_link_libraries(StratiumEngine.Runtime.Tests PRIVATE Stratium::Runtime)
+    target_link_libraries(StratiumEngine.Runtime.Tests PRIVATE
+        Stratium::Runtime Stratium::DSLCompiler)
     stratium_copy_mingw_runtime(StratiumEngine.Runtime.Tests)
+    stratium_copy_lua_runtime(StratiumEngine.Runtime.Tests)
     if(STRATIUM_LUA_BUILD_TARGET)
         add_dependencies(StratiumEngine.Runtime.Tests ${STRATIUM_LUA_BUILD_TARGET})
-    endif()
-    if(STRATIUM_LUA_RUNTIME_DLL)
-        add_custom_command(TARGET StratiumEngine.Runtime.Tests POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${STRATIUM_LUA_RUNTIME_DLL}"
-                "$<TARGET_FILE_DIR:StratiumEngine.Runtime.Tests>"
-        )
     endif()
     add_test(NAME StratiumEngine.Runtime.Tests
         COMMAND StratiumEngine.Runtime.Tests)
@@ -52,22 +54,9 @@ if(BUILD_TESTING)
     target_link_libraries(
         StratiumEngine.Runtime.Model.GPU.Tests PRIVATE Stratium::Runtime)
     stratium_copy_mingw_runtime(StratiumEngine.Runtime.Model.GPU.Tests)
+    stratium_copy_lua_runtime(StratiumEngine.Runtime.Model.GPU.Tests)
     if(STRATIUM_LUA_BUILD_TARGET)
         add_dependencies(
             StratiumEngine.Runtime.Model.GPU.Tests ${STRATIUM_LUA_BUILD_TARGET})
     endif()
-    if(STRATIUM_LUA_RUNTIME_DLL)
-        add_custom_command(
-            TARGET StratiumEngine.Runtime.Model.GPU.Tests POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${STRATIUM_LUA_RUNTIME_DLL}"
-                "$<TARGET_FILE_DIR:StratiumEngine.Runtime.Model.GPU.Tests>"
-        )
-    endif()
 endif()
-add_custom_command(
-        TARGET StratiumEngine.Runtime.App POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/examples/lua/main.lua"
-        "$<TARGET_FILE_DIR:StratiumEngine.Runtime.App>/main.lua"
-)

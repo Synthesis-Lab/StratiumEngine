@@ -1366,6 +1366,44 @@ namespace {
         assets.Shutdown();
     }
 
+    void TestLuaRuntime2DSampleCpuApplicationPath()
+    {
+        const std::filesystem::path sample_directory{
+            STRATIUM_LUA_2D_SAMPLE_DIR};
+        Stratium::World world;
+        Stratium::Scripting::ScriptEngine scripting;
+        Check(scripting.Initialize(world),
+            "ScriptEngine should initialize for the Lua 2D sample");
+        Check(scripting.LoadApplicationFile(sample_directory / "main.lua"),
+            ("Lua 2D sample main.lua should load: " +
+                scripting.GetLastError()).c_str());
+        Check(scripting.StartApplication(),
+            ("Lua 2D sample init should create its scene: " +
+                scripting.GetLastError()).c_str());
+        Check(world.get_scene_type() ==
+                  Stratium::World::scene_type::two_dimensional,
+            "Lua 2D sample should select 2D scene mode");
+
+        bool sample_entity_created = false;
+        for (const auto entity : world.GetRegistry().GetAliveEntities()) {
+            if (world.GetEntityName(entity) == "Lua 2D Sample Quad") {
+                sample_entity_created = true;
+                break;
+            }
+        }
+        Check(sample_entity_created,
+            "Lua 2D sample should create its quad entity during init");
+        Check(scripting.Execute(
+                  "assert(type(update) == 'function') "
+                  "assert(type(draw) == 'function')",
+                  "lua-2d-sample-callback-check"),
+            ("Lua 2D sample should define Runtime callbacks: " +
+                scripting.GetLastError()).c_str());
+        Check(scripting.StopApplication(),
+            "Lua 2D sample should complete its shutdown callback");
+        scripting.Shutdown();
+    }
+
     void TestLuaApplicationLifecycleAndErrors()
     {
         const auto temporary_directory =
@@ -1493,6 +1531,7 @@ int main()
     TestRuntimeComponentChangesAndDeterministicOrder();
     TestSubsystemBindingsAndPhysicsEvents();
     TestLuaSceneModeSelectionContract();
+    TestLuaRuntime2DSampleCpuApplicationPath();
     TestLuaRuntime3DSampleCpuAssetAndCameraPath();
     TestLuaApplicationLifecycleAndErrors();
     std::cout << "Scripting tests passed.\n";

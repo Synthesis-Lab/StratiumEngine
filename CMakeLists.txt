@@ -41,6 +41,21 @@ function(stratium_copy_mingw_runtime target)
     endif()
 endfunction()
 
+function(stratium_copy_lua_runtime target)
+    if(TARGET StratiumEngine.LuaJIT)
+        get_target_property(lua_runtime_dll
+            StratiumEngine.LuaJIT IMPORTED_LOCATION)
+        if(lua_runtime_dll)
+            add_custom_command(TARGET "${target}" POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${lua_runtime_dll}"
+                    "$<TARGET_FILE_DIR:${target}>"
+                VERBATIM
+            )
+        endif()
+    endif()
+endfunction()
+
 if(NOT WIN32)
     message(FATAL_ERROR
         "Stratium Engine is currently focused on Windows. "
@@ -234,6 +249,7 @@ FetchContent_MakeAvailable(cgltf)
 add_subdirectory(modules/assets)
 add_subdirectory(modules/core)
 add_subdirectory(modules/scripting)
+add_subdirectory(modules/dsl)
 add_subdirectory(modules/runtime)
 add_subdirectory(modules/filesystem)
 

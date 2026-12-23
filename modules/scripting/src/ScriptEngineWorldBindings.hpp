@@ -4,13 +4,9 @@
 
 #include <sol/sol.hpp>
 
-#include <functional>
-
 namespace Stratium::Scripting::Detail {
 
-    sol::table CreateEntityModule(
-        sol::state& lua, World* world,
-        std::function<bool(ECS::Entity)> destroy_entity);
+    sol::table CreateEntityModule(sol::state& lua, World* world);
     sol::table CreateSceneModule(sol::state& lua, World* world);
     sol::table CreateCoreModule(
         sol::state& lua, World* world, const bool* scripts_running);

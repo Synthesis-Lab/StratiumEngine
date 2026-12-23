@@ -21,16 +21,11 @@ namespace Stratium::Scripting::Detail {
 
     } // namespace
 
-    sol::table CreateEntityModule(
-        sol::state& lua, World* world,
-        std::function<bool(ECS::Entity)> destroy_entity)
+    sol::table CreateEntityModule(sol::state& lua, World* world)
     {
         auto module = lua.create_table();
         module.set_function("create", [world](const std::string& name) {
             return world->CreateEntity(name);
-        });
-        module.set_function("destroy", [destroy_entity](ECS::Entity entity) {
-            return destroy_entity(entity);
         });
         module.set_function("is_alive", [world](ECS::Entity entity) {
             return world->IsAlive(entity);

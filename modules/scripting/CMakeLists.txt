@@ -154,6 +154,10 @@ add_library(StratiumEngine.Scripting STATIC
     include/StratiumEngine/Scripting/ScriptEngine.hpp
 )
 add_library(Stratium::Scripting ALIAS StratiumEngine.Scripting)
+if(STRATIUM_LUA_BACKEND_SELECTED STREQUAL "LUAJIT")
+    target_compile_definitions(StratiumEngine.Scripting PRIVATE
+        STRATIUM_SCRIPTING_LUAJIT=1)
+endif()
 target_include_directories(StratiumEngine.Scripting PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(StratiumEngine.Scripting PUBLIC cxx_std_20)
@@ -170,6 +174,7 @@ if(BUILD_TESTING)
         tests/ScriptEngineTests.cpp)
     target_link_libraries(StratiumEngine.Scripting.Tests PRIVATE Stratium::Scripting)
     target_compile_definitions(StratiumEngine.Scripting.Tests PRIVATE
+        STRATIUM_LUA_2D_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/examples/lua-2d"
         STRATIUM_LUA_3D_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/examples/lua-3d"
     )
     stratium_copy_mingw_runtime(StratiumEngine.Scripting.Tests)

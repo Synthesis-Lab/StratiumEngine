@@ -40,12 +40,12 @@ For Release, replace `windows-debug` with `windows-release`.
 
 ## Lua Runtime/Framework sample
 
-The Runtime executable is the Alpha Framework entry point. It starts a project containing `main.lua`; no game-specific C++ host or Editor UI is required. The 2D sample draws a quad, while the separate 3D sample selects a perspective camera and creates a model instance from its embedded glTF cube. A Vulkan-capable graphics driver is required to run either sample:
+The Runtime executable is the Alpha Framework entry point. It starts a project containing `main.lua`; no game-specific C++ host or Editor UI is required. CMake exposes `StratiumEngine.Runtime.App` for the 2D sample and `StratiumEngine.Runtime.App.Lua3D` for the separate 3D sample; both read `main.lua` directly from their source project, so Lua edits take effect on the next launch without relinking. Select either executable target in CLion to run that sample. The 2D sample draws a quad and quits on Space; the 3D sample selects a perspective camera and creates a model instance from its embedded glTF cube. A Vulkan-capable graphics driver is required to run either sample:
 
 ```powershell
-& $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
-& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
-& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua-3d --frames=120
+& $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
 ## Vulkan demos
@@ -82,6 +82,22 @@ The Editor source and build targets are kept on the `editor-dev` branch and are 
 - `LUA54`: selects standard Lua 5.4.8.
 
 To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure command. The LuaJIT `lua51.dll` must be deployed next to the application executable.
+
+## Isolated LuaJIT DSL validation
+
+The experimental DSL build is isolated from the MSVC/Lua 5.4 Framework presets. For local PowerShell builds, put the MSYS2 MINGW64 GCC/G++, Ninja, `mingw32-make`, and POSIX shell tools on `PATH`; the dedicated CI job runs from the MSYS2 shell. The preset uses its own `out\build\windows-luajit-dsl` directory; never reuse an MSVC or Lua 5.4 build cache.
+
+Run the compiler frontend and CLI tests first, then build and test the LuaJIT scripting/Runtime integration:
+
+```powershell
+cmake --preset windows-luajit-dsl
+cmake --build --preset windows-luajit-dsl --target StratiumEngine.DSLCompiler.CLI StratiumEngine.DSLCompiler.Tests
+ctest --test-dir out\build\windows-luajit-dsl --output-on-failure -R '^StratiumEngine\.DSLCompiler\.'
+cmake --build --preset windows-luajit-dsl --target StratiumEngine.Runtime.App.Lua2D StratiumEngine.Runtime.App.Lua3D StratiumEngine.Scripting.Tests StratiumEngine.Runtime.Tests
+ctest --test-dir out\build\windows-luajit-dsl --output-on-failure -R '^StratiumEngine\.(Scripting|Runtime)\.Tests$'
+```
+
+The dedicated `windows-luajit-dsl` GitHub Actions job uses MSYS2 and a separate build directory; it does not change the standard MSVC/Lua 5.4 matrix. The Runtime test covers both LuaJIT JIT-enabled and interpreter-only execution and verifies PUC Lua is not a DSL fallback. To compile the checked-in fixture manually, run `& .\out\build\windows-luajit-dsl\modules\dsl\stratium-dsl.exe compile modules\dsl\tests\fixtures\valid.dsl out\build\windows-luajit-dsl\valid.generated.lua`; the compiler writes a matching `.dslmap` sidecar. A true 10,000-entity ECS benchmark is deferred until typed query/iteration semantics exist; a numeric-loop proxy is not an equivalent substitute.
 
 `STRATIUM_RECOMPILE_SHADERS=OFF` disables shader compilation even if the Vulkan SDK is installed. The optional `STRATIUM_VULKAN_SDK_ROOT` or `VULKAN_SDK` variables can be used to locate `glslc`.
 

@@ -30,6 +30,18 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
+        },
+        {
+            "name": "windows-luajit-dsl",
+            "displayName": "Windows MinGW LuaJIT DSL",
+            "inherits": "windows-base",
+            "binaryDir": "${sourceDir}/out/build/windows-luajit-dsl",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++",
+                "STRATIUM_LUA_BACKEND": "LUAJIT"
+            }
         }
     ],
     "buildPresets": [
@@ -40,6 +52,10 @@
         {
             "name": "windows-release",
             "configurePreset": "windows-release"
+        },
+        {
+            "name": "windows-luajit-dsl",
+            "configurePreset": "windows-luajit-dsl"
         }
     ]
 }

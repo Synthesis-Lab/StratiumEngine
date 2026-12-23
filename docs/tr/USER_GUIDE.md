@@ -4,15 +4,16 @@ Alpha'nın birincil kullanım yolu Lua ana girişli Runtime/Framework'tür: Edit
 
 ## Alpha Runtime/Framework hızlı başlangıç
 
-Bir proje `main.lua` giriş dosyası ve isteğe bağlı `assets/` dizininden oluşur. Runtime host motor servislerini başlatır ve isteğe bağlı `init()`, `update(dt)`, `draw()` ve `quit()` callback'lerini çağırır. Dahil edilen örneği şu komutlarla çalıştırın:
+Bir proje `main.lua` giriş dosyası ve isteğe bağlı `assets/` dizininden oluşur. Runtime host motor servislerini başlatır ve isteğe bağlı `init()`, `update(dt)`, `draw()` ve `quit()` callback'lerini çağırır. CLion/CMake, 2D ve 3D örnekleri için ayrı çalıştırma hedefleri sunar:
 
 ```powershell
 cmake --preset windows-debug
-cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
-Sınırlı smoke run için `--frames=120` kullanın. Callback sözleşmesi ve güncel `stratium.*` modülleri [Lua rehberinde](LUA_GUIDE.md) açıklanır. Bu akış için C++ tarafından `Engine` veya `ScriptEngine` oluşturmanız gerekmez.
+`StratiumEngine.Runtime.App`, `examples/lua-2d` dizinini; `StratiumEngine.Runtime.App.Lua3D`, `examples/lua-3d` dizinini başlatır. İkisi de güncel kaynak `main.lua` dosyasını çalıştırma anında okur; script değişiklikleri Runtime'ı yeniden derlemeyi gerektirmez. Callback sözleşmesi ve güncel `stratium.*` modülleri [Lua rehberinde](LUA_GUIDE.md) açıklanır. Bu akış için C++ tarafından `Engine` veya `ScriptEngine` oluşturmanız gerekmez.
 
 ## 1. Modüller ve mimari
 

@@ -8,7 +8,17 @@ The Framework targets separate 2D and 3D Runtime use cases, without promising eq
 
 ## Run a Framework project
 
-A project is a directory containing `main.lua` and, optionally, an `assets/` directory. The included sample is in [`../examples/lua-2d`](../examples/lua-2d). The Runtime uses the project directory as its root and confines asset access to its `assets/` child. See [Building and testing](BUILDING.md) for Windows setup and the command to build and launch the sample.
+A project is a directory containing `main.lua` and, optionally, an `assets/` directory. CLion/CMake provides `StratiumEngine.Runtime.App` for [`../examples/lua-2d`](../examples/lua-2d) and `StratiumEngine.Runtime.App.Lua3D` for [`../examples/lua-3d`](../examples/lua-3d). Each target uses its sample source directory as the default project root and reads `main.lua` there at launch, so script edits do not require a Runtime rebuild. The Runtime confines asset access to the project's `assets/` child. See [Building and testing](BUILDING.md) for Windows setup and launch commands.
+
+## Experimental DSL projects
+
+The separate `.dsl` path is experimental and requires the isolated Windows MinGW/LuaJIT 2.1 build; the standard MSVC/Lua 5.4 Framework Runtime rejects DSL projects rather than falling back to PUC Lua. Point the Runtime at a project directory and select its DSL entry file explicitly:
+
+```powershell
+& .\out\build\windows-luajit-dsl\modules\runtime\StratiumEngine.Runtime.exe <project-root> --script=main.dsl --frames=120
+```
+
+The Runtime compiles `.dsl` source before Engine startup and runs generated Lua 5.1 through LuaJIT JIT or its interpreter. The standalone `stratium-dsl check` and `stratium-dsl compile` commands are also available; compilation emits a `.dslmap` source map. Current capabilities are limited to lifecycle, math, basic entity operations, keyboard queries, and Transform—there is no ECS collection/query API yet, so the planned 10,000-entity performance baseline is deferred. See the [DSL design](DSL_DESIGN.md) and [isolated build instructions](BUILDING.md#isolated-luajit-dsl-validation).
 
 ## Lua-first application lifecycle
 

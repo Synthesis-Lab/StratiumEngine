@@ -5,9 +5,15 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace Stratium::Runtime {
+
+    namespace Detail {
+        class ApplicationBackend;
+    }
 
     struct HostConfig {
         Graphics::RendererConfig renderer;
@@ -20,7 +26,7 @@ namespace Stratium::Runtime {
 
     class Host {
     public:
-        Host() = default;
+        Host();
         ~Host();
 
         Host(const Host&) = delete;
@@ -40,18 +46,28 @@ namespace Stratium::Runtime {
         const std::string& GetLastError() const noexcept;
 
     private:
+        struct RuntimeSourceMapLocation {
+            std::uint64_t generated_line = 1;
+            std::uint64_t source_line = 1;
+            std::uint64_t source_column = 1;
+        };
+
         bool PumpFrame();
         void CompleteFrame() noexcept;
         Graphics::FrameResult BeginRenderFrame();
+        std::string MapDslError(std::string message) const;
         bool Fail(std::string message);
 
         Engine m_engine;
         Scripting::ScriptEngine m_scripts;
+        std::unique_ptr<Detail::ApplicationBackend> m_application_backend;
         bool m_initialized = false;
         bool m_running = false;
         bool m_quit_requested = false;
         std::uint64_t m_frame_limit = 0;
         std::uint64_t m_frames_completed = 0;
+        std::filesystem::path m_dsl_source_path;
+        std::vector<RuntimeSourceMapLocation> m_dsl_source_map;
         std::string m_last_error;
     };
 

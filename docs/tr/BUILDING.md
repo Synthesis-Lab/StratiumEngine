@@ -38,12 +38,12 @@ Release için `windows-debug` yerine `windows-release` kullanın.
 
 ## Lua Runtime/Framework örneği
 
-Runtime çalıştırıcısı Alpha Framework giriş noktasıdır. `main.lua` içeren projeyi, oyuna özel C++ host veya Editor arayüzü gerektirmeden başlatır. 2D örneği quad çizer; ayrı 3D örneği perspektif kamera seçip gömülü glTF küpünden model instance'ı oluşturur. İki örneği çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
+Runtime çalıştırıcısı Alpha Framework giriş noktasıdır. `main.lua` içeren projeyi, oyuna özel C++ host veya Editor arayüzü gerektirmeden başlatır. CMake, 2D örneği için `StratiumEngine.Runtime.App`, ayrı 3D örneği için `StratiumEngine.Runtime.App.Lua3D` hedefini sunar; ikisi de `main.lua` dosyasını doğrudan kaynak proje dizininden okur, böylece Lua değişiklikleri yeniden linkleme olmadan sonraki çalıştırmada görünür. İlgili örneği çalıştırmak için CLion'da bu executable hedefini seçin. 2D örneği quad çizer ve Space ile kapanır; 3D örneği perspektif kamera seçip gömülü glTF küpünden model instance'ı oluşturur. İki örneği çalıştırmak için Vulkan destekli grafik sürücüsü gerekir:
 
 ```powershell
-& $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
-& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua --frames=120
-& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua-3d --frames=120
+& $cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+& .\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
 ## Vulkan demos
@@ -80,6 +80,22 @@ Editor kaynak kodu ve build hedefleri `editor-dev` dalında tutulur ve Beta'ya k
 - `LUA54`: standart Lua 5.4.8'i seçer.
 
 Örneğin Lua 5.4'ü seçmek için CMake yapılandırmasına `-DSTRATIUM_LUA_BACKEND=LUA54` ekleyin. LuaJIT'in `lua51.dll` dosyası uygulamanın çalıştırılabilir dosyasıyla birlikte dağıtılmalıdır.
+
+## İzole LuaJIT DSL doğrulaması
+
+Deneysel DSL derlemesi MSVC/Lua 5.4 Framework preset'lerinden ayrıdır. Yerel PowerShell derlemesinde MSYS2 MINGW64 GCC/G++, Ninja, `mingw32-make` ve POSIX shell araçlarını `PATH`'e ekleyin; özel CI işi MSYS2 shell'inde çalışır. Preset ayrı `out\build\windows-luajit-dsl` dizinini kullanır; MSVC veya Lua 5.4 build cache'ini tekrar kullanmayın.
+
+Önce compiler frontend/CLI testlerini, ardından LuaJIT scripting/Runtime entegrasyonunu derleyip test edin:
+
+```powershell
+cmake --preset windows-luajit-dsl
+cmake --build --preset windows-luajit-dsl --target StratiumEngine.DSLCompiler.CLI StratiumEngine.DSLCompiler.Tests
+ctest --test-dir out\build\windows-luajit-dsl --output-on-failure -R '^StratiumEngine\.DSLCompiler\.'
+cmake --build --preset windows-luajit-dsl --target StratiumEngine.Runtime.App.Lua2D StratiumEngine.Runtime.App.Lua3D StratiumEngine.Scripting.Tests StratiumEngine.Runtime.Tests
+ctest --test-dir out\build\windows-luajit-dsl --output-on-failure -R '^StratiumEngine\.(Scripting|Runtime)\.Tests$'
+```
+
+Ayrı `windows-luajit-dsl` GitHub Actions işi MSYS2 kullanır ve standart MSVC/Lua 5.4 matrisini değiştirmez. Runtime testi LuaJIT JIT açık ve interpreter-only kiplerini doğrular; PUC Lua'nın DSL fallback'i olmadığını kontrol eder. Fixture'ı elle derlemek için `& .\out\build\windows-luajit-dsl\modules\dsl\stratium-dsl.exe compile modules\dsl\tests\fixtures\valid.dsl out\build\windows-luajit-dsl\valid.generated.lua` komutunu kullanın; compiler eşleşen `.dslmap` yan dosyasını da yazar. Tipli query/iterasyon semantiği tasarlanana kadar gerçek 10.000 entity ECS benchmark'ı ertelenmiştir; sayısal döngü proxy'si eşdeğer değildir.
 
 `STRATIUM_RECOMPILE_SHADERS=OFF`, Vulkan SDK kurulu olsa bile shader derlemesini kapatır. İsteğe bağlı `STRATIUM_VULKAN_SDK_ROOT` veya `VULKAN_SDK` değişkenleri `glslc` aracını bulmak için kullanılabilir.
 

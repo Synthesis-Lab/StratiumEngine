@@ -26,6 +26,6 @@ namespace Stratium::Scripting::Detail {
     };
 
     sol::table CreateGraphicsModule(
-        sol::state& lua, GraphicsBindingContext context);
+        sol::state& lua, GraphicsBindingContext& context);
 
 } // namespace Stratium::Scripting::Detail

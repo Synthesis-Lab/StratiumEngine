@@ -4,7 +4,6 @@
 #include <cctype>
 #include <cmath>
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -34,10 +33,9 @@ namespace Stratium::Scripting::Detail {
     } // namespace
 
     sol::table CreateGraphicsModule(
-        sol::state& lua, GraphicsBindingContext context)
+        sol::state& lua, GraphicsBindingContext& context)
     {
-        const auto bindings =
-            std::make_shared<GraphicsBindingContext>(std::move(context));
+        auto* bindings = &context;
         auto module = lua.create_table();
         module.set_function("is_available", [bindings] {
             return bindings->renderer && bindings->renderer->IsInitialized();

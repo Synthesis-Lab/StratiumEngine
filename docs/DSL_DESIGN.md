@@ -2,45 +2,70 @@
 
 **Language:** English · [Türkçe](tr/DSL_DESIGN.md)
 
-**Status:** Design proposal only. No DSL syntax, compiler, runtime backend, or custom garbage collector is implemented. Alpha and Beta continue to use the existing Lua Runtime/Framework.
+**Status:** The selected v1 contract, CPU compiler/type checker, Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented. A Windows x64 MinGW Release path and JIT/interpreter tests passed locally; the separate GitHub Actions job has not run in this session. This does not claim general platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
 
 ## Product intent
 
-The proposed language is for authoring game logic in Stratium Engine, with strategy and real-time strategy (RTS) workloads as its primary optimization target. It is not intended to be a general-purpose replacement for C++ or Lua. The language should make ECS systems and data-oriented gameplay code natural to express, while the Runtime continues to expose engine functionality through an explicit capability API.
+The language is for authoring game logic in Stratium Engine, with strategy and real-time strategy (RTS) workloads as its primary optimization target. It is not intended to be a general-purpose replacement for C++ or Lua. The language should make ECS systems and data-oriented gameplay code natural to express, while the Runtime continues to expose engine functionality through an explicit capability API.
 
-The language is intended to have mandatory static type declarations and a modern syntax informed by Luau's design. This is inspiration, not a promise of Luau syntax, compatibility, or implementation reuse. Exact grammar, type rules, and error behavior remain design work.
+The language uses mandatory static types and a small, deliberately specified first-version grammar. Luau is syntax inspiration only; no Luau syntax compatibility or implementation reuse is promised.
 
-## Proposed type system
+## First-version language contract
 
-Every variable, function parameter and return value, and declared component field should have an explicit type. A future type checker should reject type errors before game code runs; runtime checks remain necessary at engine/API boundaries. Exact conversion, inference, and generic rules are open decisions.
+The compiler accepts top-level function and component declarations, typed function signatures and component fields, local declarations, assignments, calls, conditionals, loops, and returns. Its initial grammar is:
 
-The following are candidate types, not a finalized language ABI:
+```text
+program          ::= { component_decl | function_decl }
+component_decl   ::= "component" IDENT "{" { field_decl } "}"
+field_decl       ::= IDENT ":" type ";"
+function_decl    ::= "fn" IDENT "(" [parameters] ")" "->" type block
+parameters       ::= parameter { "," parameter }
+parameter        ::= IDENT ":" type
+type             ::= "bool" | "i32" | "u32" | "f32" | "f64" | "string"
+                   | "Entity" | "Vec2" | "Vec3" | "Vec4" | "Quat" | "void"
+block            ::= "{" { statement } "}"
+statement        ::= local_decl ";" | assignment ";" | expression ";"
+                   | "return" [expression] ";" | if_stmt | while_stmt
+local_decl       ::= ("let" | "var") IDENT [":" type] "=" expression
+assignment       ::= lvalue "=" expression
+if_stmt          ::= "if" expression block ["else" block]
+while_stmt       ::= "while" expression block
+```
 
-| Category | Candidate types | Open questions |
-| --- | --- | --- |
-| Integers | `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64` | Whether familiar aliases such as `int` are provided; overflow and integer-division rules |
-| Floating point | `f32`, `f64` | Whether `float`/`double` are aliases; conversion and determinism requirements |
-| Scalar values | `bool`, `char`, `string` | Character encoding and width; string encoding and ownership |
-| Engine values | `vec2`, `vec3`, `vec4`, `quat`, `Entity` | Canonical names, serialization, and which ECS component types are script-visible |
+Expressions in this slice are literals, local names, vector/quaternion value fields, statically resolved function calls, parentheses, unary `!`/`-`, arithmetic `+ - * / %`, comparisons, equality, boolean `&&`/`||`, and explicit numeric `as` casts. Functions are statically called; the first slice has no function values, closures, varargs, generics, user-defined operator overloads, dynamic dispatch, tables/maps, reflection, macros, or async constructs. Component declarations define typed schemas, but runtime construction/access of those declared components is outside this compiler-front-end slice. Component fields must use a non-`void` type from the table above; names are unique within each declaration.
 
-The language must not collapse numeric values into one dynamically typed `number` type. Fixed-width candidates are intended to make storage and API boundaries explicit; they still require specified overflow, conversion, and serialization behavior before implementation.
+Every function parameter, return type, and component field has an explicit type. Both `let` (immutable) and `var` (mutable) locals require an initializer. A local may omit its annotation only when that initializer has one statically known type; the inferred type is fixed for the local's lifetime. There is no `any`, untyped `nil`, implicit dynamic conversion, or inference for public function/component interfaces. A numeric literal may take the explicitly expected type when it is representable; otherwise an uncontextualized integer literal defaults to `i32` and a decimal/exponent literal to `f64`.
+
+The v1 value types are `bool`, `i32`, `u32`, `f32`, `f64`, UTF-8 `string`, opaque `Entity`, and value types `Vec2`, `Vec3`, `Vec4`, and `Quat`. `i64`, `u64`, `char`, and dynamic collections are excluded from this slice; 64-bit integer representation and storage semantics must be designed separately rather than silently relying on LuaJIT's number representation.
+
+Numeric operations require operands of the same type. Integer arithmetic is checked: overflow, unsigned underflow, division/remainder by zero, and signed minimum divided by `-1` produce a source-mapped runtime error rather than wrapping. Integer division truncates toward zero. Numeric conversion requires an explicit `as` cast: integer-to-integer narrowing is range-checked; float-to-integer requires a finite, integral, in-range value; integer/float conversion is explicit, with `f32` rounding to IEEE-754 binary32 and `f64` using binary64. `f32` operations round to binary32; float operations otherwise follow IEEE-754. Engine capabilities validate values such as transforms when their APIs require finite inputs.
+
+Strings are immutable UTF-8 values owned by the DSL VM. Passing a string to a host capability copies or consumes it for that call; a C++ binding must not retain a pointer into Lua-managed string storage. Entity and vector values are opaque/value-semantic API types, not native pointers. These rules apply regardless of the LuaJIT garbage collector and do not expose FFI.
+
+The standalone `stratium-dsl` compiler type-checks `.dsl` source before emitting Lua 5.1-compatible source and a deterministic `.dslmap` sidecar. Each generated Lua source span maps back to the original DSL file, line, and column; compiler and Runtime diagnostics report original source locations. The current v1 grammar has no import declarations and compiles one source file at a time; generated programs do not use runtime `require` or arbitrary module loading.
+
+## Compiler frontend CLI
+
+The CPU CLI provides `stratium-dsl check <source.dsl>` to lex, parse, and type-check source with stable file/line/column diagnostics, and `stratium-dsl compile <source.dsl> [output.lua]` to emit readable Lua 5.1-compatible source plus a deterministic `.dslmap` sidecar. When `output.lua` is omitted, the compiler replaces the input extension with `.lua` and `.dslmap` respectively.
 
 ## Execution and Runtime boundary
 
-The DSL's execution substrate is LuaJIT 2.1, targeting a deliberately constrained Lua 5.1-compatible form. The target behavior is LuaJIT JIT execution on supported platforms and LuaJIT's interpreter where JIT is unavailable or disabled. PUC Lua is not a fallback for DSL projects. The exact platform support matrix and LuaJIT deployment details must be validated before a prototype is accepted.
+The first compiler-to-Runtime vertical slice is implemented: the standalone CLI emits readable Lua 5.1 source and source mapping, and `.dsl` projects execute only on LuaJIT 2.1. LuaJIT's JIT is used when enabled; the same VM runs its interpreter when JIT is disabled or unavailable. Runtime tests exercise both modes. PUC Lua 5.4 is never a DSL backend or fallback.
 
-This requirement applies only to the future DSL. It does not change the existing Lua Framework backend configuration, which currently supports LuaJIT and Lua 5.4; existing Lua projects remain on that path unless a separate decision changes it.
+This DSL path does not change the existing Lua Framework backend configuration, which continues to support LuaJIT and Lua 5.4; existing Lua projects remain on that path.
 
-The previously selected Runtime architecture remains a language-neutral backend contract: Runtime selects a backend, Core remains independent of scripting implementations, and both language backends use an explicit Engine Capability API. A first compiler experiment may type-check DSL source and lower a small subset to LuaJIT-accepted code. That is a prototype option, not a final commitment to source transpilation or a replacement for the shared backend boundary.
+Use sol2 for the host-side C++ capability bindings. LuaJIT FFI is reserved for explicitly reviewed compiler/host interop where it is necessary; it is not exposed in the DSL environment and does not provide DSL code with native pointers, arbitrary library calls, or operating-system access.
+
+`RuntimeHost` selects Lua or DSL through a narrow application-backend boundary; both currently use the owned `ScriptEngine`, while Core remains independent of scripting implementations. The DSL compiler is not embedded into Core or the existing Lua Framework backend.
 
 ```mermaid
 graph LR
 Host[Runtime Host] --> Contract[Backend Contract]
 Contract --> Lua[Existing Lua Backend]
-Contract --> DSL[Future DSL Backend]
-DSL --> Frontend[Parser And Type Checker]
-Frontend --> Target[Restricted LuaJIT Target]
-Target --> LuaJIT[LuaJIT 2.1]
+Contract --> DSL[DSL Backend]
+DSL --> Compiler[Standalone DSL Compiler]
+Compiler --> Target[Generated Lua 5.1 And Source Map]
+Target --> LuaJIT[LuaJIT 2.1 JIT Or Interpreter]
 Lua --> API[Engine Capability API]
 LuaJIT --> API
 API --> Modules[Approved Engine Modules]
@@ -53,7 +78,7 @@ API --> Modules[Approved Engine Modules]
 - Structural ECS changes during iteration should use a deferred command path and be applied outside the iteration, consistent with the engine's existing ECS mutation rules.
 - The language may expose engine-specific math and entity types, but the exact query syntax, scheduling model, access rules, and parallel execution semantics are open design decisions.
 
-The initial performance protocol should reuse the roadmap baseline: Windows Release, CPU-only, 10,000 entities, 1,000 frames, three runs, and median/p95 script time and allocations compared with equivalent C++ ECS work. Treat Lua as failing the current performance gate only if p95 exceeds twice the C++ result in all three runs. Record hardware, compiler, backend, and workload details; do not include GPU time. Define an additional GC-pause threshold before using it as a pass/fail criterion.
+The planned performance protocol remains Windows Release, CPU-only, 10,000 entities, 1,000 frames, three runs, and median/p95 script time and allocations compared with equivalent C++ ECS work. This benchmark is explicitly deferred until the DSL has typed ECS query/iteration semantics: the current slice has no collections, component runtime access, or entity queries, so it cannot express the target workload. Do not substitute a numeric-loop proxy or report performance claims. Once the API exists, record hardware, compiler, backend, and workload details without GPU time, and define an additional GC-pause threshold before using it as a pass/fail criterion.
 
 ## Memory management and garbage collection
 
@@ -63,21 +88,39 @@ Because LuaJIT's collector is integrated with its VM, replacing it is a separate
 
 ## Capability boundary and threat model
 
-DSL code should receive no ambient operating-system access or arbitrary file access. It should call only individually approved engine capabilities. If a filesystem operation is needed, expose only selected operations and constrain paths to the project root; do not inherit the complete `FileSystem` API automatically. Dangerous standard/runtime facilities such as `io`, `os`, `debug`, package/dynamic loading, and LuaJIT FFI should not be exposed to game scripts.
+The currently implemented DSL Engine capability allowlist is intentionally narrower than the existing Lua Framework API and is granted per operation, not by forwarding whole Lua tables:
+
+- Runtime lifecycle callbacks `init`, `update(dt)`, `draw`, and `quit`, plus an explicit `runtime.quit` request.
+- Pure typed math constructors and operations for scalar/vector/quaternion values.
+- Entity creation/destruction/liveness.
+- Read-only keyboard down/pressed queries.
+- Transform position get/set and translation operations.
+
+Typed math constructors/operations and Runtime lifecycle callbacks are also implemented. Runtime and compiler tests reject unapproved facilities. Scene/camera/light, component access, entity query/iteration, assets, graphics, audio, physics, and filesystem capabilities remain future work; an existing Lua module does not automatically grant its functions to DSL code. The Runtime environment omits `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile`, dynamic `load`/`loadstring`, LuaJIT `ffi`/`jit`, and arbitrary filesystem/module access.
 
 This is an API capability boundary for trusted project game code, not OS-level isolation. It does not promise safety against malicious or compromised projects, untrusted mods, or native-code vulnerabilities in the engine or LuaJIT. Strong isolation for untrusted content would require a separately scoped process/OS security design.
 
-## Decisions required before implementation
+## LuaJIT support and validation matrix
 
-- Final primitive type names and widths; overflow, casts, integer division, floating-point, and serialization semantics.
-- The meaning and encoding of `char` and `string`, including ownership and lifetime across the VM boundary.
-- Exact grammar and which Luau-inspired constructs are adopted; Luau compatibility is not assumed.
-- ECS query syntax, component access guarantees, deferred-command API, scheduling, and threading model.
-- The first compiler prototype's lowering strategy and how it fits the shared Runtime backend contract.
-- Supported LuaJIT platforms, interpreter fallback validation, and deployment/update policy.
+LuaJIT upstream documents Windows x86, x64, and ARM64, and multiple POSIX operating systems/architectures; LuaJIT's v2.1 JIT support is architecture-dependent. These upstream statements are not Stratium platform promises. The upstream [status matrix](https://luajit.org/status.html), [build instructions](https://luajit.org/install.html), and [runtime options](https://luajit.org/running.html) are the reference sources; `-joff` runs the LuaJIT interpreter without the JIT compiler.
+
+| Target/configuration | Upstream/runtime fact | Stratium status |
+| --- | --- | --- |
+| Windows x64, MinGW | LuaJIT 2.1 has an upstream build path; the repository path requires MinGW, `mingw32-make`, POSIX shell tools, and the `windows-luajit-dsl` preset. | Local Release configure/build, compiler/runtime CTest, JIT/interpreter execution, and 2D/3D Runtime smoke checks passed; the separate GitHub Actions job is added but has not run in this session. This is validation evidence, not a broader platform support claim. |
+| Windows MSVC | Upstream documents an MSVC build script, but this repository's current LuaJIT CMake selection rejects non-MinGW toolchains. | Existing Framework CI remains MSVC + Lua 5.4; it does not validate LuaJIT or the DSL. |
+| Windows x86/ARM64 | Listed upstream, but no matching Stratium DSL build configuration or test evidence is established here. | Not claimed as supported. |
+| Linux/macOS/other upstream platforms | Some are listed by LuaJIT upstream. | Not official Stratium targets; no support claim or DSL validation is made. |
+| LuaJIT interpreter-only | LuaJIT can disable JIT and continue interpreting Lua 5.1 code. | Verified by the isolated Runtime CTest alongside JIT-enabled execution. |
+
+The isolated compiler/runtime gate is configured separately from the ordinary `windows-debug`/`windows-release` MSVC + Lua 5.4 Framework CI and cache. The MinGW/LuaJIT Release path has local validation evidence; its GitHub Actions job still needs an Actions run, and no other platform is claimed. If LuaJIT is unavailable, DSL startup fails clearly and never selects PUC Lua.
+
+## Remaining DSL gates
+
+- Typed ECS query/iteration syntax and component runtime access; the 10,000-entity/1,000-frame performance baseline is blocked on this design.
+- Remaining Engine capability signatures and versioning, including planned scene, asset, graphics, audio, and physics APIs.
+- LuaJIT packaging/update policy and the pending GitHub Actions result for the isolated Windows MinGW job; do not infer support for other platforms from upstream status.
 - Quantitative GC pause, heap, and allocation budgets, to be set from representative measurements before deciding whether LuaJIT's collector is insufficient.
-- The approved capability inventory, including whether any narrowly scoped filesystem operations are needed.
 
 ## Scope of this brief
 
-This document records goals, constraints, and open design questions. It does not start DSL compiler/VM implementation, change current Lua behavior or backend selection, modify CMake targets, or authorize Editor work. The DSL remains a future decision-gated direction; see the [roadmap](ROADMAP.md).
+This document defines the selected v1 design contract and records the implemented compiler and narrow DSL Runtime slice. Local Windows x64 MinGW validation is not a general platform support promise; the GitHub Actions job remains to be run, and ECS query semantics/performance measurement are deferred. The DSL path does not change the existing Lua Framework backend or authorize Editor work. Remaining gates are tracked in the [roadmap](ROADMAP.md).

@@ -1,16 +1,25 @@
 #include "StratiumEngine/Runtime/RuntimeHost.hpp"
 
 #include "StratiumEngine/Core/Transform.hpp"
+#include "StratiumEngine/DSL/Compiler.hpp"
 #include "StratiumEngine/Graphics/OrthographicCamera.hpp"
 #include "StratiumEngine/Graphics/PerspectiveCamera.hpp"
 #include "StratiumEngine/Graphics/SceneComponents.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <sstream>
 #include <system_error>
 #include <utility>
 
 namespace Stratium::Runtime {
     namespace {
+
+        constexpr std::uintmax_t MaximumDslSourceBytes = 1024u * 1024u;
 
         bool IsWithinRoot(
             const std::filesystem::path& root,
@@ -26,6 +35,57 @@ namespace Stratium::Runtime {
                 }
             }
             return true;
+        }
+
+        bool ReadDslSource(
+            const std::filesystem::path& path, std::string& source,
+            std::string& error)
+        {
+            std::error_code file_error;
+            const auto file_size = std::filesystem::file_size(path, file_error);
+            if (file_error) {
+                error = "Could not determine DSL source size: " + path.string();
+                return false;
+            }
+            if (file_size > MaximumDslSourceBytes) {
+                error = "DSL source exceeds the 1 MiB Runtime limit: " +
+                    path.string();
+                return false;
+            }
+
+            std::ifstream input(path, std::ios::binary);
+            if (!input) {
+                error = "Could not open DSL source: " + path.string();
+                return false;
+            }
+            source.assign(
+                std::istreambuf_iterator<char>{input},
+                std::istreambuf_iterator<char>{});
+            if (input.bad()) {
+                error = "Could not read DSL source: " + path.string();
+                return false;
+            }
+            error.clear();
+            return true;
+        }
+
+        std::string FormatDslDiagnostics(
+            const std::vector<DSL::Diagnostic>& diagnostics)
+        {
+            std::ostringstream message;
+            for (std::size_t index = 0; index < diagnostics.size(); ++index) {
+                const auto& diagnostic = diagnostics[index];
+                if (index > 0) {
+                    message << '\n';
+                }
+                message << diagnostic.location.source << ':'
+                        << diagnostic.location.line << ':'
+                        << diagnostic.location.column << ": "
+                        << diagnostic.code << ": " << diagnostic.message;
+            }
+            return message.str().empty()
+                ? "DSL compilation failed without a diagnostic."
+                : message.str();
         }
 
         struct RuntimeCamera {
@@ -57,6 +117,72 @@ namespace Stratium::Runtime {
 
     } // namespace
 
+    namespace Detail {
+        class ApplicationBackend {
+        public:
+            explicit ApplicationBackend(Scripting::ScriptEngine& scripts)
+                : m_scripts(scripts)
+            {
+            }
+
+            virtual ~ApplicationBackend() = default;
+
+            virtual bool Load(
+                const std::filesystem::path& script_path,
+                const std::string& generated_source) = 0;
+
+            bool Start()
+            {
+                return m_scripts.StartApplication();
+            }
+
+            bool Update(float delta_seconds)
+            {
+                return m_scripts.UpdateApplication(delta_seconds);
+            }
+
+            bool Draw()
+            {
+                return m_scripts.DrawApplication();
+            }
+
+            bool Stop()
+            {
+                return m_scripts.StopApplication();
+            }
+
+        protected:
+            Scripting::ScriptEngine& m_scripts;
+        };
+
+        class LuaApplicationBackend final : public ApplicationBackend {
+        public:
+            using ApplicationBackend::ApplicationBackend;
+
+            bool Load(
+                const std::filesystem::path& script_path,
+                const std::string&) override
+            {
+                return m_scripts.LoadApplicationFile(script_path);
+            }
+        };
+
+        class DslApplicationBackend final : public ApplicationBackend {
+        public:
+            using ApplicationBackend::ApplicationBackend;
+
+            bool Load(
+                const std::filesystem::path& script_path,
+                const std::string& generated_source) override
+            {
+                return m_scripts.LoadApplicationSource(
+                    generated_source, script_path.string());
+            }
+        };
+    } // namespace Detail
+
+    Host::Host() = default;
+
     Host::~Host()
     {
         Shutdown();
@@ -72,6 +198,9 @@ namespace Stratium::Runtime {
         m_running = false;
         m_frame_limit = config.frame_limit;
         m_frames_completed = 0;
+        m_dsl_source_path.clear();
+        m_dsl_source_map.clear();
+        m_application_backend.reset();
 
         std::error_code filesystem_error;
         const auto project_root = std::filesystem::weakly_canonical(
@@ -95,6 +224,43 @@ namespace Stratium::Runtime {
             filesystem_error) {
             return Fail("Runtime main script does not exist: " +
                 main_script.string());
+        }
+
+        const auto script_extension = main_script.extension();
+        const bool is_dsl_script = script_extension == ".dsl";
+        if (!is_dsl_script && script_extension != ".lua") {
+            return Fail("Runtime main script must use the .lua or .dsl extension.");
+        }
+        if (config.scripting.dsl_runtime && !is_dsl_script) {
+            return Fail(
+                "DSL Runtime mode requires a .dsl main script; PUC Lua is not "
+                "a DSL backend.");
+        }
+        if (is_dsl_script && !Scripting::ScriptEngine::SupportsDslRuntime()) {
+            return Fail(
+                "DSL projects require the LuaJIT 2.1 backend; this Runtime "
+                "was built with PUC Lua, which is not supported for DSL.");
+        }
+
+        std::optional<DSL::GeneratedProgram> dsl_program;
+        if (is_dsl_script) {
+            std::string source;
+            std::string source_error;
+            if (!ReadDslSource(main_script, source, source_error)) {
+                return Fail(source_error);
+            }
+            auto compilation = DSL::CompileSource(source, main_script.string());
+            if (!compilation.Succeeded()) {
+                return Fail(FormatDslDiagnostics(compilation.diagnostics));
+            }
+            dsl_program = std::move(compilation.generated);
+            m_dsl_source_path = main_script;
+            m_dsl_source_map.reserve(dsl_program->source_map.size());
+            for (const auto& entry : dsl_program->source_map) {
+                m_dsl_source_map.push_back({
+                    entry.generated_line, entry.source.line,
+                    entry.source.column});
+            }
         }
 
         const auto asset_root = project_root / "assets";
@@ -126,22 +292,38 @@ namespace Stratium::Runtime {
         services.physics = &m_engine.GetPhysics();
         services.physics_2d = &m_engine.GetPhysics2D();
         services.request_quit = [this] { RequestQuit(); };
+        auto scripting_config = config.scripting;
+        scripting_config.dsl_runtime = is_dsl_script;
         if (!m_scripts.Initialize(
-                m_engine.GetWorld(), services, config.scripting)) {
+                m_engine.GetWorld(), services, scripting_config)) {
             const auto error = m_scripts.GetLastError();
             m_scripts.Shutdown();
             m_engine.Shutdown();
             return Fail(error);
         }
 
+        if (is_dsl_script) {
+            m_application_backend =
+                std::make_unique<Detail::DslApplicationBackend>(m_scripts);
+        } else {
+            m_application_backend =
+                std::make_unique<Detail::LuaApplicationBackend>(m_scripts);
+        }
+
         m_initialized = true;
         m_running = true;
-        if (!m_scripts.LoadApplicationFile(main_script)) {
+        const std::string empty_generated_source;
+        const auto& generated_source = dsl_program
+            ? dsl_program->lua_source
+            : empty_generated_source;
+        const bool loaded = m_application_backend->Load(
+            main_script, generated_source);
+        if (!loaded) {
             const auto error = m_scripts.GetLastError();
             Shutdown();
             return Fail(error);
         }
-        if (!m_scripts.StartApplication()) {
+        if (!m_application_backend->Start()) {
             const auto error = m_scripts.GetLastError();
             Shutdown();
             return Fail(error);
@@ -183,7 +365,7 @@ namespace Stratium::Runtime {
         callbacks.update = [this, &callback_error](
                                World&, float delta_seconds) {
             m_scripts.Update(delta_seconds);
-            if (!m_scripts.UpdateApplication(delta_seconds)) {
+            if (!m_application_backend->Update(delta_seconds)) {
                 callback_error = m_scripts.GetLastError();
             }
         };
@@ -196,7 +378,7 @@ namespace Stratium::Runtime {
         if (!m_running) {
             return true;
         }
-        if (!m_scripts.DrawApplication()) {
+        if (!m_application_backend->Draw()) {
             return Fail(m_scripts.GetLastError());
         }
         if (!m_running) {
@@ -294,13 +476,14 @@ namespace Stratium::Runtime {
         m_quit_requested = false;
         bool succeeded = true;
         if (m_scripts.IsInitialized()) {
-            if (!m_scripts.StopApplication()) {
+            if (m_application_backend && !m_application_backend->Stop()) {
                 m_last_error = m_scripts.GetLastError();
                 succeeded = false;
             }
             m_scripts.StopScripts();
             m_scripts.Shutdown();
         }
+        m_application_backend.reset();
         if (m_engine.IsInitialized()) {
             m_engine.Shutdown();
         }
@@ -344,7 +527,50 @@ namespace Stratium::Runtime {
         m_last_error = message.empty()
             ? "Runtime host operation failed without an error message."
             : std::move(message);
+        m_last_error = MapDslError(std::move(m_last_error));
         return false;
+    }
+
+    std::string Host::MapDslError(std::string message) const
+    {
+        if (m_dsl_source_path.empty() || m_dsl_source_map.empty()) {
+            return message;
+        }
+        const auto source_path = m_dsl_source_path.string();
+        const auto source_position = message.find(source_path);
+        if (source_position == std::string::npos) {
+            return message;
+        }
+        const auto line_start = source_position + source_path.size() + 1;
+        if (line_start >= message.size()) {
+            return message;
+        }
+        const auto line_end = message.find(':', line_start);
+        if (line_end == std::string::npos) {
+            return message;
+        }
+        std::uint64_t generated_line = 0;
+        const auto parsed_line = std::from_chars(
+            message.data() + line_start, message.data() + line_end,
+            generated_line);
+        if (parsed_line.ec != std::errc{} ||
+            parsed_line.ptr != message.data() + line_end) {
+            return message;
+        }
+        const auto source_location = std::find_if(
+            m_dsl_source_map.begin(), m_dsl_source_map.end(),
+            [generated_line](const RuntimeSourceMapLocation& location) {
+                return location.generated_line == generated_line;
+            });
+        if (source_location == m_dsl_source_map.end()) {
+            return message;
+        }
+        const auto mapped_location = source_path + ":" +
+            std::to_string(source_location->source_line) + ":" +
+            std::to_string(source_location->source_column);
+        message.replace(
+            source_position, line_end - source_position, mapped_location);
+        return message;
     }
 
 } // namespace Stratium::Runtime

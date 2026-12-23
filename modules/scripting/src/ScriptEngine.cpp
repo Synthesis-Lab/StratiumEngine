@@ -29,6 +29,9 @@
 #include <glm/gtx/matrix_decompose.hpp>
 #undef GLM_ENABLE_EXPERIMENTAL
 #include <lua.h>
+#if defined(STRATIUM_SCRIPTING_LUAJIT)
+#include <luajit.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -37,6 +40,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -83,6 +87,117 @@ namespace Stratium::Scripting {
         {
             return (static_cast<std::uint64_t>(entity.generation) << 32) |
                    static_cast<std::uint64_t>(entity.index);
+        }
+
+        std::int64_t RequireDslInteger(
+            std::string_view type, double value)
+        {
+            if (!std::isfinite(value) || std::trunc(value) != value) {
+                throw std::runtime_error(
+                    "DSL integer operation requires an integral value.");
+            }
+            const double minimum = type == "i32" ? -2147483648.0 : 0.0;
+            const double maximum = type == "i32"
+                ? 2147483647.0 : 4294967295.0;
+            if ((type != "i32" && type != "u32") ||
+                value < minimum || value > maximum) {
+                throw std::runtime_error(
+                    "DSL integer value is outside its declared type range.");
+            }
+            return static_cast<std::int64_t>(value);
+        }
+
+        double CheckDslIntegerResult(std::string_view type, double value)
+        {
+            static_cast<void>(RequireDslInteger(type, value));
+            return value;
+        }
+
+        double DslIntegerOperation(
+            std::string_view type, std::string_view operation,
+            double left_value, double right_value)
+        {
+            const auto left = RequireDslInteger(type, left_value);
+            const auto right = RequireDslInteger(type, right_value);
+            double result = 0.0;
+            if (operation == "+") {
+                result = left_value + right_value;
+            } else if (operation == "-") {
+                result = left_value - right_value;
+            } else if (operation == "*") {
+                result = left_value * right_value;
+            } else if (operation == "/") {
+                if (right == 0) {
+                    throw std::runtime_error(
+                        "DSL integer division by zero.");
+                }
+                result = static_cast<double>(left / right);
+            } else if (operation == "%") {
+                if (right == 0) {
+                    throw std::runtime_error(
+                        "DSL integer remainder by zero.");
+                }
+                result = static_cast<double>(left % right);
+            } else {
+                throw std::runtime_error(
+                    "DSL integer operation is not supported.");
+            }
+            return CheckDslIntegerResult(type, result);
+        }
+
+        double DslFloatOperation(
+            std::string_view type, std::string_view operation,
+            double left, double right)
+        {
+            double result = 0.0;
+            if (operation == "+") {
+                result = left + right;
+            } else if (operation == "-") {
+                result = left - right;
+            } else if (operation == "*") {
+                result = left * right;
+            } else if (operation == "/") {
+                result = left / right;
+            } else if (operation == "%") {
+                result = std::fmod(left, right);
+            } else {
+                throw std::runtime_error(
+                    "DSL floating-point operation is not supported.");
+            }
+            return type == "f32"
+                ? static_cast<double>(static_cast<float>(result))
+                : result;
+        }
+
+        double DslNumericCast(std::string_view type, double value)
+        {
+            if (type == "i32" || type == "u32") {
+                return CheckDslIntegerResult(type, value);
+            }
+            if (type == "f32") {
+                return static_cast<double>(static_cast<float>(value));
+            }
+            if (type == "f64") {
+                return value;
+            }
+            throw std::runtime_error(
+                "DSL numeric cast target is not supported.");
+        }
+
+        double DslNumericNegate(std::string_view type, double value)
+        {
+            if (type == "i32" || type == "u32") {
+                static_cast<void>(RequireDslInteger(type, value));
+                return CheckDslIntegerResult(type, -value);
+            }
+            if (type == "f32") {
+                return static_cast<double>(static_cast<float>(-value));
+            }
+            if (type == "f64") {
+                return -value;
+            }
+            throw std::runtime_error(
+                "DSL unary negation type is not supported.");
         }
 
         bool EntityKeyLess(std::uint64_t left, std::uint64_t right)
@@ -159,15 +274,40 @@ namespace Stratium::Scripting {
                     "budget cannot be guaranteed.";
                 return false;
             }
+#if !defined(STRATIUM_SCRIPTING_LUAJIT)
+            if (config.dsl_runtime) {
+                m_last_error =
+                    "DSL applications require the LuaJIT 2.1 backend; "
+                    "PUC Lua is not supported.";
+                return false;
+            }
+#endif
 
+            if (!m_lua.lua_state()) {
+                m_lua = sol::state{
+                    sol::default_at_panic,
+                    Detail::LuaHeapAllocator::Reallocate,
+                    &m_heap_allocator};
+            }
+
+#if defined(STRATIUM_SCRIPTING_LUAJIT)
+            if (config.dsl_runtime && config.disable_luajit_jit &&
+                luaJIT_setmode(
+                    m_lua.lua_state(), 0,
+                    LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF) == 0) {
+                m_last_error =
+                    "LuaJIT could not switch to interpreter-only mode.";
+                return false;
+            }
+#endif
             m_lua.open_libraries(sol::lib::base);
-            if (config.open_math_library) {
+            if (!config.dsl_runtime && config.open_math_library) {
                 m_lua.open_libraries(sol::lib::math);
             }
-            if (config.open_string_library) {
+            if (!config.dsl_runtime && config.open_string_library) {
                 m_lua.open_libraries(sol::lib::string);
             }
-            if (config.open_table_library) {
+            if (!config.dsl_runtime && config.open_table_library) {
                 m_lua.open_libraries(sol::lib::table);
             }
 
@@ -188,29 +328,32 @@ namespace Stratium::Scripting {
                 m_asset_root = m_services.assets->GetRootDirectory();
             }
             BindTypes();
-            m_lua.set_function(
-                "_stratium_resolve_module",
-                [this](const std::string& name) {
-                    return ResolveModule(name);
-                });
-            const auto require_setup = m_lua.safe_script(R"(
-                local resolve_module = _stratium_resolve_module
-                require = function(name)
-                    if type(name) ~= "string" then
-                        error("module name must be a string", 2)
+            if (!config.dsl_runtime) {
+                m_lua.set_function(
+                    "_stratium_resolve_module",
+                    [this](const std::string& name) {
+                        return ResolveModule(name);
+                    });
+                const auto require_setup = m_lua.safe_script(R"(
+                    local resolve_module = _stratium_resolve_module
+                    require = function(name)
+                        if type(name) ~= "string" then
+                            error("module name must be a string", 2)
+                        end
+                        local module, message = resolve_module(name)
+                        if module == nil then
+                            error(message, 2)
+                        end
+                        return module
                     end
-                    local module, message = resolve_module(name)
-                    if module == nil then
-                        error(message, 2)
-                    end
-                    return module
-                end
-                _stratium_resolve_module = nil
-            )", sol::script_pass_on_error, "[Stratium require]");
-            if (!require_setup.valid()) {
-                m_last_error = ResultError(require_setup);
-                return false;
+                    _stratium_resolve_module = nil
+                )", sol::script_pass_on_error, "[Stratium require]");
+                if (!require_setup.valid()) {
+                    m_last_error = ResultError(require_setup);
+                    return false;
+                }
             }
+            m_dsl_runtime = config.dsl_runtime;
             m_initialized = true;
             m_last_error.clear();
             return true;
@@ -238,6 +381,11 @@ namespace Stratium::Scripting {
         {
             if (!m_initialized) {
                 m_last_error = "Scripting engine is not initialized.";
+                return false;
+            }
+            if (m_dsl_runtime) {
+                m_last_error =
+                    "Raw Lua execution is disabled in the DSL runtime.";
                 return false;
             }
 
@@ -276,6 +424,11 @@ namespace Stratium::Scripting {
                 m_last_error = "Scripting engine is not initialized.";
                 return false;
             }
+            if (m_dsl_runtime) {
+                m_last_error =
+                    "DSL applications must load compiler-generated source.";
+                return false;
+            }
             if (m_application_loaded) {
                 m_last_error = "Lua application is already loaded.";
                 return false;
@@ -284,6 +437,77 @@ namespace Stratium::Scripting {
                 return false;
             }
 
+            if (!CaptureApplicationCallback("init", m_application_init) ||
+                !CaptureApplicationCallback("update", m_application_update) ||
+                !CaptureApplicationCallback("draw", m_application_draw) ||
+                !CaptureApplicationCallback("quit", m_application_quit)) {
+                ResetApplicationCallbacks();
+                return false;
+            }
+            m_application_loaded = true;
+            m_last_error.clear();
+            return true;
+        }
+
+        bool LoadApplicationSource(
+            std::string_view source, std::string_view chunk_name)
+        {
+            if (!m_initialized) {
+                m_last_error = "Scripting engine is not initialized.";
+                return false;
+            }
+            if (!m_dsl_runtime) {
+                m_last_error =
+                    "Generated application source is reserved for the DSL runtime.";
+                return false;
+            }
+            if (m_application_loaded) {
+                m_last_error = "DSL application is already loaded.";
+                return false;
+            }
+
+            sol::table api;
+            if (!CreateDslApi(api)) {
+                return false;
+            }
+            m_application_environment = sol::environment(
+                m_lua.lua_state(), sol::create);
+            m_application_environment["__stratium_dsl_api"] = api;
+            m_application_environment.set_function(
+                "__stratium_dsl_cast",
+                [](const std::string& type, double value) {
+                    return DslNumericCast(type, value);
+                });
+            m_application_environment.set_function(
+                "__stratium_dsl_integer",
+                [](const std::string& type, const std::string& operation,
+                   double left, double right) {
+                    return DslIntegerOperation(type, operation, left, right);
+                });
+            m_application_environment.set_function(
+                "__stratium_dsl_float",
+                [](const std::string& type, const std::string& operation,
+                   double left, double right) {
+                    return DslFloatOperation(type, operation, left, right);
+                });
+            m_application_environment.set_function(
+                "__stratium_dsl_negate",
+                [](const std::string& type, double value) {
+                    return DslNumericNegate(type, value);
+                });
+
+            const std::string source_string(source);
+            const std::string chunk_string(chunk_name);
+            const auto result = RunProtected([&]() {
+                return m_lua.safe_script(
+                    source_string, m_application_environment,
+                    sol::script_pass_on_error, chunk_string,
+                    sol::load_mode::text);
+            });
+            if (!result) {
+                ResetApplicationCallbacks();
+                return false;
+            }
             if (!CaptureApplicationCallback("init", m_application_init) ||
                 !CaptureApplicationCallback("update", m_application_update) ||
                 !CaptureApplicationCallback("draw", m_application_draw) ||
@@ -623,6 +847,9 @@ namespace Stratium::Scripting {
 
         void Shutdown()
         {
+            if (!m_initialized && m_world == nullptr) {
+                return;
+            }
             std::string shutdown_error;
             if (m_application_loaded && m_application_started &&
                 !StopApplication()) {
@@ -640,6 +867,7 @@ namespace Stratium::Scripting {
                 shutdown_error = cleanup_error;
             }
             m_lua = sol::state{};
+            m_graphics_binding_context = {};
             m_heap_allocator.ClearQuotaExceeded();
             m_lua = sol::state{
                 sol::default_at_panic, Detail::LuaHeapAllocator::Reallocate,
@@ -685,7 +913,12 @@ namespace Stratium::Scripting {
         bool CaptureApplicationCallback(
             const char* name, sol::protected_function& function)
         {
-            const sol::object callback = m_lua.globals()[name];
+            sol::object callback;
+            if (m_dsl_runtime) {
+                callback = m_application_environment.get<sol::object>(name);
+            } else {
+                callback = m_lua.globals().get<sol::object>(name);
+            }
             if (callback == sol::nil) {
                 function = sol::protected_function{};
                 return true;
@@ -753,6 +986,7 @@ namespace Stratium::Scripting {
             m_application_quit = sol::protected_function{};
             m_application_loaded = false;
             m_application_started = false;
+            m_application_environment = sol::environment{};
         }
 
         sol::protected_function_result CallProtected(
@@ -871,12 +1105,44 @@ namespace Stratium::Scripting {
                 "Lua module is not allowlisted: " + name};
         }
 
+        bool CreateDslApi(sol::table& api)
+        {
+            api = m_lua.create_table();
+            const auto add_group = [this, &api](
+                const char* group_name, sol::table source,
+                std::initializer_list<const char*> capabilities) {
+                sol::table group = m_lua.create_table();
+                for (const char* capability : capabilities) {
+                    const sol::object value = source[capability];
+                    if (!value.valid() || !value.is<sol::function>()) {
+                        m_last_error = "DSL Engine capability is unavailable: " +
+                            std::string{group_name} + "." + capability;
+                        return false;
+                    }
+                    group[capability] = value;
+                }
+                api[group_name] = std::move(group);
+                return true;
+            };
+
+            return add_group("runtime", CreateRuntimeModule(), {"quit"}) &&
+                add_group("math", CreateMathModule(), {
+                    "vec2", "vec3", "vec4", "quat", "length"}) &&
+                add_group("entity", CreateEntityModule(), {
+                    "create", "destroy", "is_alive"}) &&
+                add_group("input", CreateInputModule(), {
+                    "is_key_down", "was_key_pressed"}) &&
+                add_group("transform", CreateTransformModule(), {
+                    "get_position", "set_position", "translate"});
+        }
+
         sol::table CreateEntityModule()
         {
-            return Detail::CreateEntityModule(
-                m_lua, m_world, [this](ECS::Entity entity) {
-                    return DestroyEntityFromScript(entity);
-                });
+            sol::table module = Detail::CreateEntityModule(m_lua, m_world);
+            module.set_function("destroy", [this](ECS::Entity entity) {
+                return DestroyEntityFromScript(entity);
+            });
+            return module;
         }
 
         sol::table CreateSceneModule()
@@ -962,7 +1228,8 @@ namespace Stratium::Scripting {
 
         sol::table CreateGraphicsModule()
         {
-            Detail::GraphicsBindingContext context;
+            auto& context = m_graphics_binding_context;
+            context = {};
             context.world = m_world;
             context.assets = m_services.assets;
             context.renderer = m_services.graphics;
@@ -989,7 +1256,7 @@ namespace Stratium::Scripting {
                 std::string& error) {
                 return CreateModelInstance(root, resource_id, error);
             };
-            return Detail::CreateGraphicsModule(m_lua, std::move(context));
+            return Detail::CreateGraphicsModule(m_lua, context);
         }
 
         bool BuildModelRenderVertices(
@@ -2549,6 +2816,7 @@ namespace Stratium::Scripting {
         }
 
         Detail::LuaHeapAllocator m_heap_allocator{LuaHeapQuotaBytes};
+        Detail::GraphicsBindingContext m_graphics_binding_context;
         sol::state m_lua{
             sol::default_at_panic, Detail::LuaHeapAllocator::Reallocate,
             &m_heap_allocator};
@@ -2578,9 +2846,21 @@ namespace Stratium::Scripting {
         bool m_application_started = false;
         std::string m_last_error;
         std::string m_last_script_error;
+        sol::environment m_application_environment;
+        bool m_dsl_runtime = false;
     };
 
     ScriptEngine::ScriptEngine() : m_impl(std::make_unique<Impl>()) {}
+
+    bool ScriptEngine::SupportsDslRuntime() noexcept
+    {
+#if defined(STRATIUM_SCRIPTING_LUAJIT)
+        return true;
+#else
+        return false;
+#endif
+    }
+
     ScriptEngine::~ScriptEngine()
     {
         Shutdown();
@@ -2620,6 +2900,12 @@ namespace Stratium::Scripting {
     bool ScriptEngine::LoadApplicationFile(const std::filesystem::path& path)
     {
         return m_impl && m_impl->LoadApplicationFile(path);
+    }
+
+    bool ScriptEngine::LoadApplicationSource(
+        std::string_view source, std::string_view chunk_name)
+    {
+        return m_impl && m_impl->LoadApplicationSource(source, chunk_name);
     }
 
     bool ScriptEngine::StartApplication()

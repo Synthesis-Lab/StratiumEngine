@@ -6,15 +6,16 @@ Alpha's primary usage is the Lua-first Runtime/Framework: run a project `main.lu
 
 ## Alpha Runtime/Framework quick start
 
-A project consists of a `main.lua` entry point and an optional `assets/` directory. The Runtime host initializes the engine services and calls the optional `init()`, `update(dt)`, `draw()`, and `quit()` callbacks. The included sample can be launched with:
+A project consists of a `main.lua` entry point and an optional `assets/` directory. The Runtime host initializes the engine services and calls the optional `init()`, `update(dt)`, `draw()`, and `quit()` callbacks. CLion/CMake exposes separate launch targets for the 2D and 3D samples:
 
 ```powershell
 cmake --preset windows-debug
-cmake --build --preset windows-debug --target StratiumEngine.Runtime.App
-.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe examples\lua
+cmake --build --preset windows-debug --target StratiumEngine.Runtime.App StratiumEngine.Runtime.App.Lua3D
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.exe --frames=120
+.\out\build\windows-debug\modules\runtime\StratiumEngine.Runtime.Lua3D.exe --frames=120
 ```
 
-Use `--frames=120` for a bounded smoke run. The [Lua guide](LUA_GUIDE.md) documents the callback contract and public `stratium.*` modules. You do not need to create an `Engine` or `ScriptEngine` from C++ for this workflow.
+`StratiumEngine.Runtime.App` launches `examples/lua-2d`; `StratiumEngine.Runtime.App.Lua3D` launches `examples/lua-3d`. Both load their current source `main.lua` when started, so script edits do not require a Runtime rebuild. The [Lua guide](LUA_GUIDE.md) documents the callback contract and public `stratium.*` modules. You do not need to create an `Engine` or `ScriptEngine` from C++ for this workflow.
 
 ## 1. Modules and architecture
 

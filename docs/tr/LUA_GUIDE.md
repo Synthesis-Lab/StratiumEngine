@@ -8,7 +8,17 @@ Framework, eşit özellik paritesi vaat etmeden 2D ve 3D için ayrı Runtime kul
 
 ## Framework projesini çalıştırma
 
-Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barındıran bir klasördür. Örnek [`../../examples/lua-2d`](../../examples/lua-2d) altındadır. Runtime proje klasörünü kök olarak kullanır ve asset erişimini onun `assets/` alt diziniyle sınırlar. Windows kurulumu ve örneği derleyip çalıştırma komutu için [Derleme ve test](BUILDING.md) belgesine bakın.
+Bir proje `main.lua` içeren, isteğe bağlı olarak da `assets/` dizini barındıran bir klasördür. CLion/CMake, [`../../examples/lua-2d`](../../examples/lua-2d) için `StratiumEngine.Runtime.App`, [`../../examples/lua-3d`](../../examples/lua-3d) için `StratiumEngine.Runtime.App.Lua3D` hedeflerini sunar. Her hedef kendi örnek kaynak dizinini varsayılan proje kökü olarak kullanır ve `main.lua` dosyasını çalıştırma anında doğrudan oradan okur; script değişiklikleri Runtime'ı yeniden derlemeyi gerektirmez. Runtime asset erişimini proje kökündeki `assets/` ile sınırlar. Windows kurulumu ve çalıştırma komutları için [Derleme ve test](BUILDING.md) belgesine bakın.
+
+## Deneysel DSL projeleri
+
+Ayrı `.dsl` akışı deneyseldir ve izole Windows MinGW/LuaJIT 2.1 derlemesini gerektirir; standart MSVC/Lua 5.4 Framework Runtime PUC Lua'ya geçmek yerine DSL projelerini reddeder. Runtime'ı proje dizinine yönlendirip DSL giriş dosyasını açıkça seçin:
+
+```powershell
+& .\out\build\windows-luajit-dsl\modules\runtime\StratiumEngine.Runtime.exe <proje-kökü> --script=main.dsl --frames=120
+```
+
+Runtime, Engine başlatılmadan önce `.dsl` kaynağını derler ve üretilen Lua 5.1'i LuaJIT JIT'i veya interpreter'ı üzerinden çalıştırır. Bağımsız `stratium-dsl check` ve `stratium-dsl compile` komutları da kullanılabilir; derleme `.dslmap` kaynak haritası üretir. Mevcut capability'ler lifecycle, math, temel entity işlemleri, klavye sorguları ve Transform ile sınırlıdır; henüz ECS koleksiyon/query API'si yoktur, bu nedenle planlanan 10.000 entity performans taban çizgisi ertelenmiştir. Ayrıntılar için [DSL tasarımına](DSL_DESIGN.md) ve [izole build talimatlarına](BUILDING.md#izole-luajit-dsl-doğrulaması) bakın.
 
 ## Lua ana girişli uygulama yaşam döngüsü
 
