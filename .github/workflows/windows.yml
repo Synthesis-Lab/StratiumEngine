@@ -31,7 +31,7 @@ jobs:
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@v2
         with:
-          version: '19.1'
+          version: '22'
 
       - name: Verify toolchain
         shell: pwsh
