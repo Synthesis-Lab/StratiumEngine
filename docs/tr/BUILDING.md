@@ -9,15 +9,15 @@ Bu belge, Stratium Engine'i Windows üzerinde yapılandırmak, derlemek ve test 
 - Windows C frontend'li Clang-cl; Visual Studio C++ Build Tools yalnızca Windows SDK ve linker/runtime kitaplıkları için gerekir, C/C++ derleyicisi olarak MSVC kullanılmaz
 - Ninja
 - İlk yapılandırmada FetchContent bağımlılıklarını indirmek için internet erişimi
-- Depodaki LuaJIT CMake entegrasyonu hâlâ MinGW'ye özel bir build yolu kullanır; ancak MinGW proje araç zinciri politikasından çıkarılmıştır. Bu depoda henüz desteklenen Clang tabanlı LuaJIT/DSL build yolu yoktur.
+- LuaJIT 2.1, Windows'ta doğrudan CMake üzerinden `clang-cl` ile derlenir (artık MinGW, `mingw32-make` veya POSIX shell gerekmez).
 
 SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2 ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
 
 ## Derleyici politikası ve GitHub Actions araç zinciri
 
-Motor ve DSL yalnızca Clang ailesi derleyicilerini kullanır: Windows'ta Clang-cl, Linux'ta Clang, macOS'te Apple Clang; DSL araç zinciri hedefleri iOS'te Apple Clang ve Android'de Android NDK Clang'i de içerir. MSVC ve GCC kullanılmaz. Linux/macOS/Android/iOS araç zinciri seçimleri, Windows odaklı bu dalın diğer platformları desteklediği anlamına gelmez. Mevcut DSL compiler hedefi yapılandırılan motor CMake derleyicisini devralır ve LuaJIT build entegrasyonu hâlâ MinGW'ye özeldir; benimsenen Clang tabanlı DSL/LuaJIT yolu henüz uygulanmamış veya doğrulanmamıştır.
+Motor ve DSL yalnızca Clang ailesi derleyicilerini kullanır: Windows'ta Clang-cl, Linux'ta Clang, macOS'te Apple Clang; DSL araç zinciri hedefleri iOS'te Apple Clang ve Android'de Android NDK Clang'i de içerir. MSVC ve GCC kullanılmaz. Linux/macOS/Android/iOS araç zinciri seçimleri, Windows odaklı bu dalın diğer platformları desteklediği anlamına gelmez. Windows'ta hem DSL compiler hedefi hem de LuaJIT 2.1 CMake build yolu yapılandırılan `clang-cl` araç zincirini kullanır.
 
-`windows-debug` ve `windows-release` GitHub Actions işleri LLVM/Clang 19.1'i kurar ve Visual Studio ortamını Windows SDK ile linker/runtime kitaplıkları için başlatır. CMake preset'leri C ve C++ için `clang-cl` seçer; CI, Clang-cl ve Lua 5.4 ile doğrulama yapar. Bu tercih aşağıda açıklanan yerel Lua backend'i seçeneklerini değiştirmez.
+`windows-debug` ve `windows-release` GitHub Actions işleri Windows SDK ve linker/runtime kitaplıkları için Visual Studio x64 ortamını başlatır, ardından `clang-cl` aracının `PATH` başında kalması için LLVM/Clang 19.1'i kurar, aktif araç sürümlerini yazdırır ve `STRATIUM_LUA_BACKEND=LUAJIT` ile yapılandırma yapar. CMake preset'leri C ve C++ için `clang-cl` seçer. Bu tercih aşağıda açıklanan yerel Lua backend'i seçeneklerini değiştirmez.
 
 SDL_GPU renderer Vulkan backend'ini kullanır. Vulkan SDK yapılandırma ve derleme için zorunlu değildir; kuruluysa GLSL shader'larını `glslc` ile yeniden derleyebilir. SDK olmadan depodaki önceden derlenmiş SPIR-V shader'ları kullanılır. Çalışma zamanında Vulkan destekleyen grafik sürücüsü gerekir.
 
@@ -76,8 +76,8 @@ Editor kaynak kodu ve build hedefleri `editor-dev` dalında tutulur ve Beta'ya k
 
 `STRATIUM_LUA_BACKEND` aşağıdaki değerleri alır:
 
-- `AUTO` (varsayılan): mevcut uygulama MinGW, `mingw32-make` ve POSIX shell bulunduğunda LuaJIT 2.1; aksi halde Lua 5.4.8 seçer. MinGW artık onaylı proje araç zinciri değildir; bu eski otomatik seçim desteklenen bir DSL yapılandırması sayılmaz.
-- `LUAJIT`: LuaJIT'i açıkça seçer. Mevcut uygulama MinGW ve POSIX shell gerektirir; bu, benimsenen Clang tabanlı DSL politikasıyla çelişir. Henüz desteklenen Clang tabanlı LuaJIT/DSL build yolu yoktur. Desteklenen Windows Motor iş akışında `LUA54` kullanın.
+- `AUTO` (varsayılan): Windows'ta `clang-cl` ile derlenirken LuaJIT 2.1 seçer; aksi halde Lua 5.4.8 seçer.
+- `LUAJIT`: CMake üzerinden `clang-cl` ile derlenen LuaJIT 2.1'i açıkça seçer (MinGW, `mingw32-make` veya POSIX shell gerekmez). `clang-cl` dışı derleyiciler (MSVC `cl.exe`, MinGW/GCC) açık bir CMake hatasıyla reddedilir.
 - `LUA54`: standart Lua 5.4.8'i seçer.
 
 Örneğin Lua 5.4'ü seçmek için CMake yapılandırmasına `-DSTRATIUM_LUA_BACKEND=LUA54` ekleyin. LuaJIT'in `lua51.dll` dosyası uygulamanın çalıştırılabilir dosyasıyla birlikte dağıtılmalıdır.

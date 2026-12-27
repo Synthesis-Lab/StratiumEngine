@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/DSL_DESIGN.md)
 
-**Status:** The selected v1 contract, CPU compiler/type checker, Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented. A Windows x64 MinGW Release path and JIT/interpreter tests passed historically, but MinGW is no longer an approved project toolchain and its preset/CI job were removed. The DSL compiler inherits the Engine's selected Clang compiler, while LuaJIT's CMake integration remains MinGW-specific; the complete Clang-based DSL/LuaJIT workflow is not yet implemented or validated. This does not claim general platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
+**Status:** The selected v1 contract, CPU compiler/type checker, Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented. LuaJIT 2.1 now builds directly through CMake with `clang-cl` on Windows (no MinGW, `mingw32-make`, or POSIX shell required), and both `windows-debug` and `windows-release` Clang-cl CTest suites passed 25/25 locally including LuaJIT JIT and interpreter DSL Runtime tests. A Windows x64 MinGW Release path passed historically, but MinGW is no longer an approved project toolchain and its preset/CI job were removed. This does not claim general non-Windows platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
 
 ## Product intent
 
@@ -104,24 +104,24 @@ This is an API capability boundary for trusted project game code, not OS-level i
 
 LuaJIT upstream documents Windows x86, x64, and ARM64, and multiple POSIX operating systems/architectures; LuaJIT's v2.1 JIT support is architecture-dependent. These upstream statements are not Stratium platform promises. The upstream [status matrix](https://luajit.org/status.html), [build instructions](https://luajit.org/install.html), and [runtime options](https://luajit.org/running.html) are the reference sources; `-joff` runs the LuaJIT interpreter without the JIT compiler.
 
-The Engine and DSL compiler use only Clang-family toolchains: Clang-cl on Windows, Clang on Linux, and Apple Clang on macOS; DSL targets also include Apple Clang on iOS and Android NDK Clang on Android. MSVC and GCC are not used. These compiler decisions do not imply that the current branch supports those platforms. The DSL compiler target inherits the Engine's configured CMake compiler, and LuaJIT's CMake integration still requires MinGW.
+The Engine and DSL compiler use only Clang-family toolchains: Clang-cl on Windows, Clang on Linux, and Apple Clang on macOS; DSL targets also include Apple Clang on iOS and Android NDK Clang on Android. MSVC and GCC are not used. These compiler decisions do not imply that the current branch supports those platforms. On Windows, both the DSL compiler target and the LuaJIT 2.1 CMake build use the configured `clang-cl` toolchain.
 
 | Target/configuration | Upstream/runtime fact | Stratium status |
 | --- | --- | --- |
-| Windows x64, MinGW (legacy) | LuaJIT 2.1 has an upstream build path; the old repository path required MinGW, `mingw32-make`, and POSIX shell tools. | Preset and CI job removed; prior local checks are historical only and MinGW is no longer an approved toolchain. |
-| Windows, Clang-cl | LuaJIT upstream documents a Windows build script. | The Engine's standard CI uses Clang-cl + Lua 5.4. The current LuaJIT integration rejects non-MinGW toolchains, so no Clang-based DSL/LuaJIT path is validated. |
+| Windows x64, MinGW (legacy) | LuaJIT 2.1 has an upstream build path; the old repository path required MinGW, `mingw32-make`, and POSIX shell tools. | Replaced by the CMake `clang-cl` build; preset and CI job removed, and MinGW is no longer an approved toolchain. |
+| Windows x64, Clang-cl | LuaJIT 2.1 builds directly through CMake using `minilua`, `dynasm`, `buildvm`, and `clang-cl` to emit `lua51.dll` and `lua51.lib`. | Validated locally in both `windows-debug` and `windows-release` (Clang 22.1.3, 25/25 CTest including JIT and interpreter DSL Runtime tests). `.github/workflows/windows.yml` is configured with `STRATIUM_LUA_BACKEND=LUAJIT` (remote CI run not yet verified). |
 | macOS/iOS, Linux, Android | Upstream/runtime support varies by platform and architecture. | DSL compiler toolchain intent is Apple Clang, Clang, and Android NDK Clang respectively; no matching Stratium build configuration or validation is established. |
-| LuaJIT interpreter-only | LuaJIT can disable JIT and continue interpreting Lua 5.1 code. | JIT/interpreter modes were exercised in historical local MinGW tests; this is not current supported-workflow validation. |
+| LuaJIT interpreter-only | LuaJIT can disable JIT and continue interpreting Lua 5.1 code. | Exercised in `StratiumEngine.Runtime.Tests` under both `windows-debug` and `windows-release` Clang-cl + LuaJIT builds. |
 
-There is currently no isolated DSL compiler/runtime gate for the adopted Clang toolchains. Standard Windows CI now validates the Engine with Clang-cl + Lua 5.4, but does not validate LuaJIT/DSL integration; the former MinGW/LuaJIT path has only historical local validation and must not be treated as supported. If LuaJIT is unavailable, DSL startup fails clearly and never selects PUC Lua.
+Standard Windows CI is configured to validate the Engine and DSL with Clang-cl + LuaJIT 2.1 (`STRATIUM_LUA_BACKEND=LUAJIT`); locally, both `windows-debug` and `windows-release` passed 25/25 CTest with Clang-cl + LuaJIT 2.1. If LuaJIT is unavailable, DSL startup fails clearly and never selects PUC Lua.
 
 ## Remaining DSL gates
 
 - Typed ECS query/iteration syntax and component runtime access; the 10,000-entity/1,000-frame performance baseline is blocked on this design.
 - Remaining Engine capability signatures and versioning, including planned scene, asset, graphics, audio, and physics APIs.
-- Migrate the LuaJIT build integration to Clang and define supported platform configurations plus deterministic DSL validation before claiming support.
+- Verify the updated Clang-cl + `LUAJIT` GitHub Actions workflow on a remote run, and define supported non-Windows platform configurations before claiming support beyond Windows.
 - Quantitative GC pause, heap, and allocation budgets, to be set from representative measurements before deciding whether LuaJIT's collector is insufficient.
 
 ## Scope of this brief
 
-This document defines the selected v1 design contract and records the implemented compiler and narrow DSL Runtime slice. Earlier local Windows x64 MinGW validation is not a general platform support promise; the MinGW preset and CI job have been removed, while migration to the adopted Clang toolchains remains incomplete. ECS query semantics/performance measurement are also deferred. The DSL path does not change the existing Lua Framework backend or authorize Editor work. Remaining gates are tracked in the [roadmap](ROADMAP.md).
+This document defines the selected v1 design contract and records the implemented compiler and narrow DSL Runtime slice. The Windows Clang-cl LuaJIT build integration is now implemented and validated locally in Debug and Release (25/25 CTest), and `.github/workflows/windows.yml` is configured for Clang-cl + `LUAJIT` (remote CI run pending). Non-Windows support and ECS query semantics/performance measurement remain deferred. The DSL path does not change the existing Lua Framework backend or authorize Editor work. Remaining gates are tracked in the [roadmap](ROADMAP.md).

@@ -11,15 +11,15 @@ This guide covers the tools and commands needed to configure, build, and test St
 - Clang-cl (the Windows Clang frontend); Visual Studio C++ Build Tools provide the Windows SDK and linker/runtime libraries, not the C/C++ compiler
 - Ninja
 - Internet access on the first configure to fetch dependencies
-- The checked-in LuaJIT CMake integration still uses a MinGW-specific build path, but MinGW has been dropped from the project toolchain policy. There is not yet a supported Clang-based LuaJIT/DSL build path in this repository.
+- LuaJIT 2.1 is built directly through CMake using `clang-cl` on Windows (MinGW, `mingw32-make`, and POSIX shell tools are no longer required).
 
 SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
 
 ## Compiler policy and GitHub Actions toolchain
 
-The Engine and DSL use only Clang-family compilers: Clang-cl on Windows, Clang on Linux, and Apple Clang on macOS; DSL toolchain targets also include Apple Clang on iOS and Android NDK Clang on Android. MSVC and GCC are not used. Linux/macOS/Android/iOS toolchain choices do not mean this Windows-focused branch supports those platforms. The current DSL compiler target inherits the configured Engine CMake compiler, and the LuaJIT build integration remains MinGW-specific, so the adopted Clang-based DSL/LuaJIT path is not yet implemented or validated.
+The Engine and DSL use only Clang-family compilers: Clang-cl on Windows, Clang on Linux, and Apple Clang on macOS; DSL toolchain targets also include Apple Clang on iOS and Android NDK Clang on Android. MSVC and GCC are not used. Linux/macOS/Android/iOS toolchain choices do not mean this Windows-focused branch supports those platforms. On Windows, both the DSL compiler target and the LuaJIT 2.1 CMake build use the configured `clang-cl` toolchain.
 
-The `windows-debug` and `windows-release` GitHub Actions jobs install LLVM/Clang 19.1 and initialize the Visual Studio environment for the Windows SDK and linker/runtime libraries. The CMake presets select `clang-cl` for C and C++; CI validates Clang-cl with Lua 5.4. This does not change the locally selectable Lua backends described below.
+The `windows-debug` and `windows-release` GitHub Actions jobs initialize the Visual Studio x64 environment for the Windows SDK and linker/runtime libraries, then install LLVM/Clang 19.1 so `clang-cl` stays first on `PATH`, log the active toolchain versions, and configure with `STRATIUM_LUA_BACKEND=LUAJIT`. The CMake presets select `clang-cl` for C and C++. This does not change the locally selectable Lua backend options described below.
 
 The SDL_GPU renderer uses the Vulkan backend. The Vulkan SDK is not required to configure or build; if installed, `glslc` can recompile GLSL shaders. Without it, the precompiled SPIR-V shaders in the repository are used. A Vulkan-capable graphics driver is required at runtime.
 
@@ -79,8 +79,8 @@ The Editor source and build targets are kept on the `editor-dev` branch and are 
 
 `STRATIUM_LUA_BACKEND` accepts:
 
-- `AUTO` (default): the current implementation selects LuaJIT 2.1 when MinGW, `mingw32-make`, and a POSIX shell are available; otherwise it selects Lua 5.4.8. MinGW is no longer an approved project toolchain, so this legacy auto-selection is not a supported DSL configuration.
-- `LUAJIT`: explicitly selects LuaJIT. The current implementation requires MinGW and a POSIX shell, which conflicts with the adopted Clang-based DSL policy; there is not yet a supported Clang-based LuaJIT/DSL build. Use `LUA54` for the supported Windows Engine workflow.
+- `AUTO` (default): selects LuaJIT 2.1 on Windows when compiling with `clang-cl`; otherwise selects Lua 5.4.8.
+- `LUAJIT`: explicitly selects LuaJIT 2.1 built through CMake with `clang-cl` (no MinGW, `mingw32-make`, or POSIX shell required). Non-`clang-cl` compilers (MSVC `cl.exe`, MinGW/GCC) are rejected with an explicit CMake error.
 - `LUA54`: selects standard Lua 5.4.8.
 
 To select Lua 5.4, add `-DSTRATIUM_LUA_BACKEND=LUA54` to the CMake configure command. The LuaJIT `lua51.dll` must be deployed next to the application executable.

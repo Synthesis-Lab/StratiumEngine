@@ -2,7 +2,7 @@
 
 **Dil:** Türkçe · [English](../DSL_DESIGN.md)
 
-**Durum:** Seçilen v1 sözleşmesi, CPU compiler/type checker, Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmıştır. Windows x64 MinGW Release yapılandırması ve JIT/interpreter testleri geçmişte yerelde geçmiştir; ancak MinGW artık onaylı proje araç zinciri değildir ve preset/CI işi kaldırılmıştır. DSL compiler Motor'un seçili Clang derleyicisini devralır; LuaJIT CMake entegrasyonu ise hâlâ MinGW'ye özeldir ve uçtan uca Clang tabanlı DSL/LuaJIT akışı henüz uygulanmamış veya doğrulanmamıştır. Bu sonuç genel platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
+**Durum:** Seçilen v1 sözleşmesi, CPU compiler/type checker, Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmıştır. LuaJIT 2.1 artık Windows'ta doğrudan CMake üzerinden `clang-cl` ile derlenir (MinGW, `mingw32-make` veya POSIX shell gerekmez); hem `windows-debug` hem `windows-release` Clang-cl CTest paketleri JIT ve interpreter DSL Runtime testleri dahil yerelde 25/25 geçmiştir. Windows x64 MinGW Release yapılandırması geçmişte yerelde geçmiştir; ancak MinGW artık onaylı proje araç zinciri değildir ve preset/CI işi kaldırılmıştır. Bu sonuç Windows dışı platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
 
 ## Ürün hedefi
 
@@ -104,24 +104,24 @@ Bu, güvenilir proje oyun kodu için API capability sınırıdır; OS düzeyinde
 
 LuaJIT upstream Windows x86, x64 ve ARM64 ile birden fazla POSIX işletim sistemi/mimarisini listeler; LuaJIT 2.1 JIT desteği mimariye bağlıdır. Bu upstream bilgisi Stratium platform vaadi değildir. Başvuru kaynakları upstream [durum matrisi](https://luajit.org/status.html), [build talimatları](https://luajit.org/install.html) ve [runtime seçenekleridir](https://luajit.org/running.html); `-joff`, JIT compiler'ı kapatıp LuaJIT interpreter'ını çalıştırır.
 
-Motor ve DSL compiler yalnızca Clang ailesi araç zincirlerini kullanır: Windows'ta Clang-cl, Linux'ta Clang, macOS'te Apple Clang; DSL hedefleri iOS'te Apple Clang ve Android'de Android NDK Clang'i de içerir. MSVC ve GCC kullanılmaz. Bu derleyici kararları mevcut dalın diğer platformları desteklediği anlamına gelmez. DSL compiler hedefi yapılandırılan Motor CMake derleyicisini devralır ve LuaJIT CMake entegrasyonu hâlâ MinGW gerektirir.
+Motor ve DSL compiler yalnızca Clang ailesi araç zincirlerini kullanır: Windows'ta Clang-cl, Linux'ta Clang, macOS'te Apple Clang; DSL hedefleri iOS'te Apple Clang ve Android'de Android NDK Clang'i de içerir. MSVC ve GCC kullanılmaz. Bu derleyici kararları mevcut dalın diğer platformları desteklediği anlamına gelmez. Windows'ta hem DSL compiler hedefi hem de LuaJIT 2.1 CMake build yolu yapılandırılan `clang-cl` araç zincirini kullanır.
 
 | Hedef/yapılandırma | Upstream/runtime bilgisi | Stratium durumu |
 | --- | --- | --- |
-| Windows x64, MinGW (eski yol) | LuaJIT 2.1 upstream build yolu vardır; eski repository yolu MinGW, `mingw32-make` ve POSIX shell araçları gerektiriyordu. | Preset ve CI işi kaldırılmıştır; önceki yerel kontroller yalnızca tarihsel bilgidir ve MinGW artık onaylı araç zinciri değildir. |
-| Windows, Clang-cl | LuaJIT upstream Windows build script'ini belgeler. | Motorun standart CI'ı Clang-cl + Lua 5.4 kullanır. Mevcut LuaJIT entegrasyonu MinGW dışı araç zincirini reddettiğinden Clang tabanlı DSL/LuaJIT yolu doğrulanmamıştır. |
+| Windows x64, MinGW (eski yol) | LuaJIT 2.1 upstream build yolu vardır; eski repository yolu MinGW, `mingw32-make` ve POSIX shell araçları gerektiriyordu. | CMake `clang-cl` build yolu ile değiştirildi; preset ve CI işi kaldırılmıştır ve MinGW artık onaylı araç zinciri değildir. |
+| Windows x64, Clang-cl | LuaJIT 2.1, `minilua`, `dynasm`, `buildvm` ve `clang-cl` ile doğrudan CMake üzerinden `lua51.dll` ve `lua51.lib` olarak derlenir. | Hem `windows-debug` hem `windows-release` altında yerelde doğrulandı (Clang 22.1.3, JIT ve interpreter DSL Runtime testleri dahil 25/25 CTest). `.github/workflows/windows.yml`, `STRATIUM_LUA_BACKEND=LUAJIT` ile yapılandırıldı (uzak CI koşusu henüz doğrulanmadı). |
 | macOS/iOS, Linux, Android | Upstream/runtime desteği platform ve mimariye göre değişir. | DSL compiler araç zinciri hedefi sırasıyla Apple Clang, Clang ve Android NDK Clang'dir; karşılık gelen Stratium build yapılandırması veya doğrulama yoktur. |
-| Yalnız LuaJIT interpreter'ı | LuaJIT JIT kapatılıp Lua 5.1 kodu interpreter ile çalıştırılabilir. | JIT/interpreter kipleri geçmişte yerel MinGW testlerinde çalıştırılmıştır; bu, mevcut desteklenen iş akışının doğrulaması değildir. |
+| Yalnız LuaJIT interpreter'ı | LuaJIT JIT kapatılıp Lua 5.1 kodu interpreter ile çalıştırılabilir. | `StratiumEngine.Runtime.Tests` altında hem `windows-debug` hem `windows-release` Clang-cl + LuaJIT derlemelerinde doğrulandı. |
 
-Benimsenen Clang araç zincirleri için şu anda ayrı DSL compiler/Runtime doğrulama kapısı yoktur. Standart Windows CI artık Motor'u Clang-cl + Lua 5.4 ile doğrular, ancak LuaJIT/DSL entegrasyonunu doğrulamaz; önceki MinGW/LuaJIT yolu yalnızca tarihsel yerel doğrulamadır ve destekleniyor sayılmamalıdır. LuaJIT yoksa DSL başlangıcı açık hata verir ve PUC Lua'ya geçmez.
+Standart Windows CI, Motor ve DSL'i Clang-cl + LuaJIT 2.1 (`STRATIUM_LUA_BACKEND=LUAJIT`) ile doğrulayacak şekilde yapılandırılmıştır; yerelde ise hem `windows-debug` hem `windows-release` Clang-cl + LuaJIT 2.1 ile 25/25 CTest geçmiştir. LuaJIT yoksa DSL başlangıcı açık hata verir ve PUC Lua'ya geçmez.
 
 ## Kalan DSL kapıları
 
 - Tipli ECS query/iterasyon sözdizimi ve component runtime erişimi; 10.000 entity/1.000 kare performans taban çizgisi bu tasarıma bağlıdır.
 - Scene, asset, graphics, audio ve physics API'leri dahil kalan Engine capability imzaları ve sürümleme.
-- LuaJIT build entegrasyonunu Clang'e taşıma; destek iddiasından önce platform yapılandırmalarını ve deterministik DSL doğrulamasını tanımlama.
+- Güncellenen Clang-cl + `LUAJIT` GitHub Actions iş akışını uzak bir koşuda doğrulama; Windows dışı destek iddiasından önce platform yapılandırmalarını tanımlama.
 - Temsilî ölçümlerden önce GC duraklaması, heap ve allocation bütçeleri; LuaJIT collector'ının yetersiz olup olmadığı bu değerlere göre kararlaştırılmalı.
 
 ## Bu belgenin kapsamı
 
-Bu belge seçilen v1 tasarım sözleşmesini, uygulanmış compiler'ı ve sınırlı DSL Runtime dilimini kaydeder. Önceki yerel Windows x64 MinGW doğrulaması genel platform desteği sözü değildir; MinGW preset'i ve CI işi kaldırılmış, benimsenen Clang araç zincirlerine geçiş ise tamamlanmamıştır. ECS query/performans ölçümü de ertelenmiştir. DSL yolu mevcut Lua Framework backend'ini değiştirmez ve Editor çalışmasına izin vermez. Kalan kapılar [yol haritasında](ROADMAP.md) izlenir.
+Bu belge seçilen v1 tasarım sözleşmesini, uygulanmış compiler'ı ve sınırlı DSL Runtime dilimini kaydeder. Windows Clang-cl LuaJIT build entegrasyonu uygulanmış ve Debug/Release olarak yerelde doğrulanmıştır (25/25 CTest); `.github/workflows/windows.yml` Clang-cl + `LUAJIT` için yapılandırılmıştır (uzak CI koşusu henüz doğrulanmadı). Windows dışı destek ve ECS query/performans ölçümü ertelenmiştir. DSL yolu mevcut Lua Framework backend'ini değiştirmez ve Editor çalışmasına izin vermez. Kalan kapılar [yol haritasında](ROADMAP.md) izlenir.
