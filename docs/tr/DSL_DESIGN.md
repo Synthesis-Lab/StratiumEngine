@@ -1,14 +1,14 @@
-# Stratium oyun programlama DSL'i tasarım özeti
+# Dubsar oyun programlama DSL'i tasarım özeti (Stratium Engine)
 
 **Dil:** Türkçe · [English](../DSL_DESIGN.md)
 
-**Durum:** Seçilen v1 sözleşmesi, CPU compiler/type checker, Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmıştır. LuaJIT 2.1 artık Windows'ta doğrudan CMake üzerinden `clang-cl` ile derlenir (MinGW, `mingw32-make` veya POSIX shell gerekmez); hem `windows-debug` hem `windows-release` Clang-cl CTest paketleri JIT ve interpreter DSL Runtime testleri dahil yerelde 25/25 geçmiştir. Windows x64 MinGW Release yapılandırması geçmişte yerelde geçmiştir; ancak MinGW artık onaylı proje araç zinciri değildir ve preset/CI işi kaldırılmıştır. Bu sonuç Windows dışı platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
+**Durum:** Dilin adı **Dubsar** (`.dbs`) olarak belirlenmiştir. Mevcut v1 CPU compiler/type checker (şu an `.dsl`), Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmış olup `windows-debug` ve `windows-release` altında Clang-cl + LuaJIT 2.1 ile yerelde 25/25 CTest geçmiştir (JIT ve interpreter DSL Runtime testleri dahil). `.github/workflows/windows.yml`, `STRATIUM_LUA_BACKEND=LUAJIT` ile yapılandırılmıştır (uzak CI koşusu henüz doğrulanmadı). Aşağıda kaydedilen Dubsar kararları (`f32` varsayılan ondalık literal, derleme zamanı `import stratium` / `import stratium.<module>`, derleyici tarafından üretilen kapalı LuaJIT FFI katmanıyla sandbox yürütüm ve C ABI + Lua C API üzerinden aşamalı `sol2` çıkışı) onaylanmış tasarım kararlarıdır ve henüz kodda uygulanmamıştır. Bu sonuç Windows dışı platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
 
 ## Ürün hedefi
 
-Dil, Stratium Engine'de oyun mantığı yazmak içindir; öncelikli optimizasyon alanı strateji ve gerçek zamanlı strateji (RTS) iş yükleridir. C++ veya Lua'nın genel amaçlı alternatifi olması hedeflenmez. Dil, ECS sistemlerini ve veri odaklı oyun kodunu doğal biçimde ifade etmeli; Runtime motor işlevlerini açık bir capability API'si üzerinden sunmaya devam etmelidir.
+Dil (**Dubsar**, dosya uzantısı `.dbs`), Stratium Engine'de oyun mantığı yazmak içindir; öncelikli optimizasyon alanı strateji ve gerçek zamanlı strateji (RTS) iş yükleridir. C++ veya Lua'nın genel amaçlı alternatifi olması hedeflenmez. Dil, ECS sistemlerini ve veri odaklı oyun kodunu doğal biçimde ifade etmeli; Runtime motor işlevlerini açık bir capability API'si üzerinden sunmaya devam etmelidir.
 
-Dil zorunlu statik tipler ve küçük, açıkça tanımlanmış bir ilk sürüm grameri kullanır. Luau yalnızca sözdizimi esin kaynağıdır; Luau sözdizimi uyumluluğu veya kodunun yeniden kullanılacağı taahhüt edilmez.
+Dubsar, dinamik tipe geçmeden tip bildirimi kirliliğini azaltmak için yerel başlangıç ifadesinden tip çıkarımı (`let`/`var`) kullanan statik tipli bir dildir. Luau, C#, GDScript ve Verse yalnızca sözdizimi ve ergonomi esin kaynaklarıdır; sözdizimi uyumluluğu veya kod yeniden kullanımı taahhüt edilmez ve Verse'ün spekülatif backtracking / failable-expression semantiği kapsam dışıdır.
 
 ## İlk sürüm dil sözleşmesi
 
@@ -34,7 +34,16 @@ while_stmt       ::= "while" expression block
 
 Bu dilim içindeki ifadeler literal'ler, yerel adlar, vector/quaternion değer alanları, statik olarak çözümlenen fonksiyon çağrıları, parantezler, tekli `!`/`-`, `+ - * / %` aritmetiği, karşılaştırmalar, eşitlik, boolean `&&`/`||` işlemleri ve açık sayısal `as` cast'leridir. Fonksiyonlar statik çağrılır; ilk dilimde fonksiyon değeri, closure, varargs, generic, kullanıcı tanımlı operator overload, dinamik dispatch, table/map, reflection, macro veya async yapı yoktur. Component bildirimleri tipli şemalar tanımlar; bildirilen component'leri runtime'da oluşturma/erişme bu compiler frontend diliminin dışındadır. Component alanı yukarıdaki tablodan `void` dışı bir tip kullanmalı ve alan adları bildirim içinde benzersiz olmalıdır.
 
-Her fonksiyon parametresi/dönüş tipi ve component alanı açık tip taşır. `let` (değişmez) ve `var` (değişebilir) yerel değişkenlerinin ikisi de başlangıç ifadesi gerektirir. Başlangıç ifadesinin tek bir statik tipi varsa yerel değişken tip bildirimi atlanabilir; çıkarılan tip değişkenin ömrü boyunca sabittir. `any`, tipsiz `nil`, örtük dinamik dönüşüm veya public fonksiyon/component arayüzlerinde çıkarım yoktur. Sayısal literal, temsil edilebildiği açıkça beklenen tipi alabilir; bağlamı olmayan tam sayı literal'i `i32`, ondalık/üs gösterimli literal `f64` olur.
+Her fonksiyon parametresi/dönüş tipi ve component alanı açık tip taşır. `let` (değişmez) ve `var` (değişebilir) yerel değişkenlerinin ikisi de başlangıç ifadesi gerektirir. Başlangıç ifadesinin tek bir statik tipi varsa yerel değişken tip bildirimi atlanabilir; çıkarılan tip değişkenin ömrü boyunca sabittir. `any`, tipsiz `nil`, örtük dinamik dönüşüm veya public fonksiyon/component arayüzlerinde çıkarım yoktur. Sayısal literal, temsil edilebildiği açıkça beklenen tipi alabilir; Dubsar sözleşmesinde bağlamı olmayan tam sayı literal'i `i32`, ondalık/üs gösterimli literal `f32` olur (not: mevcut v1 derleyicisi güncellenene kadar bağlamsız ondalık literal'leri hâlâ `f64` üretir).
+
+## Modül içe aktarma (`Dubsar` sözleşmesi — planlanan)
+
+Dubsar, çalışma zamanı `require` yerine derleme zamanında çözülen `import` kullanır:
+
+- `import stratium` kök motor namespace'ini bağlar; erişim nitelikli kalır (ör. `stratium.input.is_key_down(...)`).
+- `import stratium.input` yalnızca seçilen alt modülü doğrudan bağlar (ör. `input.is_key_down(...)`).
+- Kullanıcı modülü `import`'ları proje kökü içinde deterministik çözülür; döngüsel bağımlılık ve dinamik modül yükleme yasaktır.
+- Motor modülünü içe aktarmak host capability onayını asla aşamaz.
 
 İlk sürüm değer tipleri `bool`, `i32`, `u32`, `f32`, `f64`, UTF-8 `string`, opak `Entity` ve değer tipleri `Vec2`, `Vec3`, `Vec4`, `Quat`'tır. `i64`, `u64`, `char` ve dinamik koleksiyonlar bu dilimin dışındadır; LuaJIT sayı gösterimine sessizce güvenmek yerine 64-bit tamsayı gösterimi ve saklama kuralları ayrıca tasarlanmalıdır.
 
@@ -54,7 +63,18 @@ CPU CLI, kararlı dosya/satır/sütun tanılarıyla kaynağı lex/parse/tip dene
 
 Bu DSL akışı mevcut Lua Framework backend yapılandırmasını değiştirmez; Lua projeleri LuaJIT ve Lua 5.4'ü destekleyen bugünkü akışta kalır.
 
-Host tarafındaki C++ capability binding'lerinde sol2 kullanılır. LuaJIT FFI yalnızca gerekli ve ayrıca gözden geçirilmiş compiler/host interop'u için saklanır; DSL ortamına açılmaz ve DSL koduna native pointer, keyfî library çağrısı veya işletim sistemi erişimi vermez.
+## C++ / LuaJIT sınırı ve aşamalı `sol2` çıkışı
+
+Host'tan Dubsar'a yaşam döngüsü girişleri (`init`, `update`, `draw`, `quit`) **Lua C API** üzerinden çağrılır (kırılgan FFI→Lua reentrant callback'lerinden kaçınılır). Dubsar'dan motora sıcak capability çağrıları (math, entity, input, transform ve gelecekteki ECS batch/query işlemleri) ise yalnızca derleyicinin ürettiği kapalı wrapper kodu içinde düz `extern "C"` ABI'sine karşı **LuaJIT FFI** üzerinden çalışır.
+
+Dubsar kısıtlı bir capability sandbox'ında çalışır: kullanıcı `.dbs` kodu `ffi`, `jit`, `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile`, dinamik `load`/`loadstring`, ham pointer, keyfî paylaşımlı kütüphane veya OS API'lerine **erişemez**. C ABI sınırından C++ istisnası geçirilmez; UTF-8 string'ler Lua GC pointer'ı saklanmadan `(const char* ptr, uint32_t len)` ile kopyalanır.
+
+`sol2`'den çıkış aşamalıdır:
+1. `sol2`'suz Dubsar C ABI + LuaJIT FFI dikey dilimi kurulur (Lua C API ile yaşam döngüsü ve `runtime`, `math`, `entity`, `input`, `transform` capability'leri).
+2. Mevcut Lua Framework binding'leri (`Assets`, `Audio`, `Graphics`, `Physics`, `System`, `World`) modül modül ince bir C++20 Lua C API sarmalayıcısına taşınır.
+3. Tüm modüller ve testler geçtiğinde `sol2` FetchContent bağımlılığı kaldırılır.
+
+*Mevcut uygulama notu:* Bu aşamalı geçiş tamamlanana kadar `modules/scripting` içindeki mevcut binding'ler `sol2` kullanmaya devam eder.
 
 `RuntimeHost`, dar bir uygulama-backend sınırıyla Lua veya DSL'i seçer; ikisi de mevcutta sahip olunan `ScriptEngine`'i kullanırken Core scripting uygulamalarından bağımsız kalır. DSL compiler Core'a veya mevcut Lua Framework backend'ine gömülmez.
 
@@ -117,6 +137,8 @@ Standart Windows CI, Motor ve DSL'i Clang-cl + LuaJIT 2.1 (`STRATIUM_LUA_BACKEND
 
 ## Kalan DSL kapıları
 
+- Onaylanan Dubsar compiler güncellemelerini uygulama: `.dbs` uzantısı, `f32` varsayılan bağlamsız ondalık literal, derleme zamanı `import stratium` / `import stratium.<module>` ve daha zengin yerel çıkarım için `TypeTable`/`TypeId`.
+- Aşamalı `sol2` çıkışını uygulama: önce `sol2`'suz Dubsar C ABI + gizli LuaJIT FFI dikey dilimi, ardından mevcut Framework binding'lerinin modül modül Lua C API geçişi.
 - Tipli ECS query/iterasyon sözdizimi ve component runtime erişimi; 10.000 entity/1.000 kare performans taban çizgisi bu tasarıma bağlıdır.
 - Scene, asset, graphics, audio ve physics API'leri dahil kalan Engine capability imzaları ve sürümleme.
 - Güncellenen Clang-cl + `LUAJIT` GitHub Actions iş akışını uzak bir koşuda doğrulama; Windows dışı destek iddiasından önce platform yapılandırmalarını tanımlama.

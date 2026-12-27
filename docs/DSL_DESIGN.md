@@ -1,14 +1,14 @@
-# Stratium gameplay DSL design brief
+# Dubsar gameplay DSL design brief (Stratium Engine)
 
 **Language:** English · [Türkçe](tr/DSL_DESIGN.md)
 
-**Status:** The selected v1 contract, CPU compiler/type checker, Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented. LuaJIT 2.1 now builds directly through CMake with `clang-cl` on Windows (no MinGW, `mingw32-make`, or POSIX shell required), and both `windows-debug` and `windows-release` Clang-cl CTest suites passed 25/25 locally including LuaJIT JIT and interpreter DSL Runtime tests. A Windows x64 MinGW Release path passed historically, but MinGW is no longer an approved project toolchain and its preset/CI job were removed. This does not claim general non-Windows platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
+**Status:** The language is named **Dubsar** (`.dbs`). The existing v1 CPU compiler/type checker (currently `.dsl`), Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented and validated locally with Clang-cl + LuaJIT 2.1 in both `windows-debug` and `windows-release` (25/25 CTest including JIT and interpreter DSL Runtime tests). `.github/workflows/windows.yml` is configured with `STRATIUM_LUA_BACKEND=LUAJIT` (remote CI run not yet verified). The Dubsar decisions recorded below (`f32` default float literal, compile-time `import stratium` / `import stratium.<module>`, sandboxed execution with hidden compiler-emitted LuaJIT FFI, and phased `sol2` exit via C ABI + Lua C API) are approved design decisions not yet implemented in code. This does not claim general non-Windows platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
 
 ## Product intent
 
-The language is for authoring game logic in Stratium Engine, with strategy and real-time strategy (RTS) workloads as its primary optimization target. It is not intended to be a general-purpose replacement for C++ or Lua. The language should make ECS systems and data-oriented gameplay code natural to express, while the Runtime continues to expose engine functionality through an explicit capability API.
+The language (**Dubsar**, file extension `.dbs`) is for authoring game logic in Stratium Engine, with strategy and real-time strategy (RTS) workloads as its primary optimization target. It is not intended to be a general-purpose replacement for C++ or Lua. The language should make ECS systems and data-oriented gameplay code natural to express, while the Runtime continues to expose engine functionality through an explicit capability API.
 
-The language uses mandatory static types and a small, deliberately specified first-version grammar. Luau is syntax inspiration only; no Luau syntax compatibility or implementation reuse is promised.
+Dubsar uses static typing with local initializer-based type inference (`let`/`var`) to avoid annotation clutter without introducing dynamic typing. Luau, C#, GDScript, and Verse are syntax and ergonomics references only; no syntax compatibility or implementation reuse is promised, and Verse speculative backtracking/failable-expression semantics are out of scope.
 
 ## First-version language contract
 
@@ -34,7 +34,16 @@ while_stmt       ::= "while" expression block
 
 Expressions in this slice are literals, local names, vector/quaternion value fields, statically resolved function calls, parentheses, unary `!`/`-`, arithmetic `+ - * / %`, comparisons, equality, boolean `&&`/`||`, and explicit numeric `as` casts. Functions are statically called; the first slice has no function values, closures, varargs, generics, user-defined operator overloads, dynamic dispatch, tables/maps, reflection, macros, or async constructs. Component declarations define typed schemas, but runtime construction/access of those declared components is outside this compiler-front-end slice. Component fields must use a non-`void` type from the table above; names are unique within each declaration.
 
-Every function parameter, return type, and component field has an explicit type. Both `let` (immutable) and `var` (mutable) locals require an initializer. A local may omit its annotation only when that initializer has one statically known type; the inferred type is fixed for the local's lifetime. There is no `any`, untyped `nil`, implicit dynamic conversion, or inference for public function/component interfaces. A numeric literal may take the explicitly expected type when it is representable; otherwise an uncontextualized integer literal defaults to `i32` and a decimal/exponent literal to `f64`.
+Every function parameter, return type, and component field has an explicit type. Both `let` (immutable) and `var` (mutable) locals require an initializer. A local may omit its annotation only when that initializer has one statically known type; the inferred type is fixed for the local's lifetime. There is no `any`, untyped `nil`, implicit dynamic conversion, or inference for public function/component interfaces. A numeric literal may take the explicitly expected type when it is representable; otherwise an uncontextualized integer literal defaults to `i32` and a decimal/exponent literal defaults to `f32` in the Dubsar contract (note: the existing v1 compiler still defaults uncontextualized float literals to `f64` until updated).
+
+## Module imports (`Dubsar` contract — planned)
+
+Dubsar replaces runtime `require` with compile-time `import`:
+
+- `import stratium` binds the root engine namespace so calls remain qualified (e.g., `stratium.input.is_key_down(...)`).
+- `import stratium.input` binds the selected submodule directly (e.g., `input.is_key_down(...)`).
+- User-module imports resolve deterministically within the project root without circular dependencies or dynamic runtime loading.
+- Importing an engine module never bypasses host capability approval.
 
 The v1 value types are `bool`, `i32`, `u32`, `f32`, `f64`, UTF-8 `string`, opaque `Entity`, and value types `Vec2`, `Vec3`, `Vec4`, and `Quat`. `i64`, `u64`, `char`, and dynamic collections are excluded from this slice; 64-bit integer representation and storage semantics must be designed separately rather than silently relying on LuaJIT's number representation.
 
@@ -54,7 +63,18 @@ The first compiler-to-Runtime vertical slice is implemented: the standalone CLI 
 
 This DSL path does not change the existing Lua Framework backend configuration, which continues to support LuaJIT and Lua 5.4; existing Lua projects remain on that path.
 
-Use sol2 for the host-side C++ capability bindings. LuaJIT FFI is reserved for explicitly reviewed compiler/host interop where it is necessary; it is not exposed in the DSL environment and does not provide DSL code with native pointers, arbitrary library calls, or operating-system access.
+## C++ / LuaJIT boundary and phased `sol2` exit
+
+Host-to-Dubsar lifecycle entry points (`init`, `update`, `draw`, `quit`) are called through the **Lua C API** (avoiding fragile FFI-to-Lua reentrant callbacks). Hot Dubsar-to-Engine capability calls (math, entity, input, transform, and future ECS batch/query operations) execute through **LuaJIT FFI** against a flat `extern "C"` ABI emitted only inside closed compiler-generated wrapper code.
+
+Dubsar runs in a restricted capability sandbox: user `.dbs` code **cannot** access `ffi`, `jit`, `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile`, dynamic `load`/`loadstring`, raw pointers, arbitrary shared libraries, or OS APIs. All C ABI boundaries forbid C++ exceptions escaping across C linkage and copy UTF-8 strings (`const char* ptr, uint32_t len`) instead of retaining Lua GC pointers.
+
+Transition away from `sol2` is phased:
+1. Build the `sol2`-free Dubsar C ABI + LuaJIT FFI vertical slice (lifecycle via Lua C API, plus `runtime`, `math`, `entity`, `input`, and `transform` capabilities).
+2. Migrate the existing Lua Framework bindings (`Assets`, `Audio`, `Graphics`, `Physics`, `System`, `World`) module by module to a thin C++20 Lua C API wrapper layer.
+3. Remove the `sol2` FetchContent dependency once all modules and tests pass without it.
+
+*Current implementation note:* Existing bindings in `modules/scripting` still use `sol2` until this phased migration executes.
 
 `RuntimeHost` selects Lua or DSL through a narrow application-backend boundary; both currently use the owned `ScriptEngine`, while Core remains independent of scripting implementations. The DSL compiler is not embedded into Core or the existing Lua Framework backend.
 
@@ -117,6 +137,8 @@ Standard Windows CI is configured to validate the Engine and DSL with Clang-cl +
 
 ## Remaining DSL gates
 
+- Implement the approved Dubsar compiler updates: `.dbs` extension, `f32` default uncontextualized float literals, compile-time `import stratium` / `import stratium.<module>`, and `TypeTable`/`TypeId` support for richer local inference.
+- Implement the phased `sol2` exit: first the `sol2`-free Dubsar C ABI + hidden LuaJIT FFI vertical slice, then module-by-module Lua C API migration of existing Framework bindings.
 - Typed ECS query/iteration syntax and component runtime access; the 10,000-entity/1,000-frame performance baseline is blocked on this design.
 - Remaining Engine capability signatures and versioning, including planned scene, asset, graphics, audio, and physics APIs.
 - Verify the updated Clang-cl + `LUAJIT` GitHub Actions workflow on a remote run, and define supported non-Windows platform configurations before claiming support beyond Windows.
