@@ -99,7 +99,7 @@ namespace Stratium::DSL::Detail {
             static bool IsReserved(std::string_view text) noexcept
             {
                 static constexpr std::array reserved = {
-                    "component", "fn", "let", "var", "if", "else",
+                    "import", "component", "fn", "let", "var", "if", "else",
                     "while", "return", "true", "false", "as", "and",
                     "break", "do", "elseif", "end", "for", "function",
                     "in", "local", "nil", "not", "or", "repeat",
@@ -120,8 +120,15 @@ namespace Stratium::DSL::Detail {
             TypedProgram ParseProgram()
             {
                 TypedProgram program;
+                while (!AtEnd() && Match("import")) {
+                    program.imports.push_back(ParseImport(
+                        Previous().location));
+                }
                 while (!AtEnd()) {
-                    if (Match("component")) {
+                    if (Check("import")) {
+                        Error(Current().location,
+                            "Import declarations must appear before component and function declarations.");
+                    } else if (Match("component")) {
                         program.components.push_back(ParseComponent(
                             Previous().location));
                     } else if (Match("fn")) {
@@ -133,6 +140,20 @@ namespace Stratium::DSL::Detail {
                     }
                 }
                 return program;
+            }
+
+            ImportDeclaration ParseImport(const SourceLocation& location)
+            {
+                ImportDeclaration declaration;
+                declaration.location = location;
+                declaration.path.push_back(
+                    ExpectIdentifier("module name after import").text);
+                while (Match(".")) {
+                    declaration.path.push_back(
+                        ExpectIdentifier("submodule name after '.'").text);
+                }
+                Expect(";", "';' after import declaration");
+                return declaration;
             }
 
             ComponentDeclaration ParseComponent(

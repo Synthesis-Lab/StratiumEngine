@@ -5,7 +5,6 @@
 
 #include <cmath>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace Stratium::Scripting::Detail {
@@ -19,76 +18,122 @@ namespace Stratium::Scripting::Detail {
 
     } // namespace
 
-    sol::table CreatePhysicsModule(
-        sol::state& lua, World* world, Physics::PhysicsWorld* physics,
+    void PushPhysicsModule(
+        lua_State* lua, World* world, Physics::PhysicsWorld* physics,
         Physics::Physics2DWorld* physics_2d,
         std::function<ECS::Entity(Physics::BodyHandle)> find_entity_3d,
         std::function<ECS::Entity(Physics::Body2DHandle)> find_entity_2d)
     {
-        auto module = lua.create_table();
-        module.set_function(
-            "set_linear_velocity_2d",
-            [world, physics_2d](ECS::Entity entity, const glm::vec2& velocity) {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+
+        SetTableFunction(
+            lua, module_index, "set_linear_velocity_2d",
+            [world, physics_2d](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto velocity = CheckVec2(state, 2);
                 if (!physics_2d || !world->IsAlive(entity) ||
                     !std::isfinite(velocity.x) || !std::isfinite(velocity.y)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 const auto* body =
                     world->GetRegistry().TryGet<RigidBody2D>(entity);
-                return body && body->GetHandle() &&
-                       physics_2d->SetLinearVelocity(body->GetHandle(), velocity);
+                lua_pushboolean(
+                    state,
+                    (body && body->GetHandle() &&
+                     physics_2d->SetLinearVelocity(body->GetHandle(), velocity))
+                        ? 1
+                        : 0);
+                return 1;
             });
-        module.set_function(
-            "set_linear_velocity_3d",
-            [world, physics](ECS::Entity entity, const glm::vec3& velocity) {
+        SetTableFunction(
+            lua, module_index, "set_linear_velocity_3d",
+            [world, physics](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto velocity = CheckVec3(state, 2);
                 if (!physics || !world->IsAlive(entity) || !IsFinite(velocity)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 const auto* body = world->GetRegistry().TryGet<RigidBody>(entity);
-                return body && body->GetHandle() &&
-                       physics->SetLinearVelocity(body->GetHandle(), velocity);
+                lua_pushboolean(
+                    state,
+                    (body && body->GetHandle() &&
+                     physics->SetLinearVelocity(body->GetHandle(), velocity))
+                        ? 1
+                        : 0);
+                return 1;
             });
-        module.set_function(
-            "apply_impulse_2d",
-            [world, physics_2d](ECS::Entity entity, const glm::vec2& impulse) {
+        SetTableFunction(
+            lua, module_index, "apply_impulse_2d",
+            [world, physics_2d](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto impulse = CheckVec2(state, 2);
                 if (!physics_2d || !world->IsAlive(entity) ||
                     !std::isfinite(impulse.x) || !std::isfinite(impulse.y)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 const auto* body =
                     world->GetRegistry().TryGet<RigidBody2D>(entity);
-                return body && body->GetHandle() &&
-                       physics_2d->ApplyLinearImpulse(body->GetHandle(), impulse);
+                lua_pushboolean(
+                    state,
+                    (body && body->GetHandle() &&
+                     physics_2d->ApplyLinearImpulse(body->GetHandle(), impulse))
+                        ? 1
+                        : 0);
+                return 1;
             });
-        module.set_function(
-            "apply_impulse_3d",
-            [world, physics](ECS::Entity entity, const glm::vec3& impulse) {
+        SetTableFunction(
+            lua, module_index, "apply_impulse_3d",
+            [world, physics](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto impulse = CheckVec3(state, 2);
                 if (!physics || !world->IsAlive(entity) || !IsFinite(impulse)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 const auto* body = world->GetRegistry().TryGet<RigidBody>(entity);
-                return body && body->GetHandle() &&
-                       physics->AddImpulse(body->GetHandle(), impulse);
+                lua_pushboolean(
+                    state,
+                    (body && body->GetHandle() &&
+                     physics->AddImpulse(body->GetHandle(), impulse))
+                        ? 1
+                        : 0);
+                return 1;
             });
-        module.set_function(
-            "get_body_state", [&lua, world, physics, physics_2d](ECS::Entity entity)
-                -> sol::object {
+        SetTableFunction(
+            lua, module_index, "get_body_state",
+            [world, physics, physics_2d](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 if (!world->IsAlive(entity)) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
                 if (physics) {
                     const auto* body =
                         world->GetRegistry().TryGet<RigidBody>(entity);
                     if (body && body->GetHandle()) {
-                        const auto state = physics->GetBodyState(body->GetHandle());
-                        if (state) {
-                            auto result = lua.create_table();
-                            result["dimension"] = "3d";
-                            result["position"] = state->position;
-                            result["rotation"] = state->rotation;
-                            result["velocity"] = state->linear_velocity;
-                            result["active"] = state->is_active;
-                            return sol::make_object(lua, result);
+                        const auto body_state =
+                            physics->GetBodyState(body->GetHandle());
+                        if (body_state) {
+                            lua_newtable(state);
+                            const int result_index = lua_gettop(state);
+                            SetTableField(state, result_index, "dimension", "3d");
+                            SetTableField(
+                                state, result_index, "position",
+                                body_state->position);
+                            SetTableField(
+                                state, result_index, "rotation",
+                                body_state->rotation);
+                            SetTableField(
+                                state, result_index, "velocity",
+                                body_state->linear_velocity);
+                            SetTableField(
+                                state, result_index, "active",
+                                body_state->is_active);
+                            return 1;
                         }
                     }
                 }
@@ -96,80 +141,93 @@ namespace Stratium::Scripting::Detail {
                     const auto* body =
                         world->GetRegistry().TryGet<RigidBody2D>(entity);
                     if (body && body->GetHandle()) {
-                        const auto state =
+                        const auto body_state =
                             physics_2d->GetBodyState(body->GetHandle());
-                        if (state) {
-                            auto result = lua.create_table();
-                            result["dimension"] = "2d";
-                            result["position"] = state->position;
-                            result["angle"] = state->angle;
-                            result["velocity"] = state->linear_velocity;
-                            result["angular_velocity"] = state->angular_velocity;
-                            result["active"] = state->is_active;
-                            return sol::make_object(lua, result);
+                        if (body_state) {
+                            lua_newtable(state);
+                            const int result_index = lua_gettop(state);
+                            SetTableField(state, result_index, "dimension", "2d");
+                            SetTableField(
+                                state, result_index, "position",
+                                body_state->position);
+                            SetTableField(
+                                state, result_index, "angle", body_state->angle);
+                            SetTableField(
+                                state, result_index, "velocity",
+                                body_state->linear_velocity);
+                            SetTableField(
+                                state, result_index, "angular_velocity",
+                                body_state->angular_velocity);
+                            SetTableField(
+                                state, result_index, "active",
+                                body_state->is_active);
+                            return 1;
                         }
                     }
                 }
-                return sol::make_object(lua, sol::nil);
+                lua_pushnil(state);
+                return 1;
             });
-        module.set_function(
-            "raycast_3d",
-            [&lua, physics, find_entity_3d = std::move(find_entity_3d)](
-                const glm::vec3& origin, const glm::vec3& direction,
-                float max_distance) -> std::tuple<sol::object, std::string> {
+        SetTableFunction(
+            lua, module_index, "raycast_3d",
+            [physics, find_entity_3d = std::move(find_entity_3d)](
+                lua_State* state) {
+                const auto origin = CheckVec3(state, 1);
+                const auto direction = CheckVec3(state, 2);
+                const float max_distance = CheckFloat(state, 3);
                 if (!physics) {
-                    return {
-                        sol::make_object(lua, sol::nil),
-                        "3D Physics is unavailable."};
+                    return PushNilErrorTuple(
+                        state, "3D Physics is unavailable.");
                 }
                 const auto hit = physics->RayCast(origin, direction, max_distance);
                 if (!hit) {
-                    return {
-                        sol::make_object(lua, sol::nil), physics->GetLastError()};
+                    return PushNilErrorTuple(state, physics->GetLastError());
                 }
                 const auto entity = find_entity_3d(hit->body);
                 if (!entity) {
-                    return {
-                        sol::make_object(lua, sol::nil),
-                        "Ray hit a body that is not attached to an entity."};
+                    return PushNilErrorTuple(
+                        state,
+                        "Ray hit a body that is not attached to an entity.");
                 }
-                auto result = lua.create_table();
-                result["entity"] = entity;
-                result["position"] = hit->position;
-                result["distance"] = hit->distance;
-                return {sol::make_object(lua, result), {}};
+                lua_newtable(state);
+                const int result_index = lua_gettop(state);
+                SetTableField(state, result_index, "entity", entity);
+                SetTableField(state, result_index, "position", hit->position);
+                SetTableField(state, result_index, "distance", hit->distance);
+                lua_pushliteral(state, "");
+                return 2;
             });
-        module.set_function(
-            "raycast_2d",
-            [&lua, physics_2d, find_entity_2d = std::move(find_entity_2d)](
-                const glm::vec2& origin, const glm::vec2& direction,
-                float max_distance) -> std::tuple<sol::object, std::string> {
+        SetTableFunction(
+            lua, module_index, "raycast_2d",
+            [physics_2d, find_entity_2d = std::move(find_entity_2d)](
+                lua_State* state) {
+                const auto origin = CheckVec2(state, 1);
+                const auto direction = CheckVec2(state, 2);
+                const float max_distance = CheckFloat(state, 3);
                 if (!physics_2d) {
-                    return {
-                        sol::make_object(lua, sol::nil),
-                        "2D Physics is unavailable."};
+                    return PushNilErrorTuple(
+                        state, "2D Physics is unavailable.");
                 }
                 const auto hit = physics_2d->RayCast(
                     origin, direction, max_distance);
                 if (!hit) {
-                    return {
-                        sol::make_object(lua, sol::nil),
-                        physics_2d->GetLastError()};
+                    return PushNilErrorTuple(state, physics_2d->GetLastError());
                 }
                 const auto entity = find_entity_2d(hit->body);
                 if (!entity) {
-                    return {
-                        sol::make_object(lua, sol::nil),
-                        "Ray hit a body that is not attached to an entity."};
+                    return PushNilErrorTuple(
+                        state,
+                        "Ray hit a body that is not attached to an entity.");
                 }
-                auto result = lua.create_table();
-                result["entity"] = entity;
-                result["position"] = hit->position;
-                result["normal"] = hit->normal;
-                result["distance"] = hit->distance;
-                return {sol::make_object(lua, result), {}};
+                lua_newtable(state);
+                const int result_index = lua_gettop(state);
+                SetTableField(state, result_index, "entity", entity);
+                SetTableField(state, result_index, "position", hit->position);
+                SetTableField(state, result_index, "normal", hit->normal);
+                SetTableField(state, result_index, "distance", hit->distance);
+                lua_pushliteral(state, "");
+                return 2;
             });
-        return module;
     }
 
 } // namespace Stratium::Scripting::Detail

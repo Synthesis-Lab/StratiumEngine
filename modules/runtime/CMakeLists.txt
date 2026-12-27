@@ -9,7 +9,7 @@ target_include_directories(StratiumEngine.Runtime PUBLIC
 )
 target_compile_features(StratiumEngine.Runtime PUBLIC cxx_std_20)
 target_link_libraries(StratiumEngine.Runtime
-    PUBLIC Stratium::Core Stratium::Scripting
+    PUBLIC Stratium::Core Stratium::Scripting Stratium::DubsarRuntime
     PRIVATE Stratium::DSLCompiler
 )
 
@@ -47,6 +47,19 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME StratiumEngine.Runtime.Tests
         COMMAND StratiumEngine.Runtime.Tests)
+
+    add_executable(StratiumEngine.DubsarRuntime.Tests
+        "${CMAKE_SOURCE_DIR}/modules/scripting/tests/DubsarRuntimeTests.cpp")
+    target_link_libraries(StratiumEngine.DubsarRuntime.Tests PRIVATE
+        Stratium::DubsarRuntime Stratium::DSLCompiler Stratium::Input)
+    stratium_copy_mingw_runtime(StratiumEngine.DubsarRuntime.Tests)
+    stratium_copy_lua_runtime(StratiumEngine.DubsarRuntime.Tests)
+    if(STRATIUM_LUA_BUILD_TARGET)
+        add_dependencies(
+            StratiumEngine.DubsarRuntime.Tests ${STRATIUM_LUA_BUILD_TARGET})
+    endif()
+    add_test(NAME StratiumEngine.DubsarRuntime.Tests
+        COMMAND StratiumEngine.DubsarRuntime.Tests)
 
     add_executable(
         StratiumEngine.Runtime.Model.GPU.Tests

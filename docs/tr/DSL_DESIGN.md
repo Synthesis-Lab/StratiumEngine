@@ -2,7 +2,7 @@
 
 **Dil:** Türkçe · [English](../DSL_DESIGN.md)
 
-**Durum:** Dilin adı **Dubsar** (`.dbs`) olarak belirlenmiştir. Mevcut v1 CPU compiler/type checker (şu an `.dsl`), Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmış olup `windows-debug` ve `windows-release` altında Clang-cl + LuaJIT 2.1 ile yerelde 25/25 CTest geçmiştir (JIT ve interpreter DSL Runtime testleri dahil). `.github/workflows/windows.yml`, `STRATIUM_LUA_BACKEND=LUAJIT` ile yapılandırılmıştır (uzak CI koşusu henüz doğrulanmadı). Aşağıda kaydedilen Dubsar kararları (`f32` varsayılan ondalık literal, derleme zamanı `import stratium` / `import stratium.<module>`, derleyici tarafından üretilen kapalı LuaJIT FFI katmanıyla sandbox yürütüm ve C ABI + Lua C API üzerinden aşamalı `sol2` çıkışı) onaylanmış tasarım kararlarıdır ve henüz kodda uygulanmamıştır. Bu sonuç Windows dışı platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
+**Durum:** Dilin adı **Dubsar** (`.dbs`) olarak belirlenmiştir. CPU compiler/type checker (`.dbs` uzantısı, `f32` varsayılan bağlamsız ondalık literal, derleme zamanı `import stratium` / `import stratium.<module>`, `.dbsmap` CLI çıktısı), Lua 5.1 kaynak üretimi ve sınırlı LuaJIT Runtime dilimi uygulanmış olup `windows-debug` ve `windows-release` altında Clang-cl + LuaJIT 2.1 ile yerelde 25/25 CTest geçmiştir (JIT ve interpreter Dubsar Runtime testleri dahil). `.github/workflows/windows.yml`, `STRATIUM_LUA_BACKEND=LUAJIT` ile yapılandırılmıştır (uzak CI koşusu henüz doğrulanmadı). Kalan onaylı Dubsar tasarım işleri (derleyici tarafından üretilen kapalı LuaJIT FFI katmanıyla sandbox yürütüm ve C ABI + Lua C API üzerinden aşamalı `sol2` çıkışı) henüz kodda uygulanmamıştır. Bu sonuç Windows dışı platform desteği veya ECS query/component API'lerinin tamamlandığı anlamına gelmez. Alpha ve Beta birincil akış olarak mevcut Lua Runtime/Framework'ünü kullanmaya devam eder.
 
 ## Ürün hedefi
 
@@ -34,15 +34,16 @@ while_stmt       ::= "while" expression block
 
 Bu dilim içindeki ifadeler literal'ler, yerel adlar, vector/quaternion değer alanları, statik olarak çözümlenen fonksiyon çağrıları, parantezler, tekli `!`/`-`, `+ - * / %` aritmetiği, karşılaştırmalar, eşitlik, boolean `&&`/`||` işlemleri ve açık sayısal `as` cast'leridir. Fonksiyonlar statik çağrılır; ilk dilimde fonksiyon değeri, closure, varargs, generic, kullanıcı tanımlı operator overload, dinamik dispatch, table/map, reflection, macro veya async yapı yoktur. Component bildirimleri tipli şemalar tanımlar; bildirilen component'leri runtime'da oluşturma/erişme bu compiler frontend diliminin dışındadır. Component alanı yukarıdaki tablodan `void` dışı bir tip kullanmalı ve alan adları bildirim içinde benzersiz olmalıdır.
 
-Her fonksiyon parametresi/dönüş tipi ve component alanı açık tip taşır. `let` (değişmez) ve `var` (değişebilir) yerel değişkenlerinin ikisi de başlangıç ifadesi gerektirir. Başlangıç ifadesinin tek bir statik tipi varsa yerel değişken tip bildirimi atlanabilir; çıkarılan tip değişkenin ömrü boyunca sabittir. `any`, tipsiz `nil`, örtük dinamik dönüşüm veya public fonksiyon/component arayüzlerinde çıkarım yoktur. Sayısal literal, temsil edilebildiği açıkça beklenen tipi alabilir; Dubsar sözleşmesinde bağlamı olmayan tam sayı literal'i `i32`, ondalık/üs gösterimli literal `f32` olur (not: mevcut v1 derleyicisi güncellenene kadar bağlamsız ondalık literal'leri hâlâ `f64` üretir).
+Her fonksiyon parametresi/dönüş tipi ve component alanı açık tip taşır. `let` (değişmez) ve `var` (değişebilir) yerel değişkenlerinin ikisi de başlangıç ifadesi gerektirir. Başlangıç ifadesinin tek bir statik tipi varsa yerel değişken tip bildirimi atlanabilir; çıkarılan tip değişkenin ömrü boyunca sabittir. `any`, tipsiz `nil`, örtük dinamik dönüşüm veya public fonksiyon/component arayüzlerinde çıkarım yoktur. Sayısal literal, temsil edilebildiği açıkça beklenen tipi alabilir; bağlamı olmayan tam sayı literal'i `i32`, ondalık/üs gösterimli literal `f32` olur.
 
-## Modül içe aktarma (`Dubsar` sözleşmesi — planlanan)
+## Modül içe aktarma (`Dubsar` sözleşmesi)
 
 Dubsar, çalışma zamanı `require` yerine derleme zamanında çözülen `import` kullanır:
 
 - `import stratium` kök motor namespace'ini bağlar; erişim nitelikli kalır (ör. `stratium.input.is_key_down(...)`).
 - `import stratium.input` yalnızca seçilen alt modülü doğrudan bağlar (ör. `input.is_key_down(...)`).
-- Kullanıcı modülü `import`'ları proje kökü içinde deterministik çözülür; döngüsel bağımlılık ve dinamik modül yükleme yasaktır.
+- `import` bildirimleri component ve function bildirimlerinden önce gelmelidir; bilinmeyen, onaylanmamış (ör. `stratium.ffi`) ve yinelenen import'lar derleme zamanında reddedilir.
+- Kullanıcı modülü `import`'ları (sonraki dilim) proje kökü içinde deterministik çözülür; döngüsel bağımlılık ve dinamik modül yükleme yasaktır.
 - Motor modülünü içe aktarmak host capability onayını asla aşamaz.
 
 İlk sürüm değer tipleri `bool`, `i32`, `u32`, `f32`, `f64`, UTF-8 `string`, opak `Entity` ve değer tipleri `Vec2`, `Vec3`, `Vec4`, `Quat`'tır. `i64`, `u64`, `char` ve dinamik koleksiyonlar bu dilimin dışındadır; LuaJIT sayı gösterimine sessizce güvenmek yerine 64-bit tamsayı gösterimi ve saklama kuralları ayrıca tasarlanmalıdır.
@@ -137,7 +138,7 @@ Standart Windows CI, Motor ve DSL'i Clang-cl + LuaJIT 2.1 (`STRATIUM_LUA_BACKEND
 
 ## Kalan DSL kapıları
 
-- Onaylanan Dubsar compiler güncellemelerini uygulama: `.dbs` uzantısı, `f32` varsayılan bağlamsız ondalık literal, derleme zamanı `import stratium` / `import stratium.<module>` ve daha zengin yerel çıkarım için `TypeTable`/`TypeId`.
+- Dubsar derleyici ön yüzünü `TypeTable`/`TypeId` desteği ve proje kökü içi kullanıcı modülü `import`'ları ile genişletme.
 - Aşamalı `sol2` çıkışını uygulama: önce `sol2`'suz Dubsar C ABI + gizli LuaJIT FFI dikey dilimi, ardından mevcut Framework binding'lerinin modül modül Lua C API geçişi.
 - Tipli ECS query/iterasyon sözdizimi ve component runtime erişimi; 10.000 entity/1.000 kare performans taban çizgisi bu tasarıma bağlıdır.
 - Scene, asset, graphics, audio ve physics API'leri dahil kalan Engine capability imzaları ve sürümleme.

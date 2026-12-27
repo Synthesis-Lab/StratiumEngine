@@ -5,7 +5,6 @@
 #include <cmath>
 #include <filesystem>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace Stratium::Scripting::Detail {
@@ -32,39 +31,46 @@ namespace Stratium::Scripting::Detail {
 
     } // namespace
 
-    sol::table CreateGraphicsModule(
-        sol::state& lua, GraphicsBindingContext& context)
+    void PushGraphicsModule(
+        lua_State* lua, GraphicsBindingContext& context)
     {
         auto* bindings = &context;
-        auto module = lua.create_table();
-        module.set_function("is_available", [bindings] {
-            return bindings->renderer && bindings->renderer->IsInitialized();
-        });
-        module.set_function(
-            "create_quad",
-            [bindings](ECS::Entity entity, const glm::vec4& tint,
-                       std::int32_t layer) {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+
+        SetTableFunction(
+            lua, module_index, "is_available", [bindings](lua_State* state) {
+                lua_pushboolean(
+                    state,
+                    (bindings->renderer && bindings->renderer->IsInitialized())
+                        ? 1
+                        : 0);
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "create_quad", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto tint = CheckVec4(state, 2);
+                const auto layer = CheckInt32(state, 3);
                 if (!IsValidTint(tint) || !bindings->world->IsAlive(entity)) {
-                    return std::tuple{
-                        false, std::string{"Entity and tint must be valid."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Entity and tint must be valid.");
                 }
                 if (bindings->world->get_scene_type() !=
                     World::scene_type::two_dimensional) {
-                    return std::tuple{
-                        false,
-                        std::string{"Quads can only be created in 2D scenes."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Quads can only be created in 2D scenes.");
                 }
                 Graphics::MeshHandle quad;
                 std::string error;
                 if (!bindings->ensure_script_quad(quad, error)) {
-                    return std::tuple{false, std::move(error)};
+                    return PushBoolErrorTuple(state, false, error);
                 }
                 auto& registry = bindings->world->GetRegistry();
                 if (registry.Has<Graphics::MeshRender>(entity)) {
-                    return std::tuple{
-                        false,
-                        std::string{
-                            "Entity already has a 3D render component."}};
+                    return PushBoolErrorTuple(
+                        state, false,
+                        "Entity already has a 3D render component.");
                 }
                 auto* renderable =
                     registry.TryGet<Graphics::MeshRender2D>(entity);
@@ -82,31 +88,31 @@ namespace Stratium::Scripting::Detail {
                 renderable->texture = {};
                 renderable->texture_asset_id.clear();
                 renderable->tint = tint;
-                return std::tuple{true, std::string{}};
+                return PushBoolErrorTuple(state, true, {});
             });
-        module.set_function(
-            "create_sprite",
-            [bindings](ECS::Entity entity, const std::string& asset_id,
-                       std::int32_t layer) {
+        SetTableFunction(
+            lua, module_index, "create_sprite", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const std::string asset_id = CheckString(state, 2);
+                const auto layer = CheckInt32(state, 3);
                 if (!bindings->world->IsAlive(entity)) {
-                    return std::tuple{
-                        false, std::string{"Entity is not alive."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Entity is not alive.");
                 }
                 if (!bindings->assets || !bindings->assets->IsInitialized()) {
-                    return std::tuple{
-                        false, std::string{"AssetManager is unavailable."}};
+                    return PushBoolErrorTuple(
+                        state, false, "AssetManager is unavailable.");
                 }
                 if (!bindings->renderer ||
                     !bindings->renderer->IsInitialized()) {
-                    return std::tuple{
-                        false, std::string{"Renderer is unavailable."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Renderer is unavailable.");
                 }
                 if (bindings->world->get_scene_type() !=
                     World::scene_type::two_dimensional) {
-                    return std::tuple{
-                        false,
-                        std::string{
-                            "Sprites can only be created in 2D scenes."}};
+                    return PushBoolErrorTuple(
+                        state, false,
+                        "Sprites can only be created in 2D scenes.");
                 }
                 std::filesystem::path absolute_path;
                 std::string relative_path;
@@ -115,14 +121,13 @@ namespace Stratium::Scripting::Detail {
                         asset_id, {".png", ".jpg", ".jpeg", ".ktx2"},
                         128u * 1024u * 1024u, absolute_path, relative_path,
                         error)) {
-                    return std::tuple{false, std::move(error)};
+                    return PushBoolErrorTuple(state, false, error);
                 }
                 auto& registry = bindings->world->GetRegistry();
                 if (registry.Has<Graphics::MeshRender>(entity)) {
-                    return std::tuple{
-                        false,
-                        std::string{
-                            "Entity already has a 3D render component."}};
+                    return PushBoolErrorTuple(
+                        state, false,
+                        "Entity already has a 3D render component.");
                 }
                 Graphics::TextureHandle texture;
                 if (const auto found =
@@ -133,19 +138,19 @@ namespace Stratium::Scripting::Detail {
                 } else {
                     const auto asset = bindings->assets->Load(relative_path);
                     if (!asset) {
-                        return std::tuple{
-                            false, bindings->assets->GetLastError()};
+                        return PushBoolErrorTuple(
+                            state, false, bindings->assets->GetLastError());
                     }
                     const auto* data = bindings->assets->Get(asset);
                     if (!data) {
                         const bool unloaded = bindings->assets->Unload(asset);
-                        return std::tuple{
-                            false,
+                        return PushBoolErrorTuple(
+                            state, false,
                             std::string{"AssetManager returned an invalid image."} +
                                 (unloaded
                                      ? std::string{}
                                      : " Cleanup failed: " +
-                                           bindings->assets->GetLastError())};
+                                           bindings->assets->GetLastError()));
                     }
                     auto extension =
                         std::filesystem::path{relative_path}.extension().string();
@@ -170,22 +175,22 @@ namespace Stratium::Scripting::Detail {
                             error = "; GPU cleanup failed: " +
                                     bindings->renderer->GetLastError();
                         }
-                        return std::tuple{
-                            false,
+                        return PushBoolErrorTuple(
+                            state, false,
                             "Could not release sprite asset: " +
-                                bindings->assets->GetLastError() + error};
+                                bindings->assets->GetLastError() + error);
                     }
                     if (!bindings->renderer->IsTextureValid(texture)) {
-                        return std::tuple{
-                            false,
-                            "Could not create sprite texture: " + renderer_error};
+                        return PushBoolErrorTuple(
+                            state, false,
+                            "Could not create sprite texture: " + renderer_error);
                     }
                     bindings->script_textures->insert_or_assign(
                         relative_path, texture);
                 }
                 Graphics::MeshHandle quad;
                 if (!bindings->ensure_script_quad(quad, error)) {
-                    return std::tuple{false, std::move(error)};
+                    return PushBoolErrorTuple(state, false, error);
                 }
                 auto* renderable =
                     registry.TryGet<Graphics::MeshRender2D>(entity);
@@ -203,145 +208,186 @@ namespace Stratium::Scripting::Detail {
                 renderable->texture = texture;
                 renderable->texture_asset_id = std::move(relative_path);
                 renderable->tint = glm::vec4{1.0f};
-                return std::tuple{true, std::string{}};
+                return PushBoolErrorTuple(state, true, {});
             });
-        module.set_function(
-            "is_visible", [&lua, bindings](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "is_visible", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 if (!bindings->world->IsAlive(entity)) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
                 const auto* sprite =
                     bindings->world->GetRegistry().TryGet<Graphics::MeshRender2D>(
                         entity);
                 if (sprite) {
-                    return sol::make_object(lua, sprite->visible);
+                    lua_pushboolean(state, sprite->visible ? 1 : 0);
+                    return 1;
                 }
                 const auto* mesh =
                     bindings->world->GetRegistry().TryGet<Graphics::MeshRender>(
                         entity);
-                return mesh
-                    ? sol::make_object(lua, mesh->visible)
-                    : sol::make_object(lua, sol::nil);
+                if (mesh) {
+                    lua_pushboolean(state, mesh->visible ? 1 : 0);
+                    return 1;
+                }
+                lua_pushnil(state);
+                return 1;
             });
-        module.set_function(
-            "set_visible", [bindings](ECS::Entity entity, bool visible) {
+        SetTableFunction(
+            lua, module_index, "set_visible", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const bool visible = CheckBool(state, 2);
                 if (!bindings->world->IsAlive(entity)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto& registry = bindings->world->GetRegistry();
                 if (auto* sprite =
                         registry.TryGet<Graphics::MeshRender2D>(entity)) {
                     sprite->visible = visible;
-                    return true;
+                    lua_pushboolean(state, 1);
+                    return 1;
                 }
                 if (auto* mesh =
                         registry.TryGet<Graphics::MeshRender>(entity)) {
                     mesh->visible = visible;
-                    return true;
+                    lua_pushboolean(state, 1);
+                    return 1;
                 }
-                return false;
+                lua_pushboolean(state, 0);
+                return 1;
             });
-        module.set_function(
-            "set_layer", [bindings](ECS::Entity entity, std::int32_t layer) {
+        SetTableFunction(
+            lua, module_index, "set_layer", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto layer = CheckInt32(state, 2);
                 if (!bindings->world->IsAlive(entity)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* sprite =
                     bindings->world->GetRegistry().TryGet<Graphics::MeshRender2D>(
                         entity);
                 if (!sprite) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 sprite->layer = layer;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "set_tint",
-            [bindings](ECS::Entity entity, const glm::vec4& tint) {
+        SetTableFunction(
+            lua, module_index, "set_tint", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto tint = CheckVec4(state, 2);
                 if (!bindings->world->IsAlive(entity) || !IsValidTint(tint)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* sprite =
                     bindings->world->GetRegistry().TryGet<Graphics::MeshRender2D>(
                         entity);
                 if (!sprite) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 sprite->tint = tint;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "sprite_play", [bindings](ECS::Entity entity, bool loop) {
+        SetTableFunction(
+            lua, module_index, "sprite_play", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const bool loop = CheckBool(state, 2);
                 auto* sheet = bindings->world->GetRegistry().TryGet<
                     Graphics::SpriteSheet>(entity);
                 if (!sheet) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 sheet->playing = true;
                 sheet->loop = loop;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "sprite_pause", [bindings](ECS::Entity entity) {
+        SetTableFunction(
+            lua, module_index, "sprite_pause", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 auto* sheet = bindings->world->GetRegistry().TryGet<
                     Graphics::SpriteSheet>(entity);
                 if (!sheet) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 sheet->playing = false;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "sprite_set_frame",
-            [bindings](ECS::Entity entity, std::uint32_t frame) {
+        SetTableFunction(
+            lua, module_index, "sprite_set_frame",
+            [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto frame = CheckUInt32(state, 2);
                 auto* sheet = bindings->world->GetRegistry().TryGet<
                     Graphics::SpriteSheet>(entity);
                 if (!sheet || sheet->frame_count == 0 ||
                     frame >= sheet->frame_count) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 sheet->current_frame = frame;
                 sheet->elapsed_seconds = 0.0f;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "sprite_state", [&lua, bindings](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "sprite_state", [bindings](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 const auto* sheet = bindings->world->GetRegistry().TryGet<
                     Graphics::SpriteSheet>(entity);
                 if (!sheet) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
-                auto result = lua.create_table();
-                result["frame"] = sheet->current_frame;
-                result["frame_count"] = sheet->frame_count;
-                result["fps"] = sheet->frames_per_second;
-                result["playing"] = sheet->playing;
-                result["loop"] = sheet->loop;
-                result["ping_pong"] = sheet->ping_pong;
-                return sol::make_object(lua, result);
+                lua_newtable(state);
+                const int result_index = lua_gettop(state);
+                SetTableField(
+                    state, result_index, "frame", sheet->current_frame);
+                SetTableField(
+                    state, result_index, "frame_count", sheet->frame_count);
+                SetTableField(
+                    state, result_index, "fps", sheet->frames_per_second);
+                SetTableField(state, result_index, "playing", sheet->playing);
+                SetTableField(state, result_index, "loop", sheet->loop);
+                SetTableField(
+                    state, result_index, "ping_pong", sheet->ping_pong);
+                return 1;
             });
-        module.set_function(
-            "create_model",
-            [bindings](ECS::Entity root, std::uint64_t resource_id) {
+        SetTableFunction(
+            lua, module_index, "create_model", [bindings](lua_State* state) {
+                const auto root = CheckEntity(state, 1);
+                const auto resource_id = CheckUInt64(state, 2);
                 if (!bindings->create_model_instance) {
-                    return std::tuple{
-                        false, std::string{"Model instancing is unavailable."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Model instancing is unavailable.");
                 }
                 std::string error;
                 if (!bindings->create_model_instance(root, resource_id, error)) {
-                    return std::tuple{false, std::move(error)};
+                    return PushBoolErrorTuple(state, false, error);
                 }
-                return std::tuple{true, std::string{}};
+                return PushBoolErrorTuple(state, true, {});
             });
-        module.set_function(
-            "play_animation",
-            [bindings](ECS::Entity root, std::uint32_t animation_number,
-                       bool loop) {
+        SetTableFunction(
+            lua, module_index, "play_animation", [bindings](lua_State* state) {
+                const auto root = CheckEntity(state, 1);
+                const auto animation_number = CheckUInt32(state, 2);
+                const bool loop = CheckBool(state, 3);
                 const auto found = bindings->model_instances->find(
                     MakeEntityKey(root));
                 if (found == bindings->model_instances->end()) {
-                    return std::tuple{
-                        false, std::string{"Entity has no imported model."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Entity has no imported model.");
                 }
                 const auto resource = bindings->model_resources->find(
                     found->second.resource_id);
@@ -349,57 +395,71 @@ namespace Stratium::Scripting::Detail {
                     animation_number == 0 ||
                     animation_number >
                         resource->second.asset.animations.size()) {
-                    return std::tuple{
-                        false, std::string{"Model animation index is invalid."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Model animation index is invalid.");
                 }
                 found->second.animation_index = animation_number - 1;
                 found->second.animation_time = 0.0f;
                 found->second.looping = loop;
                 found->second.playing = true;
                 found->second.reset_pose = false;
-                return std::tuple{true, std::string{}};
+                return PushBoolErrorTuple(state, true, {});
             });
-        module.set_function(
-            "pause_animation", [bindings](ECS::Entity root) {
+        SetTableFunction(
+            lua, module_index, "pause_animation",
+            [bindings](lua_State* state) {
+                const auto root = CheckEntity(state, 1);
                 const auto found = bindings->model_instances->find(
                     MakeEntityKey(root));
                 if (found == bindings->model_instances->end()) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 found->second.playing = false;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "stop_animation", [bindings](ECS::Entity root) {
+        SetTableFunction(
+            lua, module_index, "stop_animation", [bindings](lua_State* state) {
+                const auto root = CheckEntity(state, 1);
                 const auto found = bindings->model_instances->find(
                     MakeEntityKey(root));
                 if (found == bindings->model_instances->end()) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 found->second.animation_index.reset();
                 found->second.animation_time = 0.0f;
                 found->second.playing = false;
                 found->second.reset_pose = true;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "animation_state",
-            [&lua, bindings](ECS::Entity root) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "animation_state", [bindings](lua_State* state) {
+                const auto root = CheckEntity(state, 1);
                 const auto found = bindings->model_instances->find(
                     MakeEntityKey(root));
                 if (found == bindings->model_instances->end()) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
-                auto result = lua.create_table();
-                result["playing"] = found->second.playing;
-                result["loop"] = found->second.looping;
-                result["time"] = found->second.animation_time;
+                lua_newtable(state);
+                const int result_index = lua_gettop(state);
+                SetTableField(
+                    state, result_index, "playing", found->second.playing);
+                SetTableField(
+                    state, result_index, "loop", found->second.looping);
+                SetTableField(
+                    state, result_index, "time", found->second.animation_time);
                 if (found->second.animation_index) {
-                    result["index"] = *found->second.animation_index + 1;
+                    SetTableField(
+                        state, result_index, "index",
+                        static_cast<std::uint64_t>(
+                            *found->second.animation_index + 1));
                 }
-                return sol::make_object(lua, result);
+                return 1;
             });
-        return module;
     }
 
 } // namespace Stratium::Scripting::Detail

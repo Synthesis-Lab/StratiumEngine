@@ -12,8 +12,8 @@ namespace {
 
     int PrintUsage()
     {
-        std::cerr << "Usage: stratium-dsl check <source.dsl>\n"
-                     "       stratium-dsl compile <source.dsl> [output.lua]\n";
+        std::cerr << "Usage: stratium-dsl check <source.dbs>\n"
+                     "       stratium-dsl compile <source.dbs> [output.lua]\n";
         return 2;
     }
 
@@ -92,7 +92,7 @@ int main(int argc, char** argv)
         lua_path.replace_extension(".lua");
     }
     std::filesystem::path map_path = lua_path;
-    map_path.replace_extension(".dslmap");
+    map_path.replace_extension(".dbsmap");
     if (!WriteFile(lua_path, result.generated->lua_source) ||
         !WriteFile(map_path, result.generated->SerializeSourceMap())) {
         return EXIT_FAILURE;

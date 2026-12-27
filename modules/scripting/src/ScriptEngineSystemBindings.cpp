@@ -10,8 +10,8 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
-#include <tuple>
 
 namespace Stratium::Scripting::Detail {
     namespace {
@@ -45,161 +45,239 @@ namespace Stratium::Scripting::Detail {
             if (normalized == "x2") {
                 return SDL_BUTTON_X2;
             }
-            throw sol::error(
+            throw std::runtime_error(
                 "Unknown mouse button; expected left, middle, right, x1, or x2.");
         }
 
     } // namespace
 
-    sol::table CreateMathModule(sol::state& lua)
+    void PushMathModule(lua_State* lua)
     {
-        auto module = lua.create_table();
-        module.set_function("vec2", [](float x, float y) {
-            return glm::vec2{x, y};
-        });
-        module.set_function(
-            "vec3", [](float x, float y, float z) {
-                return glm::vec3{x, y, z};
-            });
-        module.set_function(
-            "quat", [](float w, float x, float y, float z) {
-                const float length_squared =
-                    w * w + x * x + y * y + z * z;
-                if (!std::isfinite(length_squared) ||
-                    length_squared <= std::numeric_limits<float>::epsilon()) {
-                    throw sol::error(
-                        "Quaternion values must be finite and non-zero.");
-                }
-                return glm::normalize(glm::quat{w, x, y, z});
-            });
-        module.set_function("vec4", [](float x, float y, float z, float w) {
-            return glm::vec4{x, y, z, w};
-        });
-        module.set_function(
-            "dot", [](const glm::vec3& left, const glm::vec3& right) {
-                return glm::dot(left, right);
-            });
-        module.set_function(
-            "cross", [](const glm::vec3& left, const glm::vec3& right) {
-                return glm::cross(left, right);
-            });
-        module.set_function("length", [](const glm::vec3& value) {
-            return glm::length(value);
-        });
-        module.set_function(
-            "normalize", [](const glm::vec3& value) {
-                const float length = glm::length(value);
-                if (!IsFinite(value) || !std::isfinite(length) ||
-                    length <= std::numeric_limits<float>::epsilon()) {
-                    throw sol::error(
-                        "Cannot normalize a non-finite or zero vector.");
-                }
-                return value / length;
-            });
-        module.set_function(
-            "distance", [](const glm::vec3& left, const glm::vec3& right) {
-                return glm::distance(left, right);
-            });
-        module.set_function(
-            "lerp",
-            [](const glm::vec3& start, const glm::vec3& end, float amount) {
-                if (!IsFinite(start) || !IsFinite(end) ||
-                    !std::isfinite(amount)) {
-                    throw sol::error("Lerp arguments must be finite.");
-                }
-                return glm::mix(start, end, amount);
-            });
-        return module;
-    }
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
 
-    sol::table CreateRuntimeModule(
-        sol::state& lua, const std::function<void()>& request_quit)
-    {
-        auto module = lua.create_table();
-        module.set_function("quit", [request_quit] {
-            if (!request_quit) {
-                return std::tuple{
-                    false, std::string{"Runtime quit service is unavailable."}};
+        SetTableFunction(lua, module_index, "vec2", [](lua_State* state) {
+            PushVec2(state, glm::vec2{CheckFloat(state, 1), CheckFloat(state, 2)});
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "vec3", [](lua_State* state) {
+            PushVec3(
+                state,
+                glm::vec3{
+                    CheckFloat(state, 1), CheckFloat(state, 2),
+                    CheckFloat(state, 3)});
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "quat", [](lua_State* state) {
+            const float w = CheckFloat(state, 1);
+            const float x = CheckFloat(state, 2);
+            const float y = CheckFloat(state, 3);
+            const float z = CheckFloat(state, 4);
+            const float length_squared = w * w + x * x + y * y + z * z;
+            if (!std::isfinite(length_squared) ||
+                length_squared <= std::numeric_limits<float>::epsilon()) {
+                throw std::runtime_error(
+                    "Quaternion values must be finite and non-zero.");
             }
-            request_quit();
-            return std::tuple{true, std::string{}};
+            PushQuat(state, glm::normalize(glm::quat{w, x, y, z}));
+            return 1;
         });
-        return module;
+        SetTableFunction(lua, module_index, "vec4", [](lua_State* state) {
+            PushVec4(
+                state,
+                glm::vec4{
+                    CheckFloat(state, 1), CheckFloat(state, 2),
+                    CheckFloat(state, 3), CheckFloat(state, 4)});
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "dot", [](lua_State* state) {
+            lua_pushnumber(
+                state,
+                static_cast<lua_Number>(
+                    glm::dot(CheckVec3(state, 1), CheckVec3(state, 2))));
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "cross", [](lua_State* state) {
+            PushVec3(
+                state, glm::cross(CheckVec3(state, 1), CheckVec3(state, 2)));
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "length", [](lua_State* state) {
+            lua_pushnumber(
+                state,
+                static_cast<lua_Number>(glm::length(CheckVec3(state, 1))));
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "normalize", [](lua_State* state) {
+            const glm::vec3 value = CheckVec3(state, 1);
+            const float length = glm::length(value);
+            if (!IsFinite(value) || !std::isfinite(length) ||
+                length <= std::numeric_limits<float>::epsilon()) {
+                throw std::runtime_error(
+                    "Cannot normalize a non-finite or zero vector.");
+            }
+            PushVec3(state, value / length);
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "distance", [](lua_State* state) {
+            lua_pushnumber(
+                state,
+                static_cast<lua_Number>(
+                    glm::distance(CheckVec3(state, 1), CheckVec3(state, 2))));
+            return 1;
+        });
+        SetTableFunction(lua, module_index, "lerp", [](lua_State* state) {
+            const glm::vec3 start = CheckVec3(state, 1);
+            const glm::vec3 end = CheckVec3(state, 2);
+            const float amount = CheckFloat(state, 3);
+            if (!IsFinite(start) || !IsFinite(end) ||
+                !std::isfinite(amount)) {
+                throw std::runtime_error("Lerp arguments must be finite.");
+            }
+            PushVec3(state, glm::mix(start, end, amount));
+            return 1;
+        });
     }
 
-    sol::table CreateInputModule(sol::state& lua, InputManager* input)
+    void PushRuntimeModule(
+        lua_State* lua, const std::function<void()>& request_quit)
     {
-        auto module = lua.create_table();
-        module.set_function("is_available", [input] {
-            return input != nullptr;
-        });
-        module.set_function(
-            "is_key_down", [input](const std::string& name) {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+        SetTableFunction(
+            lua, module_index, "quit", [request_quit](lua_State* state) {
+                if (!request_quit) {
+                    return PushBoolErrorTuple(
+                        state, false, "Runtime quit service is unavailable.");
+                }
+                request_quit();
+                return PushBoolErrorTuple(state, true, {});
+            });
+    }
+
+    void PushInputModule(lua_State* lua, InputManager* input)
+    {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+
+        SetTableFunction(
+            lua, module_index, "is_available", [input](lua_State* state) {
+                lua_pushboolean(state, input != nullptr ? 1 : 0);
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "is_key_down", [input](lua_State* state) {
+                const std::string name = CheckString(state, 1);
                 const auto key = SDL_GetScancodeFromName(name.c_str());
                 if (key == SDL_SCANCODE_UNKNOWN) {
-                    throw sol::error("Unknown SDL scancode name: " + name);
+                    throw std::runtime_error(
+                        "Unknown SDL scancode name: " + name);
                 }
-                return input && input->IsKeyDown(key);
+                lua_pushboolean(state, (input && input->IsKeyDown(key)) ? 1 : 0);
+                return 1;
             });
-        module.set_function(
-            "was_key_pressed", [input](const std::string& name) {
+        SetTableFunction(
+            lua, module_index, "was_key_pressed", [input](lua_State* state) {
+                const std::string name = CheckString(state, 1);
                 const auto key = SDL_GetScancodeFromName(name.c_str());
                 if (key == SDL_SCANCODE_UNKNOWN) {
-                    throw sol::error("Unknown SDL scancode name: " + name);
+                    throw std::runtime_error(
+                        "Unknown SDL scancode name: " + name);
                 }
-                return input && input->WasKeyPressed(key);
+                lua_pushboolean(
+                    state, (input && input->WasKeyPressed(key)) ? 1 : 0);
+                return 1;
             });
-        module.set_function(
-            "was_key_released", [input](const std::string& name) {
+        SetTableFunction(
+            lua, module_index, "was_key_released", [input](lua_State* state) {
+                const std::string name = CheckString(state, 1);
                 const auto key = SDL_GetScancodeFromName(name.c_str());
                 if (key == SDL_SCANCODE_UNKNOWN) {
-                    throw sol::error("Unknown SDL scancode name: " + name);
+                    throw std::runtime_error(
+                        "Unknown SDL scancode name: " + name);
                 }
-                return input && input->WasKeyReleased(key);
+                lua_pushboolean(
+                    state, (input && input->WasKeyReleased(key)) ? 1 : 0);
+                return 1;
             });
-        module.set_function(
-            "is_mouse_button_down", [input](const std::string& name) {
-                const auto button = ParseMouseButton(name);
-                return input && input->IsMouseButtonDown(button);
+        SetTableFunction(
+            lua, module_index, "is_mouse_button_down",
+            [input](lua_State* state) {
+                const auto button = ParseMouseButton(CheckString(state, 1));
+                lua_pushboolean(
+                    state, (input && input->IsMouseButtonDown(button)) ? 1 : 0);
+                return 1;
             });
-        module.set_function(
-            "was_mouse_button_pressed", [input](const std::string& name) {
-                const auto button = ParseMouseButton(name);
-                return input && input->WasMouseButtonPressed(button);
+        SetTableFunction(
+            lua, module_index, "was_mouse_button_pressed",
+            [input](lua_State* state) {
+                const auto button = ParseMouseButton(CheckString(state, 1));
+                lua_pushboolean(
+                    state,
+                    (input && input->WasMouseButtonPressed(button)) ? 1 : 0);
+                return 1;
             });
-        module.set_function(
-            "was_mouse_button_released", [input](const std::string& name) {
-                const auto button = ParseMouseButton(name);
-                return input && input->WasMouseButtonReleased(button);
+        SetTableFunction(
+            lua, module_index, "was_mouse_button_released",
+            [input](lua_State* state) {
+                const auto button = ParseMouseButton(CheckString(state, 1));
+                lua_pushboolean(
+                    state,
+                    (input && input->WasMouseButtonReleased(button)) ? 1 : 0);
+                return 1;
             });
-        module.set_function("mouse_position", [input] {
-            return input
-                ? glm::vec2{input->GetMouseX(), input->GetMouseY()}
-                : glm::vec2{0.0f};
-        });
-        module.set_function("mouse_delta", [input] {
-            return input
-                ? glm::vec2{input->GetMouseDeltaX(), input->GetMouseDeltaY()}
-                : glm::vec2{0.0f};
-        });
-        module.set_function("mouse_wheel", [input] {
-            return input
-                ? glm::vec2{input->GetMouseWheelX(), input->GetMouseWheelY()}
-                : glm::vec2{0.0f};
-        });
-        module.set_function("text_input", [input] {
-            return input ? input->GetTextInput() : std::string{};
-        });
-        module.set_function("modifiers", [&lua, input] {
-            auto modifiers = lua.create_table();
-            const auto mask = input ? input->GetKeyModifiers() : SDL_KMOD_NONE;
-            modifiers["shift"] = (mask & SDL_KMOD_SHIFT) != 0;
-            modifiers["ctrl"] = (mask & SDL_KMOD_CTRL) != 0;
-            modifiers["alt"] = (mask & SDL_KMOD_ALT) != 0;
-            modifiers["gui"] = (mask & SDL_KMOD_GUI) != 0;
-            return modifiers;
-        });
-        return module;
+        SetTableFunction(
+            lua, module_index, "mouse_position", [input](lua_State* state) {
+                PushVec2(
+                    state,
+                    input ? glm::vec2{input->GetMouseX(), input->GetMouseY()}
+                          : glm::vec2{0.0f});
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "mouse_delta", [input](lua_State* state) {
+                PushVec2(
+                    state,
+                    input ? glm::vec2{
+                                input->GetMouseDeltaX(), input->GetMouseDeltaY()}
+                          : glm::vec2{0.0f});
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "mouse_wheel", [input](lua_State* state) {
+                PushVec2(
+                    state,
+                    input ? glm::vec2{
+                                input->GetMouseWheelX(), input->GetMouseWheelY()}
+                          : glm::vec2{0.0f});
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "text_input", [input](lua_State* state) {
+                PushValue(
+                    state, input ? input->GetTextInput() : std::string{});
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "modifiers", [input](lua_State* state) {
+                lua_newtable(state);
+                const int modifiers_index = lua_gettop(state);
+                const auto mask =
+                    input ? input->GetKeyModifiers() : SDL_KMOD_NONE;
+                SetTableField(
+                    state, modifiers_index, "shift",
+                    (mask & SDL_KMOD_SHIFT) != 0);
+                SetTableField(
+                    state, modifiers_index, "ctrl",
+                    (mask & SDL_KMOD_CTRL) != 0);
+                SetTableField(
+                    state, modifiers_index, "alt",
+                    (mask & SDL_KMOD_ALT) != 0);
+                SetTableField(
+                    state, modifiers_index, "gui",
+                    (mask & SDL_KMOD_GUI) != 0);
+                return 1;
+            });
     }
 
 } // namespace Stratium::Scripting::Detail

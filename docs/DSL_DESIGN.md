@@ -2,7 +2,7 @@
 
 **Language:** English · [Türkçe](tr/DSL_DESIGN.md)
 
-**Status:** The language is named **Dubsar** (`.dbs`). The existing v1 CPU compiler/type checker (currently `.dsl`), Lua 5.1 source generation, and narrow LuaJIT Runtime slice are implemented and validated locally with Clang-cl + LuaJIT 2.1 in both `windows-debug` and `windows-release` (25/25 CTest including JIT and interpreter DSL Runtime tests). `.github/workflows/windows.yml` is configured with `STRATIUM_LUA_BACKEND=LUAJIT` (remote CI run not yet verified). The Dubsar decisions recorded below (`f32` default float literal, compile-time `import stratium` / `import stratium.<module>`, sandboxed execution with hidden compiler-emitted LuaJIT FFI, and phased `sol2` exit via C ABI + Lua C API) are approved design decisions not yet implemented in code. This does not claim general non-Windows platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
+**Status:** The language is named **Dubsar** (`.dbs`). The CPU compiler/type checker (`.dbs` extension, `f32` default uncontextualized float literals, compile-time `import stratium` / `import stratium.<module>`, `.dbsmap` CLI output), Lua 5.1 source generation, and the **`sol2`-free Dubsar C ABI + closed LuaJIT FFI vertical slice** (`Stratium::DubsarRuntime`, lifecycle via Lua C API, capabilities for `runtime`, `math`, `entity`, `input`, and `transform`) are implemented and wired into `RuntimeHost` for `.dbs` projects. Existing Lua Framework bindings (`modules/scripting` `ScriptEngine`) remain on `sol2` pending phased module-by-module Lua C API migration. This does not claim general non-Windows platform support or completion of ECS query/component APIs. Alpha and Beta continue to use the existing Lua Runtime/Framework as their primary workflow.
 
 ## Product intent
 
@@ -34,15 +34,16 @@ while_stmt       ::= "while" expression block
 
 Expressions in this slice are literals, local names, vector/quaternion value fields, statically resolved function calls, parentheses, unary `!`/`-`, arithmetic `+ - * / %`, comparisons, equality, boolean `&&`/`||`, and explicit numeric `as` casts. Functions are statically called; the first slice has no function values, closures, varargs, generics, user-defined operator overloads, dynamic dispatch, tables/maps, reflection, macros, or async constructs. Component declarations define typed schemas, but runtime construction/access of those declared components is outside this compiler-front-end slice. Component fields must use a non-`void` type from the table above; names are unique within each declaration.
 
-Every function parameter, return type, and component field has an explicit type. Both `let` (immutable) and `var` (mutable) locals require an initializer. A local may omit its annotation only when that initializer has one statically known type; the inferred type is fixed for the local's lifetime. There is no `any`, untyped `nil`, implicit dynamic conversion, or inference for public function/component interfaces. A numeric literal may take the explicitly expected type when it is representable; otherwise an uncontextualized integer literal defaults to `i32` and a decimal/exponent literal defaults to `f32` in the Dubsar contract (note: the existing v1 compiler still defaults uncontextualized float literals to `f64` until updated).
+Every function parameter, return type, and component field has an explicit type. Both `let` (immutable) and `var` (mutable) locals require an initializer. A local may omit its annotation only when that initializer has one statically known type; the inferred type is fixed for the local's lifetime. There is no `any`, untyped `nil`, implicit dynamic conversion, or inference for public function/component interfaces. A numeric literal may take the explicitly expected type when it is representable; otherwise an uncontextualized integer literal defaults to `i32` and a decimal/exponent literal defaults to `f32`.
 
-## Module imports (`Dubsar` contract — planned)
+## Module imports (`Dubsar` contract)
 
 Dubsar replaces runtime `require` with compile-time `import`:
 
 - `import stratium` binds the root engine namespace so calls remain qualified (e.g., `stratium.input.is_key_down(...)`).
 - `import stratium.input` binds the selected submodule directly (e.g., `input.is_key_down(...)`).
-- User-module imports resolve deterministically within the project root without circular dependencies or dynamic runtime loading.
+- `import` declarations must appear before component and function declarations; unknown, unapproved (e.g., `stratium.ffi`), and duplicate imports are rejected at compile time.
+- User-module imports (future slice) resolve deterministically within the project root without circular dependencies or dynamic runtime loading.
 - Importing an engine module never bypasses host capability approval.
 
 The v1 value types are `bool`, `i32`, `u32`, `f32`, `f64`, UTF-8 `string`, opaque `Entity`, and value types `Vec2`, `Vec3`, `Vec4`, and `Quat`. `i64`, `u64`, `char`, and dynamic collections are excluded from this slice; 64-bit integer representation and storage semantics must be designed separately rather than silently relying on LuaJIT's number representation.
@@ -137,7 +138,7 @@ Standard Windows CI is configured to validate the Engine and DSL with Clang-cl +
 
 ## Remaining DSL gates
 
-- Implement the approved Dubsar compiler updates: `.dbs` extension, `f32` default uncontextualized float literals, compile-time `import stratium` / `import stratium.<module>`, and `TypeTable`/`TypeId` support for richer local inference.
+- Expand Dubsar's compiler frontend with `TypeTable`/`TypeId` support and user-module imports within the project root.
 - Implement the phased `sol2` exit: first the `sol2`-free Dubsar C ABI + hidden LuaJIT FFI vertical slice, then module-by-module Lua C API migration of existing Framework bindings.
 - Typed ECS query/iteration syntax and component runtime access; the 10,000-entity/1,000-frame performance baseline is blocked on this design.
 - Remaining Engine capability signatures and versioning, including planned scene, asset, graphics, audio, and physics APIs.

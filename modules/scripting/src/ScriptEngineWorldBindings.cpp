@@ -8,7 +8,6 @@
 #include <cmath>
 #include <limits>
 #include <string>
-#include <tuple>
 
 namespace Stratium::Scripting::Detail {
     namespace {
@@ -21,78 +20,107 @@ namespace Stratium::Scripting::Detail {
 
     } // namespace
 
-    sol::table CreateEntityModule(sol::state& lua, World* world)
+    void PushEntityModule(lua_State* lua, World* world)
     {
-        auto module = lua.create_table();
-        module.set_function("create", [world](const std::string& name) {
-            return world->CreateEntity(name);
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+        SetTableFunction(lua, module_index, "create", [world](lua_State* state) {
+            PushEntity(state, world->CreateEntity(CheckString(state, 1)));
+            return 1;
         });
-        module.set_function("is_alive", [world](ECS::Entity entity) {
-            return world->IsAlive(entity);
-        });
-        return module;
+        SetTableFunction(
+            lua, module_index, "is_alive", [world](lua_State* state) {
+                lua_pushboolean(
+                    state, world->IsAlive(CheckEntity(state, 1)) ? 1 : 0);
+                return 1;
+            });
     }
 
-    sol::table CreateSceneModule(sol::state& lua, World* world)
+    void PushSceneModule(lua_State* lua, World* world)
     {
-        auto module = lua.create_table();
-        module.set_function(
-            "set_mode", [world](const std::string& mode) {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+        SetTableFunction(
+            lua, module_index, "set_mode", [world](lua_State* state) {
+                const std::string mode = CheckString(state, 1);
                 if (mode != "2d" && mode != "3d") {
-                    return std::tuple{
-                        false, std::string{"Scene mode must be '2d' or '3d'."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Scene mode must be '2d' or '3d'.");
                 }
                 if (world->GetRegistry().IsIterating() ||
                     !world->GetRegistry().GetAliveEntities().empty()) {
-                    return std::tuple{
-                        false,
-                        std::string{
-                            "Scene mode can only change before entities are created."}};
+                    return PushBoolErrorTuple(
+                        state, false,
+                        "Scene mode can only change before entities are created.");
                 }
                 world->set_scene_type(mode == "3d"
                     ? World::scene_type::three_dimensional
                     : World::scene_type::two_dimensional);
-                return std::tuple{true, std::string{}};
+                return PushBoolErrorTuple(state, true, {});
             });
-        module.set_function("is_2d", [world] {
-            return world->get_scene_type() ==
-                   World::scene_type::two_dimensional;
+        SetTableFunction(lua, module_index, "is_2d", [world](lua_State* state) {
+            lua_pushboolean(
+                state,
+                world->get_scene_type() == World::scene_type::two_dimensional
+                    ? 1
+                    : 0);
+            return 1;
         });
-        module.set_function("is_3d", [world] {
-            return world->get_scene_type() ==
-                   World::scene_type::three_dimensional;
+        SetTableFunction(lua, module_index, "is_3d", [world](lua_State* state) {
+            lua_pushboolean(
+                state,
+                world->get_scene_type() == World::scene_type::three_dimensional
+                    ? 1
+                    : 0);
+            return 1;
         });
-        module.set_function(
-            "add_camera", [world](ECS::Entity entity, bool primary) {
+        SetTableFunction(
+            lua, module_index, "add_camera", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const bool primary = CheckBool(state, 2);
                 if (!world->IsAlive(entity) ||
                     world->GetRegistry().Has<Graphics::camera_component>(
                         entity)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 world->GetRegistry().Emplace<Graphics::camera_component>(
                     entity, Graphics::camera_component{.primary = primary});
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "get_camera", [&lua, world](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "get_camera", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 const auto* camera = world->GetRegistry().TryGet<
                     Graphics::camera_component>(entity);
                 if (!camera) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
-                auto result = lua.create_table();
-                result["primary"] = camera->primary;
-                result["orthographic_height"] = camera->orthographic_height;
-                result["vertical_fov_radians"] = camera->vertical_fov_radians;
-                result["near_plane"] = camera->near_plane;
-                result["far_plane"] = camera->far_plane;
-                return result;
+                lua_newtable(state);
+                const int result_index = lua_gettop(state);
+                SetTableField(state, result_index, "primary", camera->primary);
+                SetTableField(
+                    state, result_index, "orthographic_height",
+                    camera->orthographic_height);
+                SetTableField(
+                    state, result_index, "vertical_fov_radians",
+                    camera->vertical_fov_radians);
+                SetTableField(
+                    state, result_index, "near_plane", camera->near_plane);
+                SetTableField(
+                    state, result_index, "far_plane", camera->far_plane);
+                return 1;
             });
-        module.set_function(
-            "set_camera",
-            [world](ECS::Entity entity, bool primary,
-                float orthographic_height, float vertical_fov_radians,
-                float near_plane, float far_plane) {
+        SetTableFunction(
+            lua, module_index, "set_camera", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const bool primary = CheckBool(state, 2);
+                const float orthographic_height = CheckFloat(state, 3);
+                const float vertical_fov_radians = CheckFloat(state, 4);
+                const float near_plane = CheckFloat(state, 5);
+                const float far_plane = CheckFloat(state, 6);
                 auto* camera = world->GetRegistry().TryGet<
                     Graphics::camera_component>(entity);
                 if (!camera || !std::isfinite(orthographic_height) ||
@@ -103,22 +131,33 @@ namespace Stratium::Scripting::Detail {
                     !std::isfinite(near_plane) ||
                     !std::isfinite(far_plane) || near_plane <= 0.0f ||
                     far_plane <= near_plane) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 camera->primary = primary;
                 camera->orthographic_height = orthographic_height;
                 camera->vertical_fov_radians = vertical_fov_radians;
                 camera->near_plane = near_plane;
                 camera->far_plane = far_plane;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function("remove_camera", [world](ECS::Entity entity) {
-            return world->GetRegistry().Remove<Graphics::camera_component>(
-                entity);
-        });
-        module.set_function(
-            "add_light", [world](ECS::Entity entity, const std::string& type,
-                              const glm::vec3& color, float intensity) {
+        SetTableFunction(
+            lua, module_index, "remove_camera", [world](lua_State* state) {
+                lua_pushboolean(
+                    state,
+                    world->GetRegistry().Remove<Graphics::camera_component>(
+                        CheckEntity(state, 1))
+                        ? 1
+                        : 0);
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "add_light", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const std::string type = CheckString(state, 2);
+                const auto color = CheckVec3(state, 3);
+                const float intensity = CheckFloat(state, 4);
                 if (!world->IsAlive(entity) ||
                     world->GetRegistry().Has<Graphics::light_component>(
                         entity) ||
@@ -126,7 +165,8 @@ namespace Stratium::Scripting::Detail {
                     !IsFinite(color) || !std::isfinite(intensity) ||
                     color.x < 0.0f || color.y < 0.0f || color.z < 0.0f ||
                     intensity < 0.0f) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 Graphics::light_component light;
                 light.type = type == "point"
@@ -136,35 +176,46 @@ namespace Stratium::Scripting::Detail {
                 light.intensity = intensity;
                 world->GetRegistry().Emplace<Graphics::light_component>(
                     entity, light);
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "get_light", [&lua, world](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "get_light", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 const auto* light = world->GetRegistry().TryGet<
                     Graphics::light_component>(entity);
                 if (!light) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
-                auto result = lua.create_table();
-                result["type"] = light->type == Graphics::light_type::point
-                    ? "point"
-                    : "directional";
-                result["color"] = light->color;
-                result["intensity"] = light->intensity;
-                result["enabled"] = light->enabled;
-                return result;
+                lua_newtable(state);
+                const int result_index = lua_gettop(state);
+                SetTableField(
+                    state, result_index, "type",
+                    light->type == Graphics::light_type::point
+                        ? "point"
+                        : "directional");
+                SetTableField(state, result_index, "color", light->color);
+                SetTableField(
+                    state, result_index, "intensity", light->intensity);
+                SetTableField(state, result_index, "enabled", light->enabled);
+                return 1;
             });
-        module.set_function(
-            "set_light", [world](ECS::Entity entity, const std::string& type,
-                              const glm::vec3& color, float intensity,
-                              bool enabled) {
+        SetTableFunction(
+            lua, module_index, "set_light", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const std::string type = CheckString(state, 2);
+                const auto color = CheckVec3(state, 3);
+                const float intensity = CheckFloat(state, 4);
+                const bool enabled = CheckBool(state, 5);
                 auto* light = world->GetRegistry().TryGet<
                     Graphics::light_component>(entity);
                 if (!light || (type != "directional" && type != "point") ||
                     !IsFinite(color) || !std::isfinite(intensity) ||
                     color.x < 0.0f || color.y < 0.0f || color.z < 0.0f ||
                     intensity < 0.0f) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 light->type = type == "point"
                     ? Graphics::light_type::point
@@ -172,113 +223,162 @@ namespace Stratium::Scripting::Detail {
                 light->color = color;
                 light->intensity = intensity;
                 light->enabled = enabled;
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function("remove_light", [world](ECS::Entity entity) {
-            return world->GetRegistry().Remove<Graphics::light_component>(
-                entity);
-        });
-        return module;
+        SetTableFunction(
+            lua, module_index, "remove_light", [world](lua_State* state) {
+                lua_pushboolean(
+                    state,
+                    world->GetRegistry().Remove<Graphics::light_component>(
+                        CheckEntity(state, 1))
+                        ? 1
+                        : 0);
+                return 1;
+            });
     }
 
-    sol::table CreateCoreModule(
-        sol::state& lua, World* world, const bool* scripts_running)
+    void PushCoreModule(
+        lua_State* lua, World* world, const bool* scripts_running)
     {
-        auto module = lua.create_table();
-        module.set_function("is_playing", [scripts_running] {
-            return *scripts_running;
-        });
-        module.set_function("entity_count", [world] {
-            return world->EntityCount();
-        });
-        return module;
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+        SetTableFunction(
+            lua, module_index, "is_playing", [scripts_running](lua_State* state) {
+                lua_pushboolean(state, *scripts_running ? 1 : 0);
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "entity_count", [world](lua_State* state) {
+                lua_pushnumber(
+                    state, static_cast<lua_Number>(world->EntityCount()));
+                return 1;
+            });
     }
 
-    sol::table CreateECSModule(sol::state& lua, World* world)
+    void PushECSModule(lua_State* lua, World* world)
     {
-        auto module = lua.create_table();
-        module.set_function("entity_count", [world] {
-            return world->EntityCount();
-        });
-        module.set_function("get_name", [&lua, world](ECS::Entity entity) {
-            if (!world->IsAlive(entity)) {
-                return sol::make_object(lua, sol::nil);
-            }
-            return sol::make_object(
-                lua, std::string{world->GetEntityName(entity)});
-        });
-        module.set_function(
-            "set_name", [world](ECS::Entity entity, const std::string& name) {
-                return world->SetEntityName(entity, name);
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+        SetTableFunction(
+            lua, module_index, "entity_count", [world](lua_State* state) {
+                lua_pushnumber(
+                    state, static_cast<lua_Number>(world->EntityCount()));
+                return 1;
             });
-        module.set_function(
-            "find_by_name", [&lua, world](const std::string& name) -> sol::object {
-                sol::object found = sol::make_object(lua, sol::nil);
+        SetTableFunction(
+            lua, module_index, "get_name", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                if (!world->IsAlive(entity)) {
+                    lua_pushnil(state);
+                    return 1;
+                }
+                PushValue(state, world->GetEntityName(entity));
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "set_name", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const std::string name = CheckString(state, 2);
+                lua_pushboolean(state, world->SetEntityName(entity, name) ? 1 : 0);
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "find_by_name", [world](lua_State* state) {
+                const std::string name = CheckString(state, 1);
                 for (const auto entity :
                      world->GetRegistry().GetAliveEntities()) {
                     if (world->GetEntityName(entity) == name) {
-                        found = sol::make_object(lua, entity);
-                        break;
+                        PushEntity(state, entity);
+                        return 1;
                     }
                 }
-                return found;
+                lua_pushnil(state);
+                return 1;
             });
-        module.set_function("has_transform", [world](ECS::Entity entity) {
-            return world->IsAlive(entity) &&
-                   world->TryGetTransform(entity) != nullptr;
-        });
-        module.set_function(
-            "get_parent", [&lua, world](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "has_transform", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                lua_pushboolean(
+                    state,
+                    (world->IsAlive(entity) &&
+                     world->TryGetTransform(entity) != nullptr)
+                        ? 1
+                        : 0);
+                return 1;
+            });
+        SetTableFunction(
+            lua, module_index, "get_parent", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 if (!world->IsAlive(entity)) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
                 const auto* transform = world->TryGetTransform(entity);
-                return transform && transform->GetParent()
-                    ? sol::make_object(lua, transform->GetParent())
-                    : sol::make_object(lua, sol::nil);
+                if (transform && transform->GetParent()) {
+                    PushEntity(state, transform->GetParent());
+                    return 1;
+                }
+                lua_pushnil(state);
+                return 1;
             });
-        module.set_function(
-            "set_parent", [world](ECS::Entity child, ECS::Entity parent) {
-                return world->SetParent(child, parent);
+        SetTableFunction(
+            lua, module_index, "set_parent", [world](lua_State* state) {
+                const auto child = CheckEntity(state, 1);
+                const auto parent = CheckEntity(state, 2);
+                lua_pushboolean(state, world->SetParent(child, parent) ? 1 : 0);
+                return 1;
             });
-        module.set_function("clear_parent", [world](ECS::Entity child) {
-            return world->SetParent(child, {});
-        });
-        return module;
+        SetTableFunction(
+            lua, module_index, "clear_parent", [world](lua_State* state) {
+                const auto child = CheckEntity(state, 1);
+                lua_pushboolean(state, world->SetParent(child, {}) ? 1 : 0);
+                return 1;
+            });
     }
 
-    sol::table CreateTransformModule(sol::state& lua, World* world)
+    void PushTransformModule(lua_State* lua, World* world)
     {
-        auto module = lua.create_table();
-        module.set_function(
-            "get_position", [&lua, world](ECS::Entity entity) -> sol::object {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+        SetTableFunction(
+            lua, module_index, "get_position", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 if (!world->IsAlive(entity)) {
-                    return sol::make_object(lua, sol::nil);
+                    lua_pushnil(state);
+                    return 1;
                 }
                 const auto* transform = world->TryGetTransform(entity);
-                return transform
-                    ? sol::make_object(lua, transform->GetLocalPosition())
-                    : sol::make_object(lua, sol::nil);
+                if (!transform) {
+                    lua_pushnil(state);
+                    return 1;
+                }
+                PushVec3(state, transform->GetLocalPosition());
+                return 1;
             });
-        module.set_function(
-            "set_position", [world](ECS::Entity entity,
-                                     const glm::vec3& position) {
-                if (!world->IsAlive(entity) || !std::isfinite(position.x) ||
-                    !std::isfinite(position.y) || !std::isfinite(position.z)) {
-                    return false;
+        SetTableFunction(
+            lua, module_index, "set_position", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto position = CheckVec3(state, 2);
+                if (!world->IsAlive(entity) || !IsFinite(position)) {
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* transform = world->TryGetTransform(entity);
                 if (!transform) {
                     transform = &world->AddTransform(entity);
                 }
                 transform->SetLocalPosition(position);
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "translate", [world](ECS::Entity entity,
-                                 const glm::vec3& offset) {
+        SetTableFunction(
+            lua, module_index, "translate", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto offset = CheckVec3(state, 2);
                 if (!world->IsAlive(entity) || !IsFinite(offset)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* transform = world->TryGetTransform(entity);
                 if (!transform) {
@@ -286,74 +386,93 @@ namespace Stratium::Scripting::Detail {
                 }
                 transform->SetLocalPosition(
                     transform->GetLocalPosition() + offset);
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "get_scale", [&lua, world](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "get_scale", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 const auto* transform = world->TryGetTransform(entity);
-                return transform
-                    ? sol::make_object(lua, transform->GetLocalScale())
-                    : sol::make_object(lua, sol::nil);
+                if (!transform) {
+                    lua_pushnil(state);
+                    return 1;
+                }
+                PushVec3(state, transform->GetLocalScale());
+                return 1;
             });
-        module.set_function(
-            "set_scale", [world](ECS::Entity entity,
-                                  const glm::vec3& scale) {
+        SetTableFunction(
+            lua, module_index, "set_scale", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto scale = CheckVec3(state, 2);
                 if (!world->IsAlive(entity) || !IsFinite(scale) ||
                     scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* transform = world->TryGetTransform(entity);
                 if (!transform) {
                     transform = &world->AddTransform(entity);
                 }
                 transform->SetLocalScale(scale);
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "get_rotation", [&lua, world](ECS::Entity entity) -> sol::object {
+        SetTableFunction(
+            lua, module_index, "get_rotation", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
                 const auto* transform = world->TryGetTransform(entity);
-                return transform
-                    ? sol::make_object(lua, transform->GetLocalRotation())
-                    : sol::make_object(lua, sol::nil);
+                if (!transform) {
+                    lua_pushnil(state);
+                    return 1;
+                }
+                PushQuat(state, transform->GetLocalRotation());
+                return 1;
             });
-        module.set_function(
-            "set_rotation", [world](ECS::Entity entity,
-                                     const glm::quat& rotation) {
+        SetTableFunction(
+            lua, module_index, "set_rotation", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto rotation = CheckQuat(state, 2);
                 if (!world->IsAlive(entity) || !std::isfinite(rotation.w) ||
                     !std::isfinite(rotation.x) ||
                     !std::isfinite(rotation.y) ||
                     !std::isfinite(rotation.z)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 const float length_squared =
                     rotation.w * rotation.w + rotation.x * rotation.x +
                     rotation.y * rotation.y + rotation.z * rotation.z;
                 if (!std::isfinite(length_squared) ||
                     length_squared <= std::numeric_limits<float>::epsilon()) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* transform = world->TryGetTransform(entity);
                 if (!transform) {
                     transform = &world->AddTransform(entity);
                 }
                 transform->SetLocalRotation(glm::normalize(rotation));
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        module.set_function(
-            "rotate", [world](ECS::Entity entity,
-                               const glm::quat& rotation) {
+        SetTableFunction(
+            lua, module_index, "rotate", [world](lua_State* state) {
+                const auto entity = CheckEntity(state, 1);
+                const auto rotation = CheckQuat(state, 2);
                 if (!world->IsAlive(entity) || !std::isfinite(rotation.w) ||
                     !std::isfinite(rotation.x) ||
                     !std::isfinite(rotation.y) ||
                     !std::isfinite(rotation.z)) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 const float length_squared =
                     rotation.w * rotation.w + rotation.x * rotation.x +
                     rotation.y * rotation.y + rotation.z * rotation.z;
                 if (!std::isfinite(length_squared) ||
                     length_squared <= std::numeric_limits<float>::epsilon()) {
-                    return false;
+                    lua_pushboolean(state, 0);
+                    return 1;
                 }
                 auto* transform = world->TryGetTransform(entity);
                 if (!transform) {
@@ -362,9 +481,9 @@ namespace Stratium::Scripting::Detail {
                 const auto result =
                     transform->GetLocalRotation() * glm::normalize(rotation);
                 transform->SetLocalRotation(glm::normalize(result));
-                return true;
+                lua_pushboolean(state, 1);
+                return 1;
             });
-        return module;
     }
 
 } // namespace Stratium::Scripting::Detail

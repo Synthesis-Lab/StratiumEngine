@@ -14,6 +14,7 @@
 #include "StratiumEngine/Graphics/Renderer.hpp"
 #include "StratiumEngine/Physics/Physics2DWorld.hpp"
 #include "StratiumEngine/Physics/PhysicsWorld.hpp"
+#include "LuaCApi.hpp"
 #include "LuaHeapAllocator.hpp"
 #include "ScriptEngineAssetsBindings.hpp"
 #include "ScriptEngineAudioBindings.hpp"
@@ -23,15 +24,17 @@
 #include "ScriptEngineSystemBindings.hpp"
 #include "ScriptEngineWorldBindings.hpp"
 
-#include <sol/sol.hpp>
-
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
 #undef GLM_ENABLE_EXPERIMENTAL
+extern "C" {
+#include <lauxlib.h>
 #include <lua.h>
+#include <lualib.h>
 #if defined(STRATIUM_SCRIPTING_LUAJIT)
 #include <luajit.h>
 #endif
+}
 
 #include <algorithm>
 #include <array>
@@ -238,6 +241,48 @@ namespace Stratium::Scripting {
                 });
         }
 
+        void OpenLuaLibrary(
+            lua_State* state, lua_CFunction open_fn, const char* name)
+        {
+#if defined(LUA_VERSION_NUM) && LUA_VERSION_NUM >= 502
+            luaL_requiref(state, name, open_fn, 1);
+            lua_pop(state, 1);
+#else
+            lua_pushcfunction(state, open_fn);
+            lua_pushstring(state, name);
+            lua_call(state, 1, 0);
+#endif
+        }
+
+        void ClearGlobal(lua_State* state, const char* name)
+        {
+            lua_pushnil(state);
+            lua_setglobal(state, name);
+        }
+
+        void CopyLibraryIntoEnvironment(
+            lua_State* state, int env_index, const char* library_name)
+        {
+            const int abs_env = Detail::AbsIndex(state, env_index);
+            lua_getglobal(state, library_name);
+            if (!lua_istable(state, -1)) {
+                lua_pop(state, 1);
+                return;
+            }
+            const int global_table = lua_gettop(state);
+            lua_newtable(state);
+            const int local_table = lua_gettop(state);
+            lua_pushnil(state);
+            while (lua_next(state, global_table) != 0) {
+                lua_pushvalue(state, -2);
+                lua_pushvalue(state, -2);
+                lua_rawset(state, local_table);
+                lua_pop(state, 1);
+            }
+            lua_setfield(state, abs_env, library_name);
+            lua_pop(state, 1);
+        }
+
     } // namespace
 
     class ScriptEngine::Impl {
@@ -248,17 +293,22 @@ namespace Stratium::Scripting {
             std::filesystem::path path;
             std::filesystem::file_time_type modified_time{};
             std::uintmax_t file_size = 0;
-            sol::environment environment;
-            sol::protected_function on_start;
-            sol::protected_function on_tick;
-            sol::protected_function on_update;
-            sol::protected_function on_destroy;
-            sol::protected_function on_save;
-            sol::protected_function on_reload;
-            sol::protected_function on_collision;
+            Detail::LuaRef environment;
+            Detail::LuaRef on_start;
+            Detail::LuaRef on_tick;
+            Detail::LuaRef on_update;
+            Detail::LuaRef on_destroy;
+            Detail::LuaRef on_save;
+            Detail::LuaRef on_reload;
+            Detail::LuaRef on_collision;
             std::string error;
             bool enabled = false;
         };
+
+        ~Impl()
+        {
+            CloseLuaState();
+        }
 
         bool Initialize(
             World& world, const ScriptServices& services,
@@ -283,58 +333,60 @@ namespace Stratium::Scripting {
             }
 #endif
 
-            if (!m_lua.lua_state()) {
-                m_lua = sol::state{
-                    sol::default_at_panic,
-                    Detail::LuaHeapAllocator::Reallocate,
-                    &m_heap_allocator};
+            if (!m_lua) {
+                m_lua = lua_newstate(
+                    Detail::LuaHeapAllocator::Reallocate, &m_heap_allocator);
+                if (!m_lua) {
+                    m_last_error = "Could not allocate Lua VM state.";
+                    return false;
+                }
             }
 
 #if defined(STRATIUM_SCRIPTING_LUAJIT)
             if (config.dsl_runtime && config.disable_luajit_jit &&
                 luaJIT_setmode(
-                    m_lua.lua_state(), 0,
+                    m_lua, 0,
                     LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF) == 0) {
                 m_last_error =
                     "LuaJIT could not switch to interpreter-only mode.";
                 return false;
             }
 #endif
-            m_lua.open_libraries(sol::lib::base);
+            OpenLuaLibrary(m_lua, &luaopen_base, "_G");
             if (!config.dsl_runtime && config.open_math_library) {
-                m_lua.open_libraries(sol::lib::math);
+                OpenLuaLibrary(m_lua, &luaopen_math, LUA_MATHLIBNAME);
             }
             if (!config.dsl_runtime && config.open_string_library) {
-                m_lua.open_libraries(sol::lib::string);
+                OpenLuaLibrary(m_lua, &luaopen_string, LUA_STRLIBNAME);
             }
             if (!config.dsl_runtime && config.open_table_library) {
-                m_lua.open_libraries(sol::lib::table);
+                OpenLuaLibrary(m_lua, &luaopen_table, LUA_TABLIBNAME);
             }
 
-            m_lua["dofile"] = sol::nil;
-            m_lua["loadfile"] = sol::nil;
-            m_lua["load"] = sol::nil;
-            m_lua["getfenv"] = sol::nil;
-            m_lua["setfenv"] = sol::nil;
-            m_lua["collectgarbage"] = sol::nil;
-            m_lua["package"] = sol::nil;
-            m_lua["io"] = sol::nil;
-            m_lua["os"] = sol::nil;
-            m_lua["debug"] = sol::nil;
+            ClearGlobal(m_lua, "dofile");
+            ClearGlobal(m_lua, "loadfile");
+            ClearGlobal(m_lua, "load");
+            ClearGlobal(m_lua, "getfenv");
+            ClearGlobal(m_lua, "setfenv");
+            ClearGlobal(m_lua, "collectgarbage");
+            ClearGlobal(m_lua, "package");
+            ClearGlobal(m_lua, "io");
+            ClearGlobal(m_lua, "os");
+            ClearGlobal(m_lua, "debug");
 
             m_world = &world;
             m_services = services;
             if (m_services.assets && m_services.assets->IsInitialized()) {
                 m_asset_root = m_services.assets->GetRootDirectory();
             }
-            BindTypes();
+            Detail::RegisterBuiltinTypes(m_lua);
             if (!config.dsl_runtime) {
-                m_lua.set_function(
-                    "_stratium_resolve_module",
-                    [this](const std::string& name) {
-                        return ResolveModule(name);
-                    });
-                const auto require_setup = m_lua.safe_script(R"(
+                Detail::PushCppFunction(m_lua, [this](lua_State* state) {
+                    const std::string name = Detail::CheckString(state, 1);
+                    return PushResolvedModule(state, name);
+                });
+                lua_setglobal(m_lua, "_stratium_resolve_module");
+                constexpr std::string_view require_script = R"(
                     local resolve_module = _stratium_resolve_module
                     require = function(name)
                         if type(name) ~= "string" then
@@ -347,9 +399,10 @@ namespace Stratium::Scripting {
                         return module
                     end
                     _stratium_resolve_module = nil
-                )", sol::script_pass_on_error, "[Stratium require]");
-                if (!require_setup.valid()) {
-                    m_last_error = ResultError(require_setup);
+                )";
+                if (!ExecuteTextChunk(
+                        require_script, "[Stratium require]", nullptr,
+                        m_last_error)) {
                     return false;
                 }
             }
@@ -361,7 +414,7 @@ namespace Stratium::Scripting {
 
         bool InvokeDestroy(RuntimeInstance& instance, std::string& error)
         {
-            if (!instance.on_destroy.valid()) {
+            if (!instance.on_destroy.IsValid()) {
                 return true;
             }
             const auto key = MakeEntityKey(instance.entity);
@@ -389,16 +442,7 @@ namespace Stratium::Scripting {
                 return false;
             }
 
-            const std::string source_string(source);
-            const std::string chunk_string(chunk_name);
-            const auto result = RunProtected([&]() {
-                return m_lua.safe_script(
-                    source_string,
-                    sol::script_pass_on_error,
-                    chunk_string,
-                    sol::load_mode::text);
-            });
-            if (!result) {
+            if (!ExecuteTextChunk(source, chunk_name, nullptr, m_last_error)) {
                 return false;
             }
             m_last_error.clear();
@@ -466,45 +510,65 @@ namespace Stratium::Scripting {
                 return false;
             }
 
-            sol::table api;
-            if (!CreateDslApi(api)) {
+            if (!PushDslApi()) {
                 return false;
             }
-            m_application_environment = sol::environment(
-                m_lua.lua_state(), sol::create);
-            m_application_environment["__stratium_dsl_api"] = api;
-            m_application_environment.set_function(
-                "__stratium_dsl_cast",
-                [](const std::string& type, double value) {
-                    return DslNumericCast(type, value);
-                });
-            m_application_environment.set_function(
-                "__stratium_dsl_integer",
-                [](const std::string& type, const std::string& operation,
-                   double left, double right) {
-                    return DslIntegerOperation(type, operation, left, right);
-                });
-            m_application_environment.set_function(
-                "__stratium_dsl_float",
-                [](const std::string& type, const std::string& operation,
-                   double left, double right) {
-                    return DslFloatOperation(type, operation, left, right);
-                });
-            m_application_environment.set_function(
-                "__stratium_dsl_negate",
-                [](const std::string& type, double value) {
-                    return DslNumericNegate(type, value);
-                });
+            const int api_index = lua_gettop(m_lua);
+            lua_newtable(m_lua);
+            int env_index = lua_gettop(m_lua);
+            lua_pushvalue(m_lua, api_index);
+            lua_setfield(m_lua, env_index, "__stratium_dsl_api");
+            lua_remove(m_lua, api_index);
+            env_index = lua_gettop(m_lua);
 
-            const std::string source_string(source);
-            const std::string chunk_string(chunk_name);
-            const auto result = RunProtected([&]() {
-                return m_lua.safe_script(
-                    source_string, m_application_environment,
-                    sol::script_pass_on_error, chunk_string,
-                    sol::load_mode::text);
-            });
-            if (!result) {
+            Detail::SetTableFunction(
+                m_lua, env_index, "__stratium_dsl_cast", [](lua_State* state) {
+                    lua_pushnumber(
+                        state,
+                        DslNumericCast(
+                            Detail::CheckString(state, 1),
+                            Detail::CheckDouble(state, 2)));
+                    return 1;
+                });
+            Detail::SetTableFunction(
+                m_lua, env_index, "__stratium_dsl_integer",
+                [](lua_State* state) {
+                    lua_pushnumber(
+                        state,
+                        DslIntegerOperation(
+                            Detail::CheckString(state, 1),
+                            Detail::CheckString(state, 2),
+                            Detail::CheckDouble(state, 3),
+                            Detail::CheckDouble(state, 4)));
+                    return 1;
+                });
+            Detail::SetTableFunction(
+                m_lua, env_index, "__stratium_dsl_float",
+                [](lua_State* state) {
+                    lua_pushnumber(
+                        state,
+                        DslFloatOperation(
+                            Detail::CheckString(state, 1),
+                            Detail::CheckString(state, 2),
+                            Detail::CheckDouble(state, 3),
+                            Detail::CheckDouble(state, 4)));
+                    return 1;
+                });
+            Detail::SetTableFunction(
+                m_lua, env_index, "__stratium_dsl_negate",
+                [](lua_State* state) {
+                    lua_pushnumber(
+                        state,
+                        DslNumericNegate(
+                            Detail::CheckString(state, 1),
+                            Detail::CheckDouble(state, 2)));
+                    return 1;
+                });
+            m_application_environment = Detail::LuaRef::FromStackPop(m_lua);
+
+            if (!ExecuteTextChunk(
+                    source, chunk_name, &m_application_environment,
+                    m_last_error)) {
                 ResetApplicationCallbacks();
                 return false;
             }
@@ -740,23 +804,24 @@ namespace Stratium::Scripting {
             replacement->entity = entity;
             replacement->asset_id = current.asset_id;
 
-            sol::object state = sol::make_object(m_lua, sol::nil);
-            if (current.enabled && current.on_save.valid()) {
+            Detail::LuaRef state;
+            if (current.enabled && current.on_save.IsValid()) {
                 m_invoking_entities.insert(MakeEntityKey(entity));
-                const auto result = CallProtected(current.on_save, entity);
+                std::string save_error;
+                const bool saved = CallSave(
+                    current.on_save, entity, state, save_error);
                 if (FinishInvocation(entity)) {
                     m_last_error = ContextualError(
                         replacement->asset_id, entity, "hot-reload/on_save",
                         "Lua entity was destroyed during on_save.");
                     return false;
                 }
-                if (!result.valid()) {
+                if (!saved) {
                     current.error = ContextualError(
-                        current, "hot-reload/on_save", ResultError(result));
+                        current, "hot-reload/on_save", save_error);
                     m_last_error = current.error;
                     return false;
                 }
-                state = result.get<sol::object>();
             }
             if (!LoadInstance(*replacement)) {
                 current.error = ContextualError(
@@ -774,7 +839,7 @@ namespace Stratium::Scripting {
                     "Lua Script component changed during hot reload.");
                 return false;
             }
-            if (replacement->on_reload.valid()) {
+            if (replacement->on_reload.IsValid()) {
                 m_invoking_entities.insert(MakeEntityKey(entity));
                 const bool reloaded = InvokeReload(
                     replacement->on_reload, entity, replacement->asset_id, state,
@@ -866,12 +931,9 @@ namespace Stratium::Scripting {
                 shutdown_error.empty()) {
                 shutdown_error = cleanup_error;
             }
-            m_lua = sol::state{};
+            CloseLuaState();
             m_graphics_binding_context = {};
             m_heap_allocator.ClearQuotaExceeded();
-            m_lua = sol::state{
-                sol::default_at_panic, Detail::LuaHeapAllocator::Reallocate,
-                &m_heap_allocator};
             m_world = nullptr;
             m_services = {};
             m_initialized = false;
@@ -889,20 +951,85 @@ namespace Stratium::Scripting {
         }
 
     private:
-        template <typename Callback>
-        bool RunProtected(Callback&& callback)
+        void CloseLuaState() noexcept
         {
-            auto* lua_state = m_lua.lua_state();
+            ResetApplicationCallbacks();
+            for (auto& [key, instance] : m_instances) {
+                (void)key;
+                if (!instance) {
+                    continue;
+                }
+                instance->environment.Reset();
+                instance->on_start.Reset();
+                instance->on_tick.Reset();
+                instance->on_update.Reset();
+                instance->on_destroy.Reset();
+                instance->on_save.Reset();
+                instance->on_reload.Reset();
+                instance->on_collision.Reset();
+            }
+            if (m_lua) {
+                lua_close(m_lua);
+                m_lua = nullptr;
+            }
+        }
+
+        bool ExecuteTextChunk(
+            std::string_view source, std::string_view chunk_name,
+            const Detail::LuaRef* environment, std::string& error)
+        {
+            m_heap_allocator.ClearQuotaExceeded();
+            if (!Detail::LoadTextBuffer(m_lua, source, chunk_name, error)) {
+                if (m_heap_allocator.WasQuotaExceeded()) {
+                    error = QuotaExceededMessage(error);
+                }
+                m_heap_allocator.ClearQuotaExceeded();
+                return false;
+            }
+            if (environment && environment->IsValid()) {
+                environment->Push(m_lua);
+                if (!Detail::SetChunkEnvironment(m_lua, -2, -1)) {
+                    lua_pop(m_lua, 2);
+                    error = "Could not apply Lua chunk environment.";
+                    m_heap_allocator.ClearQuotaExceeded();
+                    return false;
+                }
+                lua_pop(m_lua, 1);
+            }
+            InstructionsRemaining = MaximumInstructionsPerCall;
+            lua_sethook(
+                m_lua, &InstructionBudgetHook, LUA_MASKCOUNT,
+                InstructionHookGranularity);
+            const int status = lua_pcall(m_lua, 0, 0, 0);
+            lua_sethook(m_lua, nullptr, 0, 0);
+            InstructionsRemaining = 0;
+            if (status != LUA_OK) {
+                error = Detail::PopErrorString(m_lua);
+                if (m_heap_allocator.WasQuotaExceeded()) {
+                    error = QuotaExceededMessage(error);
+                }
+                m_heap_allocator.ClearQuotaExceeded();
+                return false;
+            }
+            m_heap_allocator.ClearQuotaExceeded();
+            return true;
+        }
+
+        bool CallWithBudget(int arg_count, int result_count, std::string& error)
+        {
             m_heap_allocator.ClearQuotaExceeded();
             InstructionsRemaining = MaximumInstructionsPerCall;
             lua_sethook(
-                lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
+                m_lua, &InstructionBudgetHook, LUA_MASKCOUNT,
                 InstructionHookGranularity);
-            const auto result = callback();
-            lua_sethook(lua_state, nullptr, 0, 0);
+            const int status = lua_pcall(m_lua, arg_count, result_count, 0);
+            lua_sethook(m_lua, nullptr, 0, 0);
             InstructionsRemaining = 0;
-            if (!result.valid()) {
-                m_last_error = ResultError(result);
+            if (status != LUA_OK) {
+                error = Detail::PopErrorString(m_lua);
+                if (m_heap_allocator.WasQuotaExceeded()) {
+                    error = QuotaExceededMessage(error);
+                }
                 m_heap_allocator.ClearQuotaExceeded();
                 return false;
             }
@@ -911,37 +1038,42 @@ namespace Stratium::Scripting {
         }
 
         bool CaptureApplicationCallback(
-            const char* name, sol::protected_function& function)
+            const char* name, Detail::LuaRef& function)
         {
-            sol::object callback;
             if (m_dsl_runtime) {
-                callback = m_application_environment.get<sol::object>(name);
+                m_application_environment.Push(m_lua);
+                lua_getfield(m_lua, -1, name);
+                lua_remove(m_lua, -2);
             } else {
-                callback = m_lua.globals().get<sol::object>(name);
+                lua_getglobal(m_lua, name);
             }
-            if (callback == sol::nil) {
-                function = sol::protected_function{};
+            if (lua_isnil(m_lua, -1)) {
+                lua_pop(m_lua, 1);
+                function.Reset();
                 return true;
             }
-            if (!callback.is<sol::function>()) {
+            if (!lua_isfunction(m_lua, -1)) {
+                lua_pop(m_lua, 1);
                 m_last_error = std::string{"Lua application callback '"} +
                     name + "' must be a function.";
                 return false;
             }
-            function = callback.as<sol::protected_function>();
+            function = Detail::LuaRef::FromStackPop(m_lua);
             return true;
         }
 
         bool InvokeApplicationCallback(
-            sol::protected_function& function, std::string_view callback_name)
+            Detail::LuaRef& function, std::string_view callback_name)
         {
-            if (!function.valid()) {
+            if (!function.IsValid()) {
                 m_last_error.clear();
                 return true;
             }
-            if (!RunProtected([&]() { return function(); })) {
+            function.Push(m_lua);
+            std::string error;
+            if (!CallWithBudget(0, 0, error)) {
                 m_last_error = "Lua application callback '" +
-                    std::string{callback_name} + "': " + m_last_error;
+                    std::string{callback_name} + "': " + error;
                 return false;
             }
             m_last_error.clear();
@@ -949,16 +1081,19 @@ namespace Stratium::Scripting {
         }
 
         bool InvokeApplicationCallback(
-            sol::protected_function& function, std::string_view callback_name,
+            Detail::LuaRef& function, std::string_view callback_name,
             float delta_seconds)
         {
-            if (!function.valid()) {
+            if (!function.IsValid()) {
                 m_last_error.clear();
                 return true;
             }
-            if (!RunProtected([&]() { return function(delta_seconds); })) {
+            function.Push(m_lua);
+            lua_pushnumber(m_lua, static_cast<lua_Number>(delta_seconds));
+            std::string error;
+            if (!CallWithBudget(1, 0, error)) {
                 m_last_error = "Lua application callback '" +
-                    std::string{callback_name} + "': " + m_last_error;
+                    std::string{callback_name} + "': " + error;
                 return false;
             }
             m_last_error.clear();
@@ -980,38 +1115,26 @@ namespace Stratium::Scripting {
 
         void ResetApplicationCallbacks()
         {
-            m_application_init = sol::protected_function{};
-            m_application_update = sol::protected_function{};
-            m_application_draw = sol::protected_function{};
-            m_application_quit = sol::protected_function{};
+            m_application_init.Reset();
+            m_application_update.Reset();
+            m_application_draw.Reset();
+            m_application_quit.Reset();
             m_application_loaded = false;
             m_application_started = false;
-            m_application_environment = sol::environment{};
+            m_application_environment.Reset();
         }
 
-        sol::protected_function_result CallProtected(
-            sol::protected_function& function, ECS::Entity entity)
+        bool CallSave(
+            Detail::LuaRef& function, ECS::Entity entity,
+            Detail::LuaRef& out_state, std::string& error)
         {
-            auto* lua_state = m_lua.lua_state();
-            m_heap_allocator.ClearQuotaExceeded();
-            InstructionsRemaining = MaximumInstructionsPerCall;
-            lua_sethook(
-                lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
-                InstructionHookGranularity);
-            auto result = function(entity);
-            lua_sethook(lua_state, nullptr, 0, 0);
-            InstructionsRemaining = 0;
-            return result;
-        }
-
-        std::string ResultError(const sol::protected_function_result& result)
-        {
-            const sol::error error = result;
-            std::string message = error.what();
-            if (m_heap_allocator.WasQuotaExceeded()) {
-                message = QuotaExceededMessage(message);
+            function.Push(m_lua);
+            Detail::PushEntity(m_lua, entity);
+            if (!CallWithBudget(1, 1, error)) {
+                return false;
             }
-            return message;
+            out_state = Detail::LuaRef::FromStackPop(m_lua);
+            return true;
         }
 
         std::string QuotaExceededMessage(std::string_view detail) const
@@ -1040,151 +1163,189 @@ namespace Stratium::Scripting {
                 instance.asset_id, instance.entity, callback, message);
         }
 
-        std::tuple<sol::object, std::string> ResolveModule(
-            const std::string& name)
+        int PushResolvedModule(lua_State* state, const std::string& name)
         {
             if (!m_world) {
-                return {
-                    sol::make_object(m_lua, sol::nil),
-                    "Stratium modules require an active World."};
+                return Detail::PushNilErrorTuple(
+                    state, "Stratium modules require an active World.");
             }
             if (name == "stratium") {
-                return {
-                    sol::make_object(m_lua, CreateStratiumModule()), {}};
+                PushStratiumModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.entity") {
-                return {
-                    sol::make_object(m_lua, CreateEntityModule()), {}};
+                PushEntityModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.transform") {
-                return {
-                    sol::make_object(m_lua, CreateTransformModule()), {}};
+                PushTransformModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.math") {
-                return {
-                    sol::make_object(m_lua, CreateMathModule()), {}};
+                PushMathModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.core") {
-                return {
-                    sol::make_object(m_lua, CreateCoreModule()), {}};
+                PushCoreModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.ecs") {
-                return {
-                    sol::make_object(m_lua, CreateECSModule()), {}};
+                PushECSModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.input") {
-                return {
-                    sol::make_object(m_lua, CreateInputModule()), {}};
+                PushInputModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.audio") {
-                return {
-                    sol::make_object(m_lua, CreateAudioModule()), {}};
+                PushAudioModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.physics") {
-                return {
-                    sol::make_object(m_lua, CreatePhysicsModule()), {}};
+                PushPhysicsModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.assets") {
-                return {
-                    sol::make_object(m_lua, CreateAssetsModule()), {}};
+                PushAssetsModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.graphics") {
-                return {
-                    sol::make_object(m_lua, CreateGraphicsModule()), {}};
+                PushGraphicsModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.scene") {
-                return {
-                    sol::make_object(m_lua, CreateSceneModule()), {}};
+                PushSceneModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
             if (name == "stratium.runtime") {
-                return {
-                    sol::make_object(m_lua, CreateRuntimeModule()), {}};
+                PushRuntimeModule(state);
+                lua_pushliteral(state, "");
+                return 2;
             }
-            return {
-                sol::make_object(m_lua, sol::nil),
-                "Lua module is not allowlisted: " + name};
+            return Detail::PushNilErrorTuple(
+                state, "Lua module is not allowlisted: " + name);
         }
 
-        bool CreateDslApi(sol::table& api)
+        bool PushDslApi()
         {
-            api = m_lua.create_table();
-            const auto add_group = [this, &api](
-                const char* group_name, sol::table source,
+            lua_newtable(m_lua);
+            const int api_index = lua_gettop(m_lua);
+            const auto add_group = [this, api_index](
+                const char* group_name,
                 std::initializer_list<const char*> capabilities) {
-                sol::table group = m_lua.create_table();
+                const int source_index = lua_gettop(m_lua);
+                lua_newtable(m_lua);
+                const int group_index = lua_gettop(m_lua);
                 for (const char* capability : capabilities) {
-                    const sol::object value = source[capability];
-                    if (!value.valid() || !value.is<sol::function>()) {
+                    lua_getfield(m_lua, source_index, capability);
+                    if (!lua_isfunction(m_lua, -1)) {
+                        lua_pop(m_lua, 3);
                         m_last_error = "DSL Engine capability is unavailable: " +
                             std::string{group_name} + "." + capability;
                         return false;
                     }
-                    group[capability] = value;
+                    lua_setfield(m_lua, group_index, capability);
                 }
-                api[group_name] = std::move(group);
+                lua_setfield(m_lua, api_index, group_name);
+                lua_pop(m_lua, 1);
                 return true;
             };
 
-            return add_group("runtime", CreateRuntimeModule(), {"quit"}) &&
-                add_group("math", CreateMathModule(), {
-                    "vec2", "vec3", "vec4", "quat", "length"}) &&
-                add_group("entity", CreateEntityModule(), {
-                    "create", "destroy", "is_alive"}) &&
-                add_group("input", CreateInputModule(), {
-                    "is_key_down", "was_key_pressed"}) &&
-                add_group("transform", CreateTransformModule(), {
-                    "get_position", "set_position", "translate"});
+            PushRuntimeModule(m_lua);
+            if (!add_group("runtime", {"quit"})) {
+                lua_pop(m_lua, 1);
+                return false;
+            }
+            PushMathModule(m_lua);
+            if (!add_group("math", {"vec2", "vec3", "vec4", "quat", "length"})) {
+                lua_pop(m_lua, 1);
+                return false;
+            }
+            PushEntityModule(m_lua);
+            if (!add_group("entity", {"create", "destroy", "is_alive"})) {
+                lua_pop(m_lua, 1);
+                return false;
+            }
+            PushInputModule(m_lua);
+            if (!add_group("input", {"is_key_down", "was_key_pressed"})) {
+                lua_pop(m_lua, 1);
+                return false;
+            }
+            PushTransformModule(m_lua);
+            if (!add_group(
+                    "transform", {"get_position", "set_position", "translate"})) {
+                lua_pop(m_lua, 1);
+                return false;
+            }
+            return true;
         }
 
-        sol::table CreateEntityModule()
+        void PushEntityModule(lua_State* state)
         {
-            sol::table module = Detail::CreateEntityModule(m_lua, m_world);
-            module.set_function("destroy", [this](ECS::Entity entity) {
-                return DestroyEntityFromScript(entity);
-            });
-            return module;
+            Detail::PushEntityModule(state, m_world);
+            const int module_index = lua_gettop(state);
+            Detail::SetTableFunction(
+                state, module_index, "destroy", [this](lua_State* inner) {
+                    lua_pushboolean(
+                        inner,
+                        DestroyEntityFromScript(Detail::CheckEntity(inner, 1))
+                            ? 1
+                            : 0);
+                    return 1;
+                });
         }
 
-        sol::table CreateSceneModule()
+        void PushSceneModule(lua_State* state)
         {
-            return Detail::CreateSceneModule(m_lua, m_world);
+            Detail::PushSceneModule(state, m_world);
         }
 
-        sol::table CreateCoreModule()
+        void PushCoreModule(lua_State* state)
         {
-            return Detail::CreateCoreModule(
-                m_lua, m_world, &m_scripts_running);
+            Detail::PushCoreModule(state, m_world, &m_scripts_running);
         }
 
-        sol::table CreateECSModule()
+        void PushECSModule(lua_State* state)
         {
-            return Detail::CreateECSModule(m_lua, m_world);
+            Detail::PushECSModule(state, m_world);
         }
 
-        sol::table CreateTransformModule()
+        void PushTransformModule(lua_State* state)
         {
-            return Detail::CreateTransformModule(m_lua, m_world);
+            Detail::PushTransformModule(state, m_world);
         }
 
-        sol::table CreateMathModule()
+        void PushMathModule(lua_State* state)
         {
-            return Detail::CreateMathModule(m_lua);
+            Detail::PushMathModule(state);
         }
 
-        sol::table CreateRuntimeModule()
+        void PushRuntimeModule(lua_State* state)
         {
-            return Detail::CreateRuntimeModule(m_lua, m_services.request_quit);
+            Detail::PushRuntimeModule(state, m_services.request_quit);
         }
 
-        sol::table CreateInputModule()
+        void PushInputModule(lua_State* state)
         {
-            return Detail::CreateInputModule(m_lua, m_services.input);
+            Detail::PushInputModule(state, m_services.input);
         }
 
-        sol::table CreateAudioModule()
+        void PushAudioModule(lua_State* state)
         {
-            return Detail::CreateAudioModule(
-                m_lua, m_services.audio,
+            Detail::PushAudioModule(
+                state, m_services.audio,
                 [this](const std::string& asset_id, std::string& error) {
                     return LoadAudioSound(asset_id, error);
                 },
@@ -1196,10 +1357,10 @@ namespace Stratium::Scripting {
                 });
         }
 
-        sol::table CreatePhysicsModule()
+        void PushPhysicsModule(lua_State* state)
         {
-            return Detail::CreatePhysicsModule(
-                m_lua, m_world, m_services.physics, m_services.physics_2d,
+            Detail::PushPhysicsModule(
+                state, m_world, m_services.physics, m_services.physics_2d,
                 [this](Physics::BodyHandle handle) {
                     return FindEntity(handle);
                 },
@@ -1208,7 +1369,7 @@ namespace Stratium::Scripting {
                 });
         }
 
-        sol::table CreateAssetsModule()
+        void PushAssetsModule(lua_State* state)
         {
             Detail::ProjectAssetResolver resolve_asset =
                 [this](
@@ -1221,12 +1382,12 @@ namespace Stratium::Scripting {
                         asset_id, extensions, maximum_bytes, path,
                         relative_path, error);
                 };
-            return Detail::CreateAssetsModule(
-                m_lua, m_services.assets, std::move(resolve_asset),
+            Detail::PushAssetsModule(
+                state, m_services.assets, std::move(resolve_asset),
                 m_model_resources, m_next_model_resource_id);
         }
 
-        sol::table CreateGraphicsModule()
+        void PushGraphicsModule(lua_State* state)
         {
             auto& context = m_graphics_binding_context;
             context = {};
@@ -1256,7 +1417,7 @@ namespace Stratium::Scripting {
                 std::string& error) {
                 return CreateModelInstance(root, resource_id, error);
             };
-            return Detail::CreateGraphicsModule(m_lua, context);
+            Detail::PushGraphicsModule(state, context);
         }
 
         bool BuildModelRenderVertices(
@@ -2024,157 +2185,109 @@ namespace Stratium::Scripting {
             return true;
         }
 
-        sol::table CreateStratiumModule()
+        void PushStratiumModule(lua_State* state)
         {
-            auto module = m_lua.create_table();
-            module["Core"] = CreateCoreModule();
-            module["ECS"] = CreateECSModule();
-            module["Entity"] = CreateEntityModule();
-            module["Transform"] = CreateTransformModule();
-            module["Math"] = CreateMathModule();
-            module["Input"] = CreateInputModule();
-            module["Audio"] = CreateAudioModule();
-            module["Physics"] = CreatePhysicsModule();
-            module["Assets"] = CreateAssetsModule();
-            module["Graphics"] = CreateGraphicsModule();
-            module["Scene"] = CreateSceneModule();
-            module["Runtime"] = CreateRuntimeModule();
-            return module;
-        }
-
-        void BindTypes()
-        {
-            m_lua.new_usertype<ECS::Entity>(
-                "Entity",
-                sol::no_constructor,
-                "index", sol::readonly(&ECS::Entity::index),
-                "generation", sol::readonly(&ECS::Entity::generation),
-                sol::meta_function::equal_to,
-                [](const ECS::Entity& left, const ECS::Entity& right) {
-                    return left == right;
-                });
-            m_lua.new_usertype<glm::vec2>(
-                "Vec2",
-                sol::constructors<glm::vec2(), glm::vec2(float, float)>(),
-                "x", &glm::vec2::x,
-                "y", &glm::vec2::y);
-            m_lua.new_usertype<glm::vec3>(
-                "Vec3",
-                sol::constructors<glm::vec3(), glm::vec3(float, float, float)>(),
-                "x", &glm::vec3::x,
-                "y", &glm::vec3::y,
-                "z", &glm::vec3::z);
-            m_lua.new_usertype<glm::vec4>(
-                "Vec4",
-                sol::constructors<
-                    glm::vec4(), glm::vec4(float, float, float, float)>(),
-                "x", &glm::vec4::x,
-                "y", &glm::vec4::y,
-                "z", &glm::vec4::z,
-                "w", &glm::vec4::w);
-            m_lua.new_usertype<glm::quat>(
-                "Quat",
-                sol::constructors<
-                    glm::quat(), glm::quat(float, float, float, float)>(),
-                "w", &glm::quat::w,
-                "x", &glm::quat::x,
-                "y", &glm::quat::y,
-                "z", &glm::quat::z);
+            lua_newtable(state);
+            const int module_index = lua_gettop(state);
+            PushCoreModule(state);
+            lua_setfield(state, module_index, "Core");
+            PushECSModule(state);
+            lua_setfield(state, module_index, "ECS");
+            PushEntityModule(state);
+            lua_setfield(state, module_index, "Entity");
+            PushTransformModule(state);
+            lua_setfield(state, module_index, "Transform");
+            PushMathModule(state);
+            lua_setfield(state, module_index, "Math");
+            PushInputModule(state);
+            lua_setfield(state, module_index, "Input");
+            PushAudioModule(state);
+            lua_setfield(state, module_index, "Audio");
+            PushPhysicsModule(state);
+            lua_setfield(state, module_index, "Physics");
+            PushAssetsModule(state);
+            lua_setfield(state, module_index, "Assets");
+            PushGraphicsModule(state);
+            lua_setfield(state, module_index, "Graphics");
+            PushSceneModule(state);
+            lua_setfield(state, module_index, "Scene");
+            PushRuntimeModule(state);
+            lua_setfield(state, module_index, "Runtime");
         }
 
         bool GetCallback(
-            sol::environment& environment, const char* name,
-            sol::protected_function& function, std::string& error)
+            Detail::LuaRef& environment, const char* name,
+            Detail::LuaRef& function, std::string& error)
         {
-            const sol::object callback = environment[name];
-            if (callback == sol::nil) {
-                function = sol::protected_function{};
+            environment.Push(m_lua);
+            lua_getfield(m_lua, -1, name);
+            lua_remove(m_lua, -2);
+            if (lua_isnil(m_lua, -1)) {
+                lua_pop(m_lua, 1);
+                function.Reset();
                 return true;
             }
-            if (!callback.is<sol::function>()) {
+            if (!lua_isfunction(m_lua, -1)) {
+                lua_pop(m_lua, 1);
                 error = std::string{"Lua callback '"} + name +
                         "' must be a function.";
                 return false;
             }
-            function = callback.as<sol::protected_function>();
+            function = Detail::LuaRef::FromStackPop(m_lua);
             return true;
         }
 
         bool Invoke(
-            sol::protected_function& function, ECS::Entity entity,
+            Detail::LuaRef& function, ECS::Entity entity,
             std::string_view asset_id, float delta_seconds,
             std::string_view callback, std::string& error)
         {
-            if (!function.valid()) {
+            if (!function.IsValid()) {
                 return true;
             }
-            auto* lua_state = m_lua.lua_state();
-            m_heap_allocator.ClearQuotaExceeded();
-            InstructionsRemaining = MaximumInstructionsPerCall;
-            lua_sethook(
-                lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
-                InstructionHookGranularity);
-            const auto result = function(entity, delta_seconds);
-            lua_sethook(lua_state, nullptr, 0, 0);
-            InstructionsRemaining = 0;
-            if (!result.valid()) {
-                error = ContextualError(
-                    asset_id, entity, callback, ResultError(result));
-                m_heap_allocator.ClearQuotaExceeded();
+            function.Push(m_lua);
+            Detail::PushEntity(m_lua, entity);
+            lua_pushnumber(m_lua, static_cast<lua_Number>(delta_seconds));
+            std::string call_error;
+            if (!CallWithBudget(2, 0, call_error)) {
+                error = ContextualError(asset_id, entity, callback, call_error);
                 return false;
             }
-            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
         bool InvokeReload(
-            sol::protected_function& function, ECS::Entity entity,
-            std::string_view asset_id, const sol::object& state,
+            Detail::LuaRef& function, ECS::Entity entity,
+            std::string_view asset_id, const Detail::LuaRef& state,
             std::string_view callback, std::string& error)
         {
-            auto* lua_state = m_lua.lua_state();
-            m_heap_allocator.ClearQuotaExceeded();
-            InstructionsRemaining = MaximumInstructionsPerCall;
-            lua_sethook(
-                lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
-                InstructionHookGranularity);
-            const auto result = function(entity, state);
-            lua_sethook(lua_state, nullptr, 0, 0);
-            InstructionsRemaining = 0;
-            if (!result.valid()) {
-                error = ContextualError(
-                    asset_id, entity, callback, ResultError(result));
-                m_heap_allocator.ClearQuotaExceeded();
+            function.Push(m_lua);
+            Detail::PushEntity(m_lua, entity);
+            state.Push(m_lua);
+            std::string call_error;
+            if (!CallWithBudget(2, 0, call_error)) {
+                error = ContextualError(asset_id, entity, callback, call_error);
                 return false;
             }
-            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
         bool InvokeCollision(
-            sol::protected_function& function, ECS::Entity entity,
-            std::string_view asset_id, const sol::table& event,
+            Detail::LuaRef& function, ECS::Entity entity,
+            std::string_view asset_id, const Detail::LuaRef& event,
             std::string_view callback, std::string& error)
         {
-            if (!function.valid()) {
+            if (!function.IsValid()) {
                 return true;
             }
-            auto* lua_state = m_lua.lua_state();
-            m_heap_allocator.ClearQuotaExceeded();
-            InstructionsRemaining = MaximumInstructionsPerCall;
-            lua_sethook(
-                lua_state, &InstructionBudgetHook, LUA_MASKCOUNT,
-                InstructionHookGranularity);
-            const auto result = function(entity, event);
-            lua_sethook(lua_state, nullptr, 0, 0);
-            InstructionsRemaining = 0;
-            if (!result.valid()) {
-                error = ContextualError(
-                    asset_id, entity, callback, ResultError(result));
-                m_heap_allocator.ClearQuotaExceeded();
+            function.Push(m_lua);
+            Detail::PushEntity(m_lua, entity);
+            event.Push(m_lua);
+            std::string call_error;
+            if (!CallWithBudget(2, 0, call_error)) {
+                error = ContextualError(asset_id, entity, callback, call_error);
                 return false;
             }
-            m_heap_allocator.ClearQuotaExceeded();
             return true;
         }
 
@@ -2247,16 +2360,23 @@ namespace Stratium::Scripting {
                 const auto found = m_instances.find(key);
                 if (found == m_instances.end() ||
                     !found->second->enabled ||
-                    !found->second->on_collision.valid()) {
+                    !found->second->on_collision.IsValid()) {
                     continue;
                 }
                 auto& instance = *found->second;
-                auto event = m_lua.create_table();
-                event["type"] = invocation.began ? "begin" : "end";
-                event["dimension"] = invocation.is_2d ? "2d" : "3d";
+                lua_newtable(m_lua);
+                const int event_index = lua_gettop(m_lua);
+                Detail::SetTableField(
+                    m_lua, event_index, "type",
+                    invocation.began ? "begin" : "end");
+                Detail::SetTableField(
+                    m_lua, event_index, "dimension",
+                    invocation.is_2d ? "2d" : "3d");
                 if (invocation.other) {
-                    event["other"] = invocation.other;
+                    Detail::SetTableField(
+                        m_lua, event_index, "other", invocation.other);
                 }
+                Detail::LuaRef event = Detail::LuaRef::FromStackPop(m_lua);
                 m_invoking_entities.insert(key);
                 const bool callback_succeeded = InvokeCollision(
                     instance.on_collision, invocation.receiver,
@@ -2666,31 +2786,25 @@ namespace Stratium::Scripting {
                 return false;
             }
 
-            instance.environment =
-                sol::environment(m_lua, sol::create, m_lua.globals());
-            instance.environment["_G"] = instance.environment;
-            instance.environment["require"] = m_lua["require"];
+            lua_newtable(m_lua);
+            const int env_index = lua_gettop(m_lua);
+            lua_newtable(m_lua);
+            lua_getglobal(m_lua, "_G");
+            lua_setfield(m_lua, -2, "__index");
+            lua_setmetatable(m_lua, env_index);
+
+            lua_pushvalue(m_lua, env_index);
+            lua_setfield(m_lua, env_index, "_G");
+            lua_getglobal(m_lua, "require");
+            lua_setfield(m_lua, env_index, "require");
             for (const char* library : {"math", "string", "table"}) {
-                const sol::table global_library = m_lua[library];
-                if (!global_library.valid()) {
-                    continue;
-                }
-                auto local_library = m_lua.create_table();
-                for (const auto& entry : global_library) {
-                    local_library[entry.first] = entry.second;
-                }
-                instance.environment[library] = std::move(local_library);
+                CopyLibraryIntoEnvironment(m_lua, env_index, library);
             }
+            instance.environment = Detail::LuaRef::FromStackPop(m_lua);
 
             const std::string chunk_name = "@" + instance.path.string();
-            if (!RunProtected([&]() {
-                    return m_lua.safe_script(
-                        source,
-                        instance.environment,
-                        sol::script_pass_on_error,
-                        chunk_name,
-                        sol::load_mode::text);
-                })) {
+            if (!ExecuteTextChunk(
+                    source, chunk_name, &instance.environment, m_last_error)) {
                 return false;
             }
 
@@ -2781,7 +2895,7 @@ namespace Stratium::Scripting {
                     component->asset_id != instance.asset_id) {
                     auto retired_instance = std::move(found->second);
                     m_instances.erase(found);
-                    if (retired_instance->on_destroy.valid()) {
+                    if (retired_instance->on_destroy.IsValid()) {
                         std::string destroy_error;
                         if (!InvokeDestroy(*retired_instance, destroy_error)) {
                             retired_instance->error = std::move(destroy_error);
@@ -2817,9 +2931,7 @@ namespace Stratium::Scripting {
 
         Detail::LuaHeapAllocator m_heap_allocator{LuaHeapQuotaBytes};
         Detail::GraphicsBindingContext m_graphics_binding_context;
-        sol::state m_lua{
-            sol::default_at_panic, Detail::LuaHeapAllocator::Reallocate,
-            &m_heap_allocator};
+        lua_State* m_lua = nullptr;
         World* m_world = nullptr;
         ScriptServices m_services;
         std::filesystem::path m_asset_root;
@@ -2836,17 +2948,17 @@ namespace Stratium::Scripting {
         ECS::DeferredCommands m_deferred_commands;
         std::chrono::steady_clock::time_point m_last_reload_poll{};
         std::uint64_t m_next_model_resource_id = 1;
-        sol::protected_function m_application_init;
-        sol::protected_function m_application_update;
-        sol::protected_function m_application_draw;
-        sol::protected_function m_application_quit;
+        Detail::LuaRef m_application_init;
+        Detail::LuaRef m_application_update;
+        Detail::LuaRef m_application_draw;
+        Detail::LuaRef m_application_quit;
         bool m_initialized = false;
         bool m_scripts_running = false;
         bool m_application_loaded = false;
         bool m_application_started = false;
         std::string m_last_error;
         std::string m_last_script_error;
-        sol::environment m_application_environment;
+        Detail::LuaRef m_application_environment;
         bool m_dsl_runtime = false;
     };
 

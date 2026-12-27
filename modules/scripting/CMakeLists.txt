@@ -30,23 +30,6 @@ if(STRATIUM_LUA_BACKEND_SELECTED STREQUAL "LUAJIT" AND
         "Use Clang-cl or select STRATIUM_LUA_BACKEND=LUA54.")
 endif()
 
-FetchContent_Declare(
-    sol2
-    GIT_REPOSITORY https://github.com/ThePhD/sol2.git
-    GIT_TAG v3.5.0
-    GIT_SHALLOW TRUE
-    # Stratium consumes sol2 headers only; do not configure its standalone project.
-    SOURCE_SUBDIR stratium-headers-only
-)
-FetchContent_MakeAvailable(sol2)
-
-add_library(StratiumEngine.sol2 INTERFACE)
-add_library(Stratium::sol2 ALIAS StratiumEngine.sol2)
-target_include_directories(StratiumEngine.sol2 INTERFACE
-    "${sol2_SOURCE_DIR}/include"
-)
-target_compile_features(StratiumEngine.sol2 INTERFACE cxx_std_17)
-
 if(STRATIUM_LUA_BACKEND_SELECTED STREQUAL "LUAJIT")
     FetchContent_Declare(
         LuaJIT
@@ -397,7 +380,31 @@ endif()
 
 message(STATUS "Stratium scripting runtime: ${STRATIUM_LUA_RUNTIME_NAME}")
 
+add_library(StratiumEngine.DubsarRuntime STATIC
+    src/DubsarCAbi.cpp
+    src/DubsarCAbi.hpp
+    src/DubsarRuntime.cpp
+    include/StratiumEngine/Scripting/DubsarCAbi.h
+    include/StratiumEngine/Scripting/DubsarRuntime.hpp
+)
+add_library(Stratium::DubsarRuntime ALIAS StratiumEngine.DubsarRuntime)
+if(STRATIUM_LUA_BACKEND_SELECTED STREQUAL "LUAJIT")
+    target_compile_definitions(StratiumEngine.DubsarRuntime PRIVATE
+        STRATIUM_SCRIPTING_LUAJIT=1)
+endif()
+target_include_directories(StratiumEngine.DubsarRuntime PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(StratiumEngine.DubsarRuntime PUBLIC cxx_std_20)
+target_link_libraries(StratiumEngine.DubsarRuntime
+    PUBLIC Stratium::Core
+    PRIVATE Stratium::Input ${STRATIUM_LUA_RUNTIME_TARGET})
+if(STRATIUM_LUA_BUILD_TARGET)
+    add_dependencies(StratiumEngine.DubsarRuntime ${STRATIUM_LUA_BUILD_TARGET})
+endif()
+
 add_library(StratiumEngine.Scripting STATIC
+    src/LuaCApi.cpp
+    src/LuaCApi.hpp
     src/ScriptEngine.cpp
     src/ScriptEngineAssetsBindings.cpp
     src/ScriptEngineAssetsBindings.hpp
@@ -424,8 +431,7 @@ target_include_directories(StratiumEngine.Scripting PUBLIC
 target_compile_features(StratiumEngine.Scripting PUBLIC cxx_std_20)
 target_link_libraries(StratiumEngine.Scripting
     PUBLIC Stratium::Core
-    PRIVATE Stratium::Assets Stratium::Graphics Stratium::sol2
-        ${STRATIUM_LUA_RUNTIME_TARGET})
+    PRIVATE Stratium::Assets Stratium::Graphics ${STRATIUM_LUA_RUNTIME_TARGET})
 if(STRATIUM_LUA_BUILD_TARGET)
     add_dependencies(StratiumEngine.Scripting ${STRATIUM_LUA_BUILD_TARGET})
 endif()

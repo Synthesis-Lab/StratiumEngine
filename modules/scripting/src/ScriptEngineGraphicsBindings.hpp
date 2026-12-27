@@ -25,7 +25,7 @@ namespace Stratium::Scripting::Detail {
         std::function<bool(ECS::Entity, std::uint64_t, std::string&)> create_model_instance;
     };
 
-    sol::table CreateGraphicsModule(
-        sol::state& lua, GraphicsBindingContext& context);
+    void PushGraphicsModule(
+        lua_State* lua, GraphicsBindingContext& context);
 
 } // namespace Stratium::Scripting::Detail

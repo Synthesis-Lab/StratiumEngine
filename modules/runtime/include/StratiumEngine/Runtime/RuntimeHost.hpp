@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StratiumEngine/Core/Engine.hpp"
+#include "StratiumEngine/Scripting/DubsarRuntime.hpp"
 #include "StratiumEngine/Scripting/ScriptEngine.hpp"
 
 #include <cstdint>
@@ -60,6 +61,7 @@ namespace Stratium::Runtime {
 
         Engine m_engine;
         Scripting::ScriptEngine m_scripts;
+        Scripting::DubsarRuntime m_dubsar;
         std::unique_ptr<Detail::ApplicationBackend> m_application_backend;
         bool m_initialized = false;
         bool m_running = false;

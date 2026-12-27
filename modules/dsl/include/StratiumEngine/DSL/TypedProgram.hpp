@@ -122,8 +122,15 @@ namespace Stratium::DSL {
         std::vector<Statement> body;
     };
 
+    struct ImportDeclaration
+    {
+        std::vector<std::string> path;
+        SourceLocation location;
+    };
+
     struct TypedProgram
     {
+        std::vector<ImportDeclaration> imports;
         std::vector<ComponentDeclaration> components;
         std::vector<FunctionDeclaration> functions;
     };

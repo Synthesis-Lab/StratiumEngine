@@ -30,6 +30,10 @@ namespace {
     void TestValidProgramAndTypedLocals()
     {
         constexpr std::string_view source = R"dsl(
+import stratium.math;
+import stratium.input;
+import stratium.runtime;
+
 component Motion {
     speed: f32;
     entity: Entity;
@@ -46,7 +50,7 @@ fn step(amount: u32) -> u32 {
 
 fn update(dt: f32) -> void {
     var position: Vec3 = math.vec3(0.0, 1.0, 2.0);
-    let speed: f32 = 3.0;
+    let speed = 3.0;
     var offset = position.x + speed * dt;
     position.y = offset;
     if input.was_key_pressed("SPACE") {
@@ -55,15 +59,18 @@ fn update(dt: f32) -> void {
 }
 )dsl";
 
-        const auto result = Stratium::DSL::AnalyzeSource(source, "valid.dsl");
+        const auto result = Stratium::DSL::AnalyzeSource(source, "valid.dbs");
         Check(result.Succeeded(),
             "valid declarations, expressions, and approved calls should type-check");
-        Check(result.program->components.size() == 1 &&
+        Check(result.program->imports.size() == 3 &&
+                  result.program->components.size() == 1 &&
                   result.program->functions.size() == 2,
-            "typed program should retain component and function declarations");
+            "typed program should retain import, component, and function declarations");
         const auto& update = result.program->functions[1];
         Check(update.body.size() == 5,
             "typed function should retain its statements in source order");
+        Check(update.body[1].declared_type == Stratium::DSL::Type::F32,
+            "uncontextualized floating-point literal should default to f32");
         Check(update.body[2].declared_type == Stratium::DSL::Type::F32,
             "local initializer inference should record its resolved type");
         Check(update.body[2].expression.type == Stratium::DSL::Type::F32,
@@ -178,8 +185,9 @@ fn update(dt: f32) -> void {
             "immutable locals must reject assignment");
 
         const auto invalid_overload = Stratium::DSL::AnalyzeSource(
+            "import stratium.math;\n"
             "fn bad() -> void { math.length(\"not-a-vector\"); }",
-            "overload.dsl");
+            "overload.dbs");
         Check(FindDiagnostic(invalid_overload, "DSL322") != nullptr,
             "capability overloads must reject arguments with unsupported types");
     }
@@ -206,15 +214,17 @@ fn update(dt: f32) -> void {
     void TestLuaGenerationAndSourceMap()
     {
         constexpr std::string_view source =
+            "import stratium.runtime;\n"
             "fn main() -> void {\n"
             "    runtime.quit();\n"
             "}\n";
-        const auto first = Stratium::DSL::CompileSource(source, "sample.dsl");
-        const auto second = Stratium::DSL::CompileSource(source, "sample.dsl");
+        const auto first = Stratium::DSL::CompileSource(source, "sample.dbs");
+        const auto second = Stratium::DSL::CompileSource(source, "sample.dbs");
         Check(first.Succeeded() && second.Succeeded(),
             "valid typed DSL should generate Lua source");
         Check(first.generated->lua_source ==
                   "local __stratium_dsl_api = __stratium_dsl_api\n"
+                  "-- import stratium.runtime\n"
                   "function main()\n"
                   "    __stratium_dsl_api.runtime.quit()\n"
                   "end\n",
@@ -223,13 +233,107 @@ fn update(dt: f32) -> void {
                   first.generated->SerializeSourceMap() ==
                       second.generated->SerializeSourceMap(),
             "code generation and source map should be deterministic");
-        const auto mapped = first.generated->MapGeneratedLine(3);
-        Check(mapped && mapped->source == "sample.dsl" &&
-                  mapped->line == 2 && mapped->column == 5,
-            "generated Lua lines should resolve to DSL source locations");
+        const auto mapped = first.generated->MapGeneratedLine(4);
+        Check(mapped && mapped->source == "sample.dbs" &&
+                  mapped->line == 3 && mapped->column == 5,
+            "generated Lua lines should resolve to Dubsar source locations");
         Check(first.generated->SerializeSourceMap().starts_with(
                   "stratium-dsl-map-v1\n"),
             "source maps should carry an explicit version header");
+    }
+
+    void TestDubsarImportsAndFloatDefaults()
+    {
+        const auto qualified = Stratium::DSL::CompileSource(
+            "import stratium;\n"
+            "fn main() -> void {\n"
+            "    let down = stratium.input.is_key_down(\"SPACE\");\n"
+            "    if down { stratium.runtime.quit(); }\n"
+            "}\n",
+            "qualified.dbs");
+        Check(qualified.Succeeded(),
+            "import stratium should allow qualified engine calls");
+        Check(qualified.generated->lua_source.find(
+                  "__stratium_dsl_api.input.is_key_down(\"SPACE\")") !=
+                  std::string::npos &&
+                  qualified.generated->lua_source.find(
+                      "__stratium_dsl_api.runtime.quit()") !=
+                      std::string::npos,
+            "qualified calls should lower to the canonical capability table");
+
+        const auto unqualified_with_root = Stratium::DSL::AnalyzeSource(
+            "import stratium;\n"
+            "fn main() -> void { runtime.quit(); }\n",
+            "unqualified.dbs");
+        Check(!unqualified_with_root.Succeeded() &&
+                  FindDiagnostic(unqualified_with_root, "DSL324") != nullptr,
+            "import stratium must require qualified stratium.<module> access");
+
+        const auto qualified_with_submodule = Stratium::DSL::AnalyzeSource(
+            "import stratium.runtime;\n"
+            "fn main() -> void { stratium.runtime.quit(); }\n",
+            "qualified-sub.dbs");
+        Check(!qualified_with_submodule.Succeeded() &&
+                  FindDiagnostic(qualified_with_submodule, "DSL324") != nullptr,
+            "import stratium.runtime must not enable stratium.* access");
+
+        const auto missing_import = Stratium::DSL::AnalyzeSource(
+            "fn main() -> void { runtime.quit(); }\n",
+            "missing-import.dbs");
+        Check(!missing_import.Succeeded() &&
+                  FindDiagnostic(missing_import, "DSL324") != nullptr,
+            "engine capabilities must fail if their module is not imported");
+
+        const auto unapproved_import = Stratium::DSL::AnalyzeSource(
+            "import stratium.ffi;\nfn main() -> void {}\n",
+            "unapproved.dbs");
+        Check(!unapproved_import.Succeeded() &&
+                  FindDiagnostic(unapproved_import, "DSL323") != nullptr,
+            "unapproved engine modules such as ffi must be rejected");
+
+        const auto unknown_root_import = Stratium::DSL::AnalyzeSource(
+            "import unknown;\nfn main() -> void {}\n",
+            "unknown-root.dbs");
+        Check(!unknown_root_import.Succeeded() &&
+                  FindDiagnostic(unknown_root_import, "DSL323") != nullptr,
+            "unknown root modules must be rejected");
+
+        const auto duplicate_import = Stratium::DSL::AnalyzeSource(
+            "import stratium.input;\nimport stratium.input;\n"
+            "fn main() -> void {}\n",
+            "duplicate-import.dbs");
+        Check(!duplicate_import.Succeeded() &&
+                  FindDiagnostic(duplicate_import, "DSL300") != nullptr,
+            "duplicate imports must be rejected");
+
+        const auto late_import = Stratium::DSL::AnalyzeSource(
+            "fn main() -> void {}\nimport stratium.input;\n",
+            "late-import.dbs");
+        Check(!late_import.Succeeded() &&
+                  FindDiagnostic(late_import, "DSL200") != nullptr,
+            "imports must appear before component and function declarations");
+
+        const auto explicit_f64 = Stratium::DSL::AnalyzeSource(
+            "fn value() -> f64 { let x: f64 = 1.5; return x; }\n",
+            "explicit-f64.dbs");
+        Check(explicit_f64.Succeeded(),
+            "explicit f64 context should still accept floating-point literals");
+
+        const auto float_default_mismatch = Stratium::DSL::AnalyzeSource(
+            "fn bad() -> i32 { let x = 1.5; return x; }\n",
+            "f32-default.dbs");
+        Check(!float_default_mismatch.Succeeded() &&
+                  FindDiagnostic(float_default_mismatch, "DSL321") != nullptr &&
+                  float_default_mismatch.diagnostics.front().message ==
+                      "Expected type 'i32', received 'f32'.",
+            "uncontextualized float literals should default to f32");
+
+        const auto float_overflow_f32 = Stratium::DSL::AnalyzeSource(
+            "fn bad() -> void { let x = 1e40; }\n",
+            "f32-overflow.dbs");
+        Check(!float_overflow_f32.Succeeded() &&
+                  FindDiagnostic(float_overflow_f32, "DSL313") != nullptr,
+            "uncontextualized float literals exceeding f32 max should fail");
     }
 
     void TestGeneratedDslCannotNameInternalOrHostFacilities()
@@ -248,7 +352,8 @@ fn update(dt: f32) -> void {
     void TestSourceMapDeserialization()
     {
         const auto generated = Stratium::DSL::CompileSource(
-            "fn main() -> void { runtime.quit(); }", "source file.dsl");
+            "import stratium.runtime;\nfn main() -> void { runtime.quit(); }",
+            "source file.dbs");
         Check(generated.Succeeded(), "source map fixture should compile");
 
         std::vector<Stratium::DSL::SourceMapEntry> entries;
@@ -256,8 +361,8 @@ fn update(dt: f32) -> void {
         Check(Stratium::DSL::ParseSourceMap(
                   generated.generated->SerializeSourceMap(), entries, error),
             "serialized source map should parse");
-        Check(!entries.empty() && entries.back().source.source == "source file.dsl" &&
-                  entries.back().source.line == 1,
+        Check(!entries.empty() && entries.back().source.source == "source file.dbs" &&
+                  entries.back().source.line == 2,
             "source map parsing should retain escaped source names and locations");
 
         Check(!Stratium::DSL::ParseSourceMap(
@@ -282,6 +387,7 @@ int main()
     TestComponentAndCapabilityTypeErrors();
     TestStableSourceMappedDiagnostics();
     TestLuaGenerationAndSourceMap();
+    TestDubsarImportsAndFloatDefaults();
     TestSourceMapDeserialization();
     TestGeneratedDslCannotNameInternalOrHostFacilities();
     std::cout << "DSL compiler frontend tests passed.\n";

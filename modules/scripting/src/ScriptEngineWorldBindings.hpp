@@ -1,16 +1,15 @@
 #pragma once
 
+#include "LuaCApi.hpp"
 #include "StratiumEngine/Core/World.hpp"
-
-#include <sol/sol.hpp>
 
 namespace Stratium::Scripting::Detail {
 
-    sol::table CreateEntityModule(sol::state& lua, World* world);
-    sol::table CreateSceneModule(sol::state& lua, World* world);
-    sol::table CreateCoreModule(
-        sol::state& lua, World* world, const bool* scripts_running);
-    sol::table CreateECSModule(sol::state& lua, World* world);
-    sol::table CreateTransformModule(sol::state& lua, World* world);
+    void PushEntityModule(lua_State* lua, World* world);
+    void PushSceneModule(lua_State* lua, World* world);
+    void PushCoreModule(
+        lua_State* lua, World* world, const bool* scripts_running);
+    void PushECSModule(lua_State* lua, World* world);
+    void PushTransformModule(lua_State* lua, World* world);
 
 } // namespace Stratium::Scripting::Detail

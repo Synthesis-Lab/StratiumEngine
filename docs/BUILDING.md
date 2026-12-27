@@ -13,7 +13,7 @@ This guide covers the tools and commands needed to configure, build, and test St
 - Internet access on the first configure to fetch dependencies
 - LuaJIT 2.1 is built directly through CMake using `clang-cl` on Windows (MinGW, `mingw32-make`, and POSIX shell tools are no longer required).
 
-SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
+SDL3, GLM, Jolt Physics, Box2D, miniaudio, and the selected Lua runtime are fetched at pinned revisions by CMake. SDL3 and GLM do not need to be installed separately.
 
 ## Compiler policy and GitHub Actions toolchain
 
@@ -114,6 +114,6 @@ Use `windows-release` for runtime Release checks. Editor CPU and Vulkan integrat
 
 ## Dependency versions
 
-Dependency versions are pinned in the root CMake configuration. The Runtime setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, cgltf `v1.14`, sol2 `v3.5.0`, Lua `v5.4.8`, and a pinned LuaJIT source revision. Editor-only dependencies are defined on `editor-dev`, not in this branch's CMake configuration.
+Dependency versions are pinned in the root CMake configuration. The Runtime setup uses SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, cgltf `v1.14`, Lua `v5.4.8`, and a pinned LuaJIT source revision. Editor-only dependencies are defined on `editor-dev`, not in this branch's CMake configuration.
 
 CMake presets and supported configurations for Linux and macOS are not available yet.

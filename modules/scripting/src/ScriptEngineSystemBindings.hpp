@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sol/sol.hpp>
+#include "LuaCApi.hpp"
 
 #include <functional>
 
@@ -10,9 +10,9 @@ namespace Stratium {
 
 namespace Stratium::Scripting::Detail {
 
-    sol::table CreateMathModule(sol::state& lua);
-    sol::table CreateRuntimeModule(
-        sol::state& lua, const std::function<void()>& request_quit);
-    sol::table CreateInputModule(sol::state& lua, InputManager* input);
+    void PushMathModule(lua_State* lua);
+    void PushRuntimeModule(
+        lua_State* lua, const std::function<void()>& request_quit);
+    void PushInputModule(lua_State* lua, InputManager* input);
 
 } // namespace Stratium::Scripting::Detail

@@ -2,81 +2,92 @@
 
 #include <cmath>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace Stratium::Scripting::Detail {
 
-    sol::table CreateAudioModule(
-        sol::state& lua, Audio::AudioEngine* audio,
+    void PushAudioModule(
+        lua_State* lua, Audio::AudioEngine* audio,
         AudioSoundLoader load_sound, AudioSoundLookup find_sound)
     {
-        auto module = lua.create_table();
-        module.set_function(
-            "play", [audio, load_sound = std::move(load_sound)](
-                        const std::string& asset_id) {
+        lua_newtable(lua);
+        const int module_index = lua_gettop(lua);
+
+        SetTableFunction(
+            lua, module_index, "play",
+            [audio, load_sound = std::move(load_sound)](lua_State* state) {
+                const std::string asset_id = CheckString(state, 1);
                 std::string error;
                 const auto handle = load_sound(asset_id, error);
                 if (!handle) {
-                    return std::tuple{false, std::move(error)};
+                    return PushBoolErrorTuple(state, false, error);
                 }
                 if (!audio->Play(handle)) {
-                    return std::tuple{false, audio->GetLastError()};
+                    return PushBoolErrorTuple(
+                        state, false, audio->GetLastError());
                 }
-                return std::tuple{true, std::string{}};
+                return PushBoolErrorTuple(state, true, {});
             });
-        module.set_function(
-            "stop", [audio, find_sound](const std::string& asset_id) {
+        SetTableFunction(
+            lua, module_index, "stop",
+            [audio, find_sound](lua_State* state) {
+                const std::string asset_id = CheckString(state, 1);
                 const auto handle = find_sound(asset_id);
                 if (!audio || !handle) {
-                    return std::tuple{
-                        false, std::string{"Sound is not loaded by Lua."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Sound is not loaded by Lua.");
                 }
                 const bool stopped = audio->Stop(handle);
-                return std::tuple{
-                    stopped,
-                    stopped ? std::string{} : audio->GetLastError()};
+                return PushBoolErrorTuple(
+                    state, stopped,
+                    stopped ? std::string{} : audio->GetLastError());
             });
-        module.set_function(
-            "is_playing", [audio, find_sound](const std::string& asset_id) {
+        SetTableFunction(
+            lua, module_index, "is_playing",
+            [audio, find_sound](lua_State* state) {
+                const std::string asset_id = CheckString(state, 1);
                 const auto handle = find_sound(asset_id);
-                return audio && handle && audio->IsPlaying(handle);
+                lua_pushboolean(
+                    state, (audio && handle && audio->IsPlaying(handle)) ? 1 : 0);
+                return 1;
             });
-        module.set_function(
-            "set_volume",
-            [audio, find_sound](const std::string& asset_id, float volume) {
+        SetTableFunction(
+            lua, module_index, "set_volume",
+            [audio, find_sound](lua_State* state) {
+                const std::string asset_id = CheckString(state, 1);
+                const float volume = CheckFloat(state, 2);
                 const auto handle = find_sound(asset_id);
                 if (!audio || !handle) {
-                    return std::tuple{
-                        false, std::string{"Sound is not loaded by Lua."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Sound is not loaded by Lua.");
                 }
                 if (!std::isfinite(volume) || volume < 0.0f || volume > 1.0f) {
-                    return std::tuple{
-                        false,
-                        std::string{"Sound volume must be between 0 and 1."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Sound volume must be between 0 and 1.");
                 }
                 const bool changed = audio->SetVolume(handle, volume);
-                return std::tuple{
-                    changed,
-                    changed ? std::string{} : audio->GetLastError()};
+                return PushBoolErrorTuple(
+                    state, changed,
+                    changed ? std::string{} : audio->GetLastError());
             });
-        module.set_function(
-            "set_master_volume", [audio](float volume) {
+        SetTableFunction(
+            lua, module_index, "set_master_volume",
+            [audio](lua_State* state) {
+                const float volume = CheckFloat(state, 1);
                 if (!audio) {
-                    return std::tuple{
-                        false, std::string{"Audio module is unavailable."}};
+                    return PushBoolErrorTuple(
+                        state, false, "Audio module is unavailable.");
                 }
                 if (!std::isfinite(volume) || volume < 0.0f || volume > 1.0f) {
-                    return std::tuple{
-                        false,
-                        std::string{"Master volume must be between 0 and 1."}};
+                    return PushBoolErrorTuple(
+                        state, false,
+                        "Master volume must be between 0 and 1.");
                 }
                 const bool changed = audio->SetMasterVolume(volume);
-                return std::tuple{
-                    changed,
-                    changed ? std::string{} : audio->GetLastError()};
+                return PushBoolErrorTuple(
+                    state, changed,
+                    changed ? std::string{} : audio->GetLastError());
             });
-        return module;
     }
 
 } // namespace Stratium::Scripting::Detail

@@ -1,10 +1,9 @@
 #pragma once
 
+#include "LuaCApi.hpp"
 #include "ScriptEngineModelState.hpp"
 
 #include "StratiumEngine/Assets/AssetManager.hpp"
-
-#include <sol/sol.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -19,8 +18,8 @@ namespace Stratium::Scripting::Detail {
         const std::string&, std::initializer_list<std::string_view>,
         std::uintmax_t, std::filesystem::path&, std::string&, std::string&)>;
 
-    sol::table CreateAssetsModule(
-        sol::state& lua, Assets::AssetManager* assets,
+    void PushAssetsModule(
+        lua_State* lua, Assets::AssetManager* assets,
         ProjectAssetResolver resolve_project_asset,
         ModelResourceMap& model_resources,
         std::uint64_t& next_model_resource_id);

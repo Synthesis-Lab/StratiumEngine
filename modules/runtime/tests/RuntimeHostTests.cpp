@@ -55,10 +55,10 @@ namespace {
             "invalid project entry should not create an asset directory");
 
         {
-            std::ofstream dsl_script(project_root / "main.dsl");
+            std::ofstream dsl_script(project_root / "main.dbs");
             dsl_script << "fn init() -> void {}\n";
             Check(static_cast<bool>(dsl_script),
-                "temporary DSL source should be written");
+                "temporary Dubsar source should be written");
         }
         {
             std::ofstream lua_script(project_root / "main.lua");
@@ -68,41 +68,41 @@ namespace {
         }
         Stratium::Runtime::HostConfig dsl_config;
         dsl_config.project_root = project_root;
-        dsl_config.main_script = "main.dsl";
+        dsl_config.main_script = "main.dbs";
         if (!Stratium::Scripting::ScriptEngine::SupportsDslRuntime()) {
             Stratium::Runtime::Host dsl_host;
             Check(!dsl_host.Initialize(dsl_config),
-                "PUC Lua Runtime should reject a DSL project before startup");
+                "PUC Lua Runtime should reject a Dubsar project before startup");
             Check(dsl_host.GetLastError().find("LuaJIT 2.1") !=
                       std::string::npos,
-                "unsupported DSL backend should explain the LuaJIT requirement");
+                "unsupported Dubsar backend should explain the LuaJIT requirement");
             Check(!dsl_host.GetEngine().IsInitialized() &&
                       !std::filesystem::exists(project_root / "assets"),
-                "unsupported DSL project should fail before Engine startup");
+                "unsupported Dubsar project should fail before Engine startup");
         }
 
         if (Stratium::Scripting::ScriptEngine::SupportsDslRuntime()) {
-            const auto invalid_dsl_path = project_root / "invalid.dsl";
+            const auto invalid_dsl_path = project_root / "invalid.dbs";
             {
                 std::ofstream invalid_dsl(invalid_dsl_path);
                 invalid_dsl << "fn init() -> void {\n"
                                "    let invalid: i32 = true;\n"
                                "}\n";
                 Check(static_cast<bool>(invalid_dsl),
-                    "invalid DSL source should be written");
+                    "invalid Dubsar source should be written");
             }
             Stratium::Runtime::HostConfig invalid_dsl_config;
             invalid_dsl_config.project_root = project_root;
-            invalid_dsl_config.main_script = "invalid.dsl";
+            invalid_dsl_config.main_script = "invalid.dbs";
             Stratium::Runtime::Host invalid_dsl_host;
             Check(!invalid_dsl_host.Initialize(invalid_dsl_config),
-                "Runtime should reject DSL source with a type error");
-            Check(invalid_dsl_host.GetLastError().find("invalid.dsl:2:") !=
+                "Runtime should reject Dubsar source with a type error");
+            Check(invalid_dsl_host.GetLastError().find("invalid.dbs:2:") !=
                       std::string::npos,
-                "DSL compilation errors should retain source line and column");
+                "Dubsar compilation errors should retain source line and column");
             Check(!invalid_dsl_host.GetEngine().IsInitialized() &&
                       !std::filesystem::exists(project_root / "assets"),
-                "invalid DSL should fail before Engine or asset startup");
+                "invalid Dubsar source should fail before Engine or asset startup");
         }
 
         Stratium::Runtime::HostConfig mismatched_dsl_config;
@@ -110,10 +110,10 @@ namespace {
         mismatched_dsl_config.scripting.dsl_runtime = true;
         Stratium::Runtime::Host mismatched_dsl_host;
         Check(!mismatched_dsl_host.Initialize(mismatched_dsl_config),
-            "DSL mode should reject a Lua main script");
-        Check(mismatched_dsl_host.GetLastError().find(".dsl") !=
+            "Dubsar mode should reject a Lua main script");
+        Check(mismatched_dsl_host.GetLastError().find(".dbs") !=
                   std::string::npos,
-            "DSL mode mismatch should identify the required source extension");
+            "Dubsar mode mismatch should identify the required source extension");
 
         Stratium::Runtime::Host traversal_host;
         Stratium::Runtime::HostConfig traversal_config;
@@ -145,15 +145,18 @@ namespace {
     void TestDslRuntimeBackendAndCapabilities()
     {
         constexpr std::string_view source = R"dsl(
+import stratium;
+import stratium.entity;
+
 fn init() -> void {
-    let spawned: Entity = entity.create("DSL Runtime Entity");
-    let is_alive: bool = entity.is_alive(spawned);
+    let spawned = entity.create("Dubsar Runtime Entity");
+    let is_alive = stratium.entity.is_alive(spawned);
     if !is_alive {
-        runtime.quit();
+        stratium.runtime.quit();
     }
-    let destroyed: bool = entity.destroy(spawned);
+    let destroyed = entity.destroy(spawned);
     if !destroyed {
-        runtime.quit();
+        stratium.runtime.quit();
     }
 }
 fn update(delta_seconds: f32) -> void {}
@@ -161,15 +164,15 @@ fn draw() -> void {}
 fn quit() -> void {}
 )dsl";
         const auto compilation =
-            Stratium::DSL::CompileSource(source, "runtime-test.dsl");
+            Stratium::DSL::CompileSource(source, "runtime-test.dbs");
         Check(compilation.Succeeded(),
-            "valid DSL source should compile before Runtime execution");
+            "valid Dubsar source should compile before Runtime execution");
 
         const auto denied_facility = Stratium::DSL::CompileSource(
             "fn init() -> void { io.open(\"secret\"); }",
-            "denied-facility.dsl");
+            "denied-facility.dbs");
         Check(!denied_facility.Succeeded(),
-            "DSL compilation should reject unrestricted file I/O");
+            "Dubsar compilation should reject unrestricted file I/O");
 
         if (!Stratium::Scripting::ScriptEngine::SupportsDslRuntime()) {
             Stratium::World world;
@@ -195,8 +198,8 @@ fn quit() -> void {}
             Check(!scripts.Execute("return io", "raw-lua-is-forbidden"),
                 "DSL Runtime must reject direct raw Lua execution");
             Check(scripts.LoadApplicationSource(
-                      compilation.generated->lua_source, "runtime-test.dsl"),
-                "DSL Runtime should load generated Lua with its source name");
+                      compilation.generated->lua_source, "runtime-test.dbs"),
+                "Dubsar Runtime should load generated Lua with its source name");
             Check(scripts.StartApplication(),
                 "DSL init callback should execute through the capability table");
             Check(world.GetRegistry().GetAliveEntities().empty(),

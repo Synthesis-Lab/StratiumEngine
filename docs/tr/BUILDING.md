@@ -11,7 +11,7 @@ Bu belge, Stratium Engine'i Windows üzerinde yapılandırmak, derlemek ve test 
 - İlk yapılandırmada FetchContent bağımlılıklarını indirmek için internet erişimi
 - LuaJIT 2.1, Windows'ta doğrudan CMake üzerinden `clang-cl` ile derlenir (artık MinGW, `mingw32-make` veya POSIX shell gerekmez).
 
-SDL3, GLM, Jolt Physics, Box2D, miniaudio, sol2 ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
+SDL3, GLM, Jolt Physics, Box2D, miniaudio ve seçilen Lua runtime'ı CMake tarafından sabitlenmiş sürümlerden alınır; SDL3 ve GLM'in önceden sisteme kurulması gerekmez.
 
 ## Derleyici politikası ve GitHub Actions araç zinciri
 
@@ -113,6 +113,6 @@ Runtime Release kontrolleri için `windows-release` kullanın. Editor CPU ve Vul
 
 ## Bağımlılıkların sürümleri
 
-Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Runtime yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, cgltf `v1.14`, sol2 `v3.5.0`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır. Yalnızca Editor'a gereken bağımlılıklar `editor-dev` dalında tanımlıdır.
+Sürümler proje kökündeki CMake yapılandırmasında sabitlenir. Runtime yapı SDL3 `release-3.4.20`, GLM `1.0.3`, Jolt Physics `v5.3.0`, Box2D `v2.4.1`, Ogg `v1.3.6`, Vorbis `v1.3.7`, miniaudio `0.11.26`, nlohmann/json `v3.12.0`, cgltf `v1.14`, Lua `v5.4.8` ve LuaJIT'in sabitlenmiş bir kaynak revision'ını kullanır. Yalnızca Editor'a gereken bağımlılıklar `editor-dev` dalında tanımlıdır.
 
 Linux ve macOS için CMake preset'leri veya desteklenen yapılandırmalar henüz sunulmamaktadır.

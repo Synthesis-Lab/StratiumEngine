@@ -120,44 +120,24 @@ namespace Stratium::Runtime {
     namespace Detail {
         class ApplicationBackend {
         public:
-            explicit ApplicationBackend(Scripting::ScriptEngine& scripts)
-                : m_scripts(scripts)
-            {
-            }
-
             virtual ~ApplicationBackend() = default;
 
             virtual bool Load(
                 const std::filesystem::path& script_path,
                 const std::string& generated_source) = 0;
-
-            bool Start()
-            {
-                return m_scripts.StartApplication();
-            }
-
-            bool Update(float delta_seconds)
-            {
-                return m_scripts.UpdateApplication(delta_seconds);
-            }
-
-            bool Draw()
-            {
-                return m_scripts.DrawApplication();
-            }
-
-            bool Stop()
-            {
-                return m_scripts.StopApplication();
-            }
-
-        protected:
-            Scripting::ScriptEngine& m_scripts;
+            virtual bool Start() = 0;
+            virtual bool Update(float delta_seconds) = 0;
+            virtual bool Draw() = 0;
+            virtual bool Stop() = 0;
+            virtual const std::string& GetLastError() const noexcept = 0;
         };
 
         class LuaApplicationBackend final : public ApplicationBackend {
         public:
-            using ApplicationBackend::ApplicationBackend;
+            explicit LuaApplicationBackend(Scripting::ScriptEngine& scripts)
+                : m_scripts(scripts)
+            {
+            }
 
             bool Load(
                 const std::filesystem::path& script_path,
@@ -165,19 +145,58 @@ namespace Stratium::Runtime {
             {
                 return m_scripts.LoadApplicationFile(script_path);
             }
+
+            bool Start() override { return m_scripts.StartApplication(); }
+
+            bool Update(float delta_seconds) override
+            {
+                return m_scripts.UpdateApplication(delta_seconds);
+            }
+
+            bool Draw() override { return m_scripts.DrawApplication(); }
+            bool Stop() override { return m_scripts.StopApplication(); }
+
+            const std::string& GetLastError() const noexcept override
+            {
+                return m_scripts.GetLastError();
+            }
+
+        private:
+            Scripting::ScriptEngine& m_scripts;
         };
 
         class DslApplicationBackend final : public ApplicationBackend {
         public:
-            using ApplicationBackend::ApplicationBackend;
+            explicit DslApplicationBackend(Scripting::DubsarRuntime& dubsar)
+                : m_dubsar(dubsar)
+            {
+            }
 
             bool Load(
                 const std::filesystem::path& script_path,
                 const std::string& generated_source) override
             {
-                return m_scripts.LoadApplicationSource(
+                return m_dubsar.LoadSource(
                     generated_source, script_path.string());
             }
+
+            bool Start() override { return m_dubsar.Start(); }
+
+            bool Update(float delta_seconds) override
+            {
+                return m_dubsar.Update(delta_seconds);
+            }
+
+            bool Draw() override { return m_dubsar.Draw(); }
+            bool Stop() override { return m_dubsar.Stop(); }
+
+            const std::string& GetLastError() const noexcept override
+            {
+                return m_dubsar.GetLastError();
+            }
+
+        private:
+            Scripting::DubsarRuntime& m_dubsar;
         };
     } // namespace Detail
 
@@ -190,7 +209,8 @@ namespace Stratium::Runtime {
 
     bool Host::Initialize(const HostConfig& config)
     {
-        if (m_initialized || m_engine.IsInitialized() || m_scripts.IsInitialized()) {
+        if (m_initialized || m_engine.IsInitialized() ||
+            m_scripts.IsInitialized() || m_dubsar.IsInitialized()) {
             return Fail("Runtime host is already initialized.");
         }
         m_last_error.clear();
@@ -227,16 +247,17 @@ namespace Stratium::Runtime {
         }
 
         const auto script_extension = main_script.extension();
-        const bool is_dsl_script = script_extension == ".dsl";
+        const bool is_dsl_script = script_extension == ".dbs";
         if (!is_dsl_script && script_extension != ".lua") {
-            return Fail("Runtime main script must use the .lua or .dsl extension.");
+            return Fail("Runtime main script must use the .lua or .dbs extension.");
         }
         if (config.scripting.dsl_runtime && !is_dsl_script) {
             return Fail(
-                "DSL Runtime mode requires a .dsl main script; PUC Lua is not "
-                "a DSL backend.");
+                "Dubsar Runtime mode requires a .dbs main script; PUC Lua is not "
+                "a Dubsar backend.");
         }
-        if (is_dsl_script && !Scripting::ScriptEngine::SupportsDslRuntime()) {
+        if (is_dsl_script &&
+            !Scripting::DubsarRuntime::SupportsDubsarRuntime()) {
             return Fail(
                 "DSL projects require the LuaJIT 2.1 backend; this Runtime "
                 "was built with PUC Lua, which is not supported for DSL.");
@@ -284,28 +305,40 @@ namespace Stratium::Runtime {
             return Fail(m_engine.GetLastError());
         }
 
-        Scripting::ScriptServices services;
-        services.input = &m_engine.GetInput();
-        services.assets = &m_engine.GetAssets();
-        services.audio = &m_engine.GetAudio();
-        services.graphics = &m_engine.GetRenderer();
-        services.physics = &m_engine.GetPhysics();
-        services.physics_2d = &m_engine.GetPhysics2D();
-        services.request_quit = [this] { RequestQuit(); };
-        auto scripting_config = config.scripting;
-        scripting_config.dsl_runtime = is_dsl_script;
-        if (!m_scripts.Initialize(
-                m_engine.GetWorld(), services, scripting_config)) {
-            const auto error = m_scripts.GetLastError();
-            m_scripts.Shutdown();
-            m_engine.Shutdown();
-            return Fail(error);
-        }
-
         if (is_dsl_script) {
+            Scripting::DubsarServices dubsar_services;
+            dubsar_services.input = &m_engine.GetInput();
+            dubsar_services.request_quit = [this] { RequestQuit(); };
+            Scripting::DubsarConfig dubsar_config;
+            dubsar_config.disable_luajit_jit =
+                config.scripting.disable_luajit_jit;
+            if (!m_dubsar.Initialize(
+                    m_engine.GetWorld(), dubsar_services, dubsar_config)) {
+                const auto error = m_dubsar.GetLastError();
+                m_dubsar.Shutdown();
+                m_engine.Shutdown();
+                return Fail(error);
+            }
             m_application_backend =
-                std::make_unique<Detail::DslApplicationBackend>(m_scripts);
+                std::make_unique<Detail::DslApplicationBackend>(m_dubsar);
         } else {
+            Scripting::ScriptServices services;
+            services.input = &m_engine.GetInput();
+            services.assets = &m_engine.GetAssets();
+            services.audio = &m_engine.GetAudio();
+            services.graphics = &m_engine.GetRenderer();
+            services.physics = &m_engine.GetPhysics();
+            services.physics_2d = &m_engine.GetPhysics2D();
+            services.request_quit = [this] { RequestQuit(); };
+            auto scripting_config = config.scripting;
+            scripting_config.dsl_runtime = false;
+            if (!m_scripts.Initialize(
+                    m_engine.GetWorld(), services, scripting_config)) {
+                const auto error = m_scripts.GetLastError();
+                m_scripts.Shutdown();
+                m_engine.Shutdown();
+                return Fail(error);
+            }
             m_application_backend =
                 std::make_unique<Detail::LuaApplicationBackend>(m_scripts);
         }
@@ -319,12 +352,12 @@ namespace Stratium::Runtime {
         const bool loaded = m_application_backend->Load(
             main_script, generated_source);
         if (!loaded) {
-            const auto error = m_scripts.GetLastError();
+            const auto error = m_application_backend->GetLastError();
             Shutdown();
             return Fail(error);
         }
         if (!m_application_backend->Start()) {
-            const auto error = m_scripts.GetLastError();
+            const auto error = m_application_backend->GetLastError();
             Shutdown();
             return Fail(error);
         }
@@ -360,13 +393,17 @@ namespace Stratium::Runtime {
         std::string callback_error;
         TickCallbacks callbacks;
         callbacks.fixed_update = [this](World&, float delta_seconds) {
-            m_scripts.FixedUpdate(delta_seconds);
+            if (m_scripts.IsInitialized()) {
+                m_scripts.FixedUpdate(delta_seconds);
+            }
         };
         callbacks.update = [this, &callback_error](
                                World&, float delta_seconds) {
-            m_scripts.Update(delta_seconds);
+            if (m_scripts.IsInitialized()) {
+                m_scripts.Update(delta_seconds);
+            }
             if (!m_application_backend->Update(delta_seconds)) {
-                callback_error = m_scripts.GetLastError();
+                callback_error = m_application_backend->GetLastError();
             }
         };
         if (!m_engine.Tick(callbacks)) {
@@ -379,7 +416,7 @@ namespace Stratium::Runtime {
             return true;
         }
         if (!m_application_backend->Draw()) {
-            return Fail(m_scripts.GetLastError());
+            return Fail(m_application_backend->GetLastError());
         }
         if (!m_running) {
             return true;
@@ -475,9 +512,16 @@ namespace Stratium::Runtime {
         m_running = false;
         m_quit_requested = false;
         bool succeeded = true;
+        if (m_dubsar.IsInitialized()) {
+            if (m_application_backend && !m_application_backend->Stop()) {
+                m_last_error = m_application_backend->GetLastError();
+                succeeded = false;
+            }
+            m_dubsar.Shutdown();
+        }
         if (m_scripts.IsInitialized()) {
             if (m_application_backend && !m_application_backend->Stop()) {
-                m_last_error = m_scripts.GetLastError();
+                m_last_error = m_application_backend->GetLastError();
                 succeeded = false;
             }
             m_scripts.StopScripts();

@@ -43,7 +43,7 @@ Stratium Engine is an open-source C++20 engine and Lua-first Runtime/Framework f
 | **2D physics** | Box2D rigid bodies with World/Transform synchronization |
 | **3D graphics** | SDL_GPU/Vulkan mesh pipeline, basic GLB material/normal/PBR path, perspective camera, and ECS `MeshRender` drawing |
 | **3D physics** | Jolt Physics with World/Transform synchronization |
-| **Shared systems** | C++20 Core, ECS, cross-platform FileSystem, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through sol2 |
+| **Shared systems** | C++20 Core, ECS, cross-platform FileSystem, SDL3 Input, miniaudio, file-based Assets, and Lua scripting through the Lua C API |
 
 JPEG/JPG and KTX2 support is limited. The Assets CPU importer handles glTF 2.0 core scene, material, animation, skinning, and morph data; the Lua Runtime uploads triangle meshes and currently samples base-color textures, with other PBR texture slots retained as CPU data. The Editor remains frozen on its existing static workflow until Beta. See the [asset format matrix](docs/ASSET_FORMATS.md), [Lua guide](docs/LUA_GUIDE.md), and [roadmap](docs/ROADMAP.md) for current capabilities and limitations.
 
@@ -89,7 +89,7 @@ Stratium Engine; strateji ve gerçek zamanlı strateji oyunlarına odaklanan, 2D
 | **2D fizik** | Box2D rigid body'leri ve World/Transform senkronizasyonu |
 | **3D grafik** | SDL_GPU/Vulkan mesh pipeline'ı, temel GLB materyal/normal/PBR akışı, perspektif kamera ve ECS `MeshRender` çizimi |
 | **3D fizik** | Jolt Physics ve World/Transform senkronizasyonu |
-| **Ortak sistemler** | C++20 Core, ECS, çapraz platform FileSystem, SDL3 Input, miniaudio, dosya tabanlı Assets ve sol2 üzerinden Lua scripting |
+| **Ortak sistemler** | C++20 Core, ECS, çapraz platform FileSystem, SDL3 Input, miniaudio, dosya tabanlı Assets ve Lua C API üzerinden Lua scripting |
 
 JPEG/JPG ve KTX2 desteği sınırlıdır. Assets CPU importer glTF 2.0 core scene, material, animation, skinning ve morph verisini işler; Lua Runtime triangle mesh yükler ve şu an base-color texture kullanır, diğer PBR texture slotları CPU verisinde korunur. Editor Beta'ya kadar mevcut statik iş akışında dondurulmuştur. Güncel yetenek ve sınırlar için [asset biçimleri](docs/tr/ASSET_FORMATS.md), [Lua rehberi](docs/tr/LUA_GUIDE.md) ve [yol haritasına](docs/tr/ROADMAP.md) bakın.
 

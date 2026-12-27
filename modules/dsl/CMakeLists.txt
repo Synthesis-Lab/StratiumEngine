@@ -32,14 +32,14 @@ if(BUILD_TESTING)
         COMMAND StratiumEngine.DSLCompiler.Tests)
     add_test(NAME StratiumEngine.DSLCompiler.CLI.Valid
         COMMAND StratiumEngine.DSLCompiler.CLI check
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/valid.dsl")
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/valid.dbs")
     add_test(NAME StratiumEngine.DSLCompiler.CLI.Invalid
         COMMAND StratiumEngine.DSLCompiler.CLI check
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/invalid.dsl")
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/invalid.dbs")
     set_tests_properties(StratiumEngine.DSLCompiler.CLI.Invalid PROPERTIES
         WILL_FAIL TRUE)
     add_test(NAME StratiumEngine.DSLCompiler.CLI.Compile
         COMMAND StratiumEngine.DSLCompiler.CLI compile
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/valid.dsl"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/valid.dbs"
             "${CMAKE_CURRENT_BINARY_DIR}/valid.generated.lua")
 endif()

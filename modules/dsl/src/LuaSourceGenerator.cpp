@@ -34,6 +34,10 @@ namespace Stratium::DSL::Detail {
 
         std::string CapabilityName(std::string_view name)
         {
+            std::string_view canonical = name;
+            if (canonical.starts_with("stratium.")) {
+                canonical.remove_prefix(std::string_view{"stratium."}.size());
+            }
             constexpr std::string_view capabilities[] = {
                 "runtime.quit",
                 "math.vec2", "math.vec3", "math.vec4", "math.quat",
@@ -43,8 +47,8 @@ namespace Stratium::DSL::Detail {
                 "transform.get_position", "transform.set_position",
                 "transform.translate"};
             for (const auto capability : capabilities) {
-                if (name == capability) {
-                    return "__stratium_dsl_api." + std::string{name};
+                if (canonical == capability) {
+                    return "__stratium_dsl_api." + std::string{canonical};
                 }
             }
             return std::string{name};
@@ -181,7 +185,9 @@ namespace Stratium::DSL::Detail {
             GeneratedProgram Generate(const TypedProgram& program)
             {
                 SourceLocation first_location;
-                if (!program.functions.empty()) {
+                if (!program.imports.empty()) {
+                    first_location = program.imports.front().location;
+                } else if (!program.functions.empty()) {
                     first_location = program.functions.front().location;
                 } else if (!program.components.empty()) {
                     first_location = program.components.front().location;
@@ -189,6 +195,17 @@ namespace Stratium::DSL::Detail {
                 EmitLine("local __stratium_dsl_api = __stratium_dsl_api",
                     first_location);
 
+                for (const auto& import_decl : program.imports) {
+                    std::string path;
+                    for (std::size_t index = 0;
+                         index < import_decl.path.size(); ++index) {
+                        if (index > 0) {
+                            path.push_back('.');
+                        }
+                        path += import_decl.path[index];
+                    }
+                    EmitLine("-- import " + path, import_decl.location);
+                }
                 for (const auto& component : program.components) {
                     EmitLine("-- component " + component.name +
                         " (compile-time schema)", component.location);

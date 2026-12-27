@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace Stratium::DSL::Detail {
@@ -82,6 +83,27 @@ namespace Stratium::DSL::Detail {
             return signatures;
         }
 
+        bool IsApprovedEngineModule(std::string_view module_name) noexcept
+        {
+            return module_name == "runtime" ||
+                   module_name == "math" ||
+                   module_name == "entity" ||
+                   module_name == "input" ||
+                   module_name == "transform";
+        }
+
+        std::string JoinImportPath(const std::vector<std::string>& path)
+        {
+            std::string joined;
+            for (std::size_t index = 0; index < path.size(); ++index) {
+                if (index > 0) {
+                    joined.push_back('.');
+                }
+                joined += path[index];
+            }
+            return joined;
+        }
+
         class TypeChecker
         {
         public:
@@ -93,6 +115,7 @@ namespace Stratium::DSL::Detail {
 
             TypeCheckResult Run()
             {
+                CheckImports();
                 CheckDeclarations();
                 for (auto& function : program_.functions) {
                     CheckFunction(function);
@@ -108,6 +131,37 @@ namespace Stratium::DSL::Detail {
             {
                 diagnostics_.push_back({
                     location, std::move(code), std::move(message)});
+            }
+
+            void CheckImports()
+            {
+                std::unordered_set<std::string> seen;
+                for (const auto& import_decl : program_.imports) {
+                    const std::string joined = JoinImportPath(import_decl.path);
+                    if (!seen.insert(joined).second) {
+                        AddDiagnostic(import_decl.location, "DSL300",
+                            "Duplicate import '" + joined + "'.");
+                        continue;
+                    }
+                    if (import_decl.path.empty() ||
+                        import_decl.path.front() != "stratium") {
+                        AddDiagnostic(import_decl.location, "DSL323",
+                            "Unknown module '" + joined + "'.");
+                        continue;
+                    }
+                    if (import_decl.path.size() == 1) {
+                        stratium_imported_ = true;
+                        continue;
+                    }
+                    if (import_decl.path.size() == 2 &&
+                        IsApprovedEngineModule(import_decl.path[1])) {
+                        imported_modules_.insert(import_decl.path[1]);
+                        continue;
+                    }
+                    AddDiagnostic(import_decl.location, "DSL323",
+                        "Unknown or unapproved engine module '" + joined +
+                            "'.");
+                }
             }
 
             void CheckDeclarations()
@@ -453,17 +507,17 @@ namespace Stratium::DSL::Detail {
                         "Floating-point literal is outside the supported range.");
                     return Type::Invalid;
                 }
-                if (expected == Type::F32) {
+                if (expected == Type::F64) {
+                    expression.type = Type::F64;
+                } else if (expected == Type::F32 || !expected) {
                     if (std::abs(value) > std::numeric_limits<float>::max()) {
                         AddDiagnostic(expression.location, "DSL313",
                             "Floating-point literal does not fit in f32.");
                         return Type::Invalid;
                     }
                     expression.type = Type::F32;
-                } else if (expected == Type::F64 || !expected) {
-                    expression.type = Type::F64;
                 } else {
-                    AddTypeMismatch(expression.location, *expected, Type::F64);
+                    AddTypeMismatch(expression.location, *expected, Type::F32);
                     return Type::Invalid;
                 }
                 return expression.type;
@@ -522,12 +576,45 @@ namespace Stratium::DSL::Detail {
                     return Type::Invalid;
                 }
 
+                const bool has_stratium_prefix =
+                    name.starts_with("stratium.");
+                const std::string canonical_name = has_stratium_prefix
+                    ? name.substr(std::string_view{"stratium."}.size())
+                    : name;
+
                 const std::size_t argument_count =
                     expression.operands.size() - 1;
                 const FunctionSignature* signature = nullptr;
                 std::vector<Type> checked_argument_types;
-                if (const auto builtin = signatures_.find(name);
+                if (const auto builtin = signatures_.find(canonical_name);
                     builtin != signatures_.end()) {
+                    const auto separator = canonical_name.find('.');
+                    const std::string module_name =
+                        separator == std::string::npos
+                            ? std::string{}
+                            : canonical_name.substr(0, separator);
+                    if (has_stratium_prefix && !stratium_imported_) {
+                        AddDiagnostic(expression.location, "DSL324",
+                            "Module 'stratium' is not imported. Add 'import stratium;' for qualified access.");
+                        return Type::Invalid;
+                    }
+                    if (!has_stratium_prefix &&
+                        !imported_modules_.contains(module_name)) {
+                        if (stratium_imported_) {
+                            AddDiagnostic(expression.location, "DSL324",
+                                "Module '" + module_name +
+                                    "' is not imported. Use 'stratium." +
+                                    canonical_name +
+                                    "' or add 'import stratium." +
+                                    module_name + ";'.");
+                        } else {
+                            AddDiagnostic(expression.location, "DSL324",
+                                "Module '" + module_name +
+                                    "' is not imported. Add 'import stratium." +
+                                    module_name + ";' or 'import stratium;'.");
+                        }
+                        return Type::Invalid;
+                    }
                     std::vector<const FunctionSignature*> matching_arities;
                     for (const auto& candidate : builtin->second) {
                         if (candidate.parameters.size() == argument_count) {
@@ -757,6 +844,8 @@ namespace Stratium::DSL::Detail {
 
             TypedProgram program_;
             SignatureTable signatures_;
+            bool stratium_imported_ = false;
+            std::unordered_set<std::string> imported_modules_;
             std::unordered_map<std::string, FunctionSignature> user_signatures_;
             std::vector<std::unordered_map<std::string, Binding>> scopes_;
             std::vector<Diagnostic> diagnostics_;
